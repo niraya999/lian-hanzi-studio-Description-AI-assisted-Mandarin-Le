@@ -3,6 +3,7 @@ import { createDriveAuthorization } from './drive-auth.mjs';
 const EPUB_FILE_ID = '1XJvgYxgAeAGjScbHi24dBVHzLd3ovPxD';
 const BOOK_KEY = 'vod-act1-mobile-v1-8';
 const SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js';
+const JSZIP_URL = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
 const $ = (selector, root = document) => root.querySelector(selector);
 
 const style = document.createElement('style');
@@ -112,16 +113,28 @@ function closeReader() {
   document.querySelector('#epubBookCard')?.focus();
 }
 
-async function loadEpubScript() {
-  if (globalThis.ePub) return;
-  if (globalThis.__lhsEpubScriptPromise) return globalThis.__lhsEpubScriptPromise;
-  globalThis.__lhsEpubScriptPromise = new Promise((resolve, reject) => {
+function loadExternalScript(src, globalName, label) {
+  if (globalThis[globalName]) return Promise.resolve();
+  return new Promise((resolve, reject) => {
     const script = document.createElement('script');
-    script.src = SCRIPT_URL;
+    script.src = src;
     script.async = true;
-    script.onload = () => globalThis.ePub ? resolve() : reject(new Error('EPUB reader library did not initialize.'));
-    script.onerror = () => reject(new Error('Could not load the EPUB reading component. Check your internet connection and try again.'));
+    script.onload = () => globalThis[globalName] ? resolve() : reject(new Error(label + ' library did not initialize.'));
+    script.onerror = () => reject(new Error('Could not load ' + label + '. Check your internet connection and try again.'));
     document.head.append(script);
+  });
+}
+
+async function loadEpubScript() {
+  if (globalThis.ePub && globalThis.JSZip) return;
+  if (globalThis.__lhsEpubScriptPromise) return globalThis.__lhsEpubScriptPromise;
+  const loadLibraries = async () => {
+    await loadExternalScript(JSZIP_URL, 'JSZip', 'JSZip');
+    await loadExternalScript(SCRIPT_URL, 'ePub', 'EPUB reader');
+  };
+  globalThis.__lhsEpubScriptPromise = loadLibraries().catch(error => {
+    globalThis.__lhsEpubScriptPromise = null;
+    throw error;
   });
   return globalThis.__lhsEpubScriptPromise;
 }
