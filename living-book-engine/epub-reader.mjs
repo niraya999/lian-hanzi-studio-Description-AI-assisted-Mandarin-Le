@@ -1,0 +1,213 @@
+import { createDriveAuthorization } from './drive-auth.mjs';
+
+const EPUB_FILE_ID = '1XJvgYxgAeAGjScbHi24dBVHzLd3ovPxD';
+const BOOK_KEY = 'vod-act1-mobile-v1-8';
+const SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js';
+const $ = (selector, root = document) => root.querySelector(selector);
+
+const style = document.createElement('style');
+style.textContent = [
+  '.epub-shelf-card .card-cover{background:linear-gradient(150deg,#192e3b,#52675c 58%,#d4b879);color:#fff8e8}',
+  '.epub-shelf-card .card-cover:after{content:"";position:absolute;inset:9px;border:1px solid rgba(239,218,169,.55);pointer-events:none}',
+  '.epub-shelf-card .card-info{align-self:center}',
+  '.epub-view{position:fixed;inset:0;z-index:1000;background:#111b19;color:#f3eddf;display:grid;grid-template-rows:auto minmax(0,1fr) auto;font-family:Georgia,"Times New Roman",serif}',
+  '.epub-view[hidden]{display:none}',
+  '.epub-toolbar{display:flex;align-items:center;gap:12px;padding:12px clamp(12px,3vw,28px);background:#182522;border-bottom:1px solid #394640;min-width:0}',
+  '.epub-toolbar button,.epub-controls button,.epub-toolbar select{font:inherit;color:inherit;background:#263630;border:1px solid #4b5b52;border-radius:8px;padding:9px 12px;cursor:pointer}',
+  '.epub-toolbar button:hover,.epub-controls button:hover{background:#35483f}',
+  '.epub-title{min-width:0;flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(14px,2vw,18px)}',
+  '.epub-toc{max-width:min(32vw,300px);font-size:14px}',
+  '.epub-stage{position:relative;min-height:0;display:grid;place-items:center;padding:10px}',
+  '.epub-content{width:min(100%,1050px);height:100%;min-height:0;background:#f4eddd;color:#211f1a;box-shadow:0 12px 50px #0008;overflow:hidden}',
+  '.epub-status{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:28px;color:#eadfca;background:#111b19e8;z-index:2;font:16px/1.5 system-ui,sans-serif}',
+  '.epub-status[hidden]{display:none}',
+  '.epub-controls{display:flex;align-items:center;justify-content:center;gap:18px;padding:10px 14px max(10px,env(safe-area-inset-bottom));background:#182522;border-top:1px solid #394640;font:14px system-ui,sans-serif}',
+  '.epub-location{min-width:110px;text-align:center;color:#c8c1b3}',
+  '.epub-reconnect{margin-left:8px}',
+  '@media(max-width:600px){.epub-toolbar{gap:6px;padding:9px}.epub-toolbar button,.epub-controls button,.epub-toolbar select{padding:8px}.epub-title{font-size:13px}.epub-toc{max-width:34vw;font-size:12px}.epub-stage{padding:0}.epub-content{width:100%;box-shadow:none}.epub-location{min-width:72px;font-size:12px}}',
+  '@media(prefers-reduced-motion:reduce){.epub-view *{scroll-behavior:auto!important}}'
+].join('\n');
+document.head.append(style);
+
+function addShelfCard() {
+  const shelf = $('.shelf');
+  if (!shelf || $('#epubBookCard')) return;
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'book-card epub-shelf-card';
+  card.id = 'epubBookCard';
+  card.setAttribute('aria-describedby', 'epubBookStatus');
+  card.innerHTML = '<span class="card-cover" aria-hidden="true"><span class="card-title">破曉之聲<br>VOICES OF DAWN</span><span class="card-author">ACT I · EPUB EDITION</span><span class="card-spine"></span></span><span class="card-info"><span class="card-tag">MOBILE READING EDITION · v1.8</span><strong>Voices of Dawn — Act I</strong><span id="epubBookStatus">Open the EPUB edition in Living Book.</span><span class="card-meta"><span>Google Drive</span><span>·</span><span>EPUB</span></span><span class="resume-line" id="epubResumeLine">Open book <span aria-hidden="true">↗</span></span></span>';
+  card.addEventListener('click', openReader);
+  shelf.insertBefore(card, shelf.querySelector('.privacy-note'));
+}
+
+function createReader() {
+  let view = $('#epubReader');
+  if (view) return view;
+  view = document.createElement('main');
+  view.id = 'epubReader';
+  view.className = 'epub-view';
+  view.hidden = true;
+  view.innerHTML = '<header class="epub-toolbar"><button type="button" data-epub-back aria-label="Back to library">← Library</button><strong class="epub-title" data-epub-title>Voices of Dawn — Act I</strong><select class="epub-toc" data-epub-toc aria-label="Chapter navigation" disabled><option>Contents</option></select></header><section class="epub-stage"><div class="epub-content" data-epub-content></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-prev aria-label="Previous page">←</button><span class="epub-location" data-epub-location>—</span><button type="button" data-epub-next aria-label="Next page">→</button></nav>';
+  document.body.append(view);
+  view.querySelector('[data-epub-back]').addEventListener('click', closeReader);
+  view.querySelector('[data-epub-prev]').addEventListener('click', () => rendition?.prev());
+  view.querySelector('[data-epub-next]').addEventListener('click', () => rendition?.next());
+  view.querySelector('[data-epub-toc]').addEventListener('change', event => {
+    if (event.target.value) rendition?.display(event.target.value);
+  });
+  view.addEventListener('keydown', event => {
+    if (event.key === 'ArrowRight') { event.preventDefault(); rendition?.next(); }
+    if (event.key === 'ArrowLeft') { event.preventDefault(); rendition?.prev(); }
+    if (event.key === 'Escape') { event.preventDefault(); closeReader(); }
+  });
+  return view;
+}
+
+let rendition = null;
+let book = null;
+let isLoading = false;
+const auth = createDriveAuthorization();
+
+function setStatus(message, options = {}) {
+  const view = createReader();
+  const status = view.querySelector('[data-epub-status]');
+  status.replaceChildren();
+  const text = document.createElement('span');
+  text.textContent = message;
+  status.append(text);
+  if (options.retry) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'epub-reconnect';
+    button.textContent = options.retry;
+    button.addEventListener('click', options.onRetry, { once: true });
+    status.append(button);
+  }
+  status.hidden = false;
+}
+
+function clearStatus() {
+  const status = $('#epubReader [data-epub-status]');
+  if (status) status.hidden = true;
+}
+
+function showOnlyEpub() {
+  $('#library').hidden = true;
+  $('#reader').hidden = true;
+  const voices = $('#voicesReader');
+  if (voices) voices.hidden = true;
+  createReader().hidden = false;
+}
+
+function closeReader() {
+  const view = $('#epubReader');
+  if (!view) return;
+  rendition?.destroy();
+  rendition = null;
+  book = null;
+  view.hidden = true;
+  $('#library').hidden = false;
+  document.querySelector('#epubBookCard')?.focus();
+}
+
+async function loadEpubScript() {
+  if (globalThis.ePub) return;
+  if (globalThis.__lhsEpubScriptPromise) return globalThis.__lhsEpubScriptPromise;
+  globalThis.__lhsEpubScriptPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = SCRIPT_URL;
+    script.async = true;
+    script.onload = () => globalThis.ePub ? resolve() : reject(new Error('EPUB reader library did not initialize.'));
+    script.onerror = () => reject(new Error('Could not load the EPUB reading component. Check your internet connection and try again.'));
+    document.head.append(script);
+  });
+  return globalThis.__lhsEpubScriptPromise;
+}
+
+async function loadEpubBytes() {
+  let session;
+  try {
+    session = await auth.getAccessToken();
+  } catch (error) {
+    if (error.code !== 'AUTH_REQUIRED') throw error;
+    session = await auth.connect();
+  }
+  const response = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(EPUB_FILE_ID) + '?alt=media', {
+    headers: { Authorization: 'Bearer ' + session.token },
+    cache: 'no-store'
+  });
+  if (response.status === 401) {
+    auth.clear();
+    const error = new Error('The LHS Google Drive session expired. Reconnect Drive from LHS Settings, then reopen the book.');
+    error.code = 'AUTH_REQUIRED';
+    throw error;
+  }
+  if (response.status === 403) {
+    throw new Error('Google Drive denied access to this EPUB for the connected account. Check that the selected Google account can open the file.');
+  }
+  if (!response.ok) throw new Error('Google Drive could not load the EPUB (HTTP ' + response.status + ').');
+  return response.arrayBuffer();
+}
+
+async function openReader() {
+  if (isLoading) return;
+  isLoading = true;
+  showOnlyEpub();
+  const view = createReader();
+  const cardStatus = $('#epubBookStatus');
+  cardStatus.textContent = 'Loading EPUB…';
+  setStatus('Connecting to Google Drive and loading the EPUB…');
+  try {
+    const [bytes] = await Promise.all([loadEpubBytes(), loadEpubScript()]);
+    if (view.hidden) return;
+    book = globalThis.ePub(bytes);
+    await book.ready;
+    const metadata = await book.loaded.metadata;
+    if (metadata?.title) view.querySelector('[data-epub-title]').textContent = metadata.title;
+    const content = view.querySelector('[data-epub-content]');
+    rendition = book.renderTo(content, { width: '100%', height: '100%', flow: 'paginated', spread: 'auto' });
+    const saved = localStorage.getItem('lhs.epub.position.' + BOOK_KEY);
+    await rendition.display(saved || undefined).catch(async () => rendition.display());
+    rendition.on('relocated', location => {
+      try { if (location?.start?.cfi) localStorage.setItem('lhs.epub.position.' + BOOK_KEY, location.start.cfi); } catch {}
+      const current = location?.start?.displayed?.page || 1;
+      const total = location?.start?.displayed?.total || 1;
+      view.querySelector('[data-epub-location]').textContent = current + ' / ' + total;
+    });
+    const toc = view.querySelector('[data-epub-toc]');
+    const items = book.navigation?.toc || [];
+    if (items.length) {
+      toc.replaceChildren();
+      for (const item of items) {
+        const option = document.createElement('option');
+        option.value = item.href;
+        option.textContent = item.label?.trim() || 'Chapter';
+        toc.append(option);
+      }
+      toc.disabled = false;
+    }
+    clearStatus();
+    cardStatus.textContent = 'Continue reading from your last place.';
+    $('#epubResumeLine').innerHTML = 'Open book <span aria-hidden="true">↗</span>';
+    view.focus?.();
+  } catch (error) {
+    if (!view.hidden) {
+      setStatus(error.message || 'The EPUB could not be opened.', {
+        retry: error.code === 'AUTH_REQUIRED' ? 'Reconnect Google Drive' : 'Try again',
+        onRetry: async () => {
+          if (error.code === 'AUTH_REQUIRED') {
+            try { await auth.connect({ force: true }); } catch (authError) { setStatus(authError.message); return; }
+          }
+          rendition?.destroy(); rendition = null; book = null; isLoading = false; openReader();
+        }
+      });
+    }
+    cardStatus.textContent = 'Unable to open. Tap to retry.';
+  } finally {
+    isLoading = false;
+  }
+}
+
+addShelfCard();
