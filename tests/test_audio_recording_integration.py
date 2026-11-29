@@ -50,7 +50,7 @@ class AudioRecordingIntegration(unittest.TestCase):
         LBE_HTML = (ROOT / 'living-book-engine' / 'index.html').read_text(encoding='utf-8')
         self.assertIn('broker.requestAccessToken({ force })', LBE)
         self.assertNotIn('accounts.google.com/gsi/client', LBE_HTML)
-        self.assertIn("function bootReconnect(){if(!el('rememberDrive').checked||getPref(linked)!=='1')return;status('Katalog tersimpan tersedia. Ketuk Connect untuk menghubungkan Drive.')}", HTML)
+        self.assertIn("function bootReconnect(){if(!el('rememberDrive').checked||getPref(linked)!=='1')return;status('Menyambungkan kembali ke Google Drive…');connect(true,'')}", HTML)
 
     def test_google_drive_logout_is_available_in_settings_and_clears_lbe_session(self):
         self.assertIn('id="logoutGoogleDrive"', HTML)
