@@ -13,6 +13,11 @@ style.textContent = [
   '.epub-shelf-card .card-info{align-self:center}',
   '.epub-view{position:fixed;inset:0;z-index:1000;background:#111b19;color:#f3eddf;display:grid;grid-template-rows:minmax(0,1fr) auto;font-family:Georgia,"Times New Roman",serif}',
   '.epub-view[hidden]{display:none}',
+  '.epub-view:fullscreen{width:100vw;height:100vh;height:100dvh;inset:0;background:#111b19}',
+  '.epub-view:fullscreen .epub-stage{padding:0}',
+  '.epub-view:fullscreen .epub-content{width:100%;max-width:none;box-shadow:none}',
+  '.epub-fullscreen-message{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);z-index:3;background:#263630;color:#f3eddf;padding:8px 12px;border-radius:6px;font:13px system-ui,sans-serif;text-align:center}',
+  '.epub-fullscreen-message[hidden]{display:none}',
   '.epub-toolbar{display:flex;align-items:center;gap:12px;padding:12px clamp(12px,3vw,28px);background:#182522;border-bottom:1px solid #394640;min-width:0}',
   '.epub-toolbar button,.epub-controls button,.epub-toolbar select{font:inherit;color:inherit;background:#263630;border:1px solid #4b5b52;border-radius:8px;padding:9px 12px;cursor:pointer}',
   '.epub-toolbar button:hover,.epub-controls button:hover{background:#35483f}',
@@ -57,9 +62,11 @@ function createReader() {
   view.id = 'epubReader';
   view.className = 'epub-view';
   view.hidden = true;
-  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content><iframe class="epub-frame" data-epub-frame title="Voice of Dawn book pages" sandbox="allow-same-origin"></iframe></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Back to library">← Library</button><button type="button" data-epub-prev aria-label="Previous page">←</button><select class="epub-toc" data-epub-toc aria-label="Chapter navigation" disabled><option>Contents</option></select><span class="epub-location" data-epub-location>—</span><button type="button" data-epub-next aria-label="Next page">→</button></nav>';
+  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content><iframe class="epub-frame" data-epub-frame title="Voice of Dawn book pages" sandbox="allow-same-origin"></iframe></div><div class="epub-fullscreen-message" data-epub-fullscreen-message role="status" hidden></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Back to library">← Library</button><button type="button" data-epub-prev aria-label="Previous page">←</button><select class="epub-toc" data-epub-toc aria-label="Chapter navigation" disabled><option>Contents</option></select><span class="epub-location" data-epub-location>—</span><button type="button" data-epub-next aria-label="Next page">→</button><button type="button" data-epub-fullscreen aria-label="Layar penuh" title="Layar penuh" aria-pressed="false">⛶</button></nav>';
   document.body.append(view);
   view.querySelector('[data-epub-back]').addEventListener('click', closeReader);
+  view.querySelector('[data-epub-fullscreen]').addEventListener('click', toggleEpubFullscreen);
+  document.addEventListener('fullscreenchange', syncEpubFullscreen);
   view.querySelector('[data-epub-prev]').addEventListener('click', () => navigateEpubStep(-1));
   view.querySelector('[data-epub-next]').addEventListener('click', () => navigateEpubStep(1));
   view.querySelector('[data-epub-toc]').addEventListener('change', event => {
@@ -125,9 +132,42 @@ function showOnlyEpub() {
   createReader().hidden = false;
 }
 
+function syncEpubFullscreen() {
+  const view = $('#epubReader');
+  if (!view) return;
+  const active = document.fullscreenElement === view;
+  const button = view.querySelector('[data-epub-fullscreen]');
+  button.textContent = active ? '⛶' : '⛶';
+  button.setAttribute('aria-pressed', String(active));
+  button.setAttribute('aria-label', active ? 'Keluar layar penuh' : 'Layar penuh');
+  button.title = active ? 'Keluar layar penuh' : 'Layar penuh';
+}
+
+async function toggleEpubFullscreen() {
+  const view = $('#epubReader');
+  const message = view.querySelector('[data-epub-fullscreen-message]');
+  message.hidden = true;
+  try {
+    if (document.fullscreenElement === view) {
+      await document.exitFullscreen();
+    } else if (view.requestFullscreen && document.fullscreenEnabled) {
+      await view.requestFullscreen();
+    } else {
+      throw new Error('Fullscreen unavailable');
+    }
+  } catch (error) {
+    message.textContent = 'Layar penuh tidak tersedia di browser ini.';
+    message.hidden = false;
+    clearTimeout(view.fullscreenMessageTimer);
+    view.fullscreenMessageTimer = setTimeout(() => { message.hidden = true; }, 4000);
+  }
+  syncEpubFullscreen();
+}
+
 function closeReader() {
   const view = $('#epubReader');
   if (!view) return;
+  if (document.fullscreenElement === view) document.exitFullscreen().catch(() => {});
   if (epubFrame) epubFrame.srcdoc = '';
   epubFrame = null;
   for (const url of epubObjectUrls) URL.revokeObjectURL(url);
