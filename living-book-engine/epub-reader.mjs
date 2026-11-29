@@ -24,6 +24,9 @@ style.textContent = [
   '.epub-status[hidden]{display:none}',
   '.epub-controls{display:flex;align-items:center;justify-content:center;gap:18px;padding:10px 14px max(10px,env(safe-area-inset-bottom));background:#182522;border-top:1px solid #394640;font:14px system-ui,sans-serif}',
   '.epub-location{min-width:110px;text-align:center;color:#c8c1b3}',
+  '.epub-toolbar{display:none}',
+  '.epub-controls{gap:clamp(4px,1.5vw,14px);flex-wrap:wrap}',
+  '.epub-controls .epub-toc{max-width:min(30vw,240px);font:inherit;color:inherit;background:#263630;border:1px solid #4b5b52;border-radius:8px;padding:9px 10px}',
   '.epub-reconnect{margin-left:8px}',
   '@media(max-width:600px){.epub-toolbar{gap:6px;padding:9px}.epub-toolbar button,.epub-controls button,.epub-toolbar select{padding:8px}.epub-title{font-size:13px}.epub-toc{max-width:34vw;font-size:12px}.epub-stage{padding:0}.epub-content{width:100%;box-shadow:none}.epub-location{min-width:72px;font-size:12px}}',
   '@media(prefers-reduced-motion:reduce){.epub-view *{scroll-behavior:auto!important}}'
@@ -50,7 +53,7 @@ function createReader() {
   view.id = 'epubReader';
   view.className = 'epub-view';
   view.hidden = true;
-  view.innerHTML = '<header class="epub-toolbar"><button type="button" data-epub-back aria-label="Back to library">← Library</button><strong class="epub-title" data-epub-title>Voices of Dawn — Act I</strong><select class="epub-toc" data-epub-toc aria-label="Chapter navigation" disabled><option>Contents</option></select></header><section class="epub-stage"><div class="epub-content" data-epub-content></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-prev aria-label="Previous page">←</button><span class="epub-location" data-epub-location>—</span><button type="button" data-epub-next aria-label="Next page">→</button></nav>';
+  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Back to library">← Library</button><button type="button" data-epub-prev aria-label="Previous page">←</button><select class="epub-toc" data-epub-toc aria-label="Chapter navigation" disabled><option>Contents</option></select><span class="epub-location" data-epub-location>—</span><button type="button" data-epub-next aria-label="Next page">→</button></nav>';
   document.body.append(view);
   view.querySelector('[data-epub-back]').addEventListener('click', closeReader);
   view.querySelector('[data-epub-prev]').addEventListener('click', () => rendition?.prev());
