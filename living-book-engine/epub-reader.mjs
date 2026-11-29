@@ -20,7 +20,7 @@ style.textContent = [
   '.epub-title{min-width:0;flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(14px,2vw,18px)}',
   '.epub-toc{max-width:min(32vw,300px);font-size:14px}',
   '.epub-stage{position:relative;min-height:0;display:grid;place-items:center;padding:10px}',
-  '.epub-content{width:min(100%,1050px);height:100%;min-height:0;background:#f4eddd;color:#211f1a;box-shadow:0 12px 50px #0008;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}',
+  '.epub-content{width:min(100%,1050px);height:100%;min-height:0;background:#f4eddd;color:#211f1a;box-shadow:0 12px 50px #0008;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}',
   '.epub-status{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:28px;color:#eadfca;background:#111b19e8;z-index:2;font:16px/1.5 system-ui,sans-serif}',
   '.epub-status[hidden]{display:none}',
   '.epub-status progress{width:min(76vw,360px);height:10px;accent-color:#d4b879;border:0;border-radius:999px;overflow:hidden}',
@@ -315,7 +315,7 @@ async function openReader() {
     const bounds = content.getBoundingClientRect();
     const renderWidth = Math.max(1, Math.round(bounds.width || view.clientWidth || window.innerWidth));
     const renderHeight = Math.max(1, Math.round(bounds.height || view.clientHeight || window.innerHeight));
-    rendition = book.renderTo(content, { width: renderWidth, height: renderHeight, flow: 'scrolled-doc', spread: 'auto' });
+    rendition = book.renderTo(content, { width: '100%', flow: 'scrolled-doc', spread: 'auto', fullsize: true });
     const firstSpineItem = book.spine.first();
     if (!firstSpineItem?.href) throw new Error('The EPUB has no readable opening section.');
     // Start at the explicit first spine item. Old saved CFIs in this single, very long XHTML
@@ -324,11 +324,6 @@ async function openReader() {
     // The EPUB's first node is an image-only cover with a forced full-screen page break.
     // Some mobile WebViews leave that cover viewport blank, so land on the first text page.
     await rendition.display(openingTarget).catch(async () => rendition.display(firstSpineItem.href)).catch(async () => rendition.display());
-    // Re-measure after the iframe is visible; hidden-tab launches can initially report zero-sized pages.
-    const finalBounds = content.getBoundingClientRect();
-    if (finalBounds.width > 0 && finalBounds.height > 0) {
-      rendition.resize(Math.round(finalBounds.width), Math.round(finalBounds.height));
-    }
     rendition.on('relocated', location => {
       try { if (location?.start?.cfi) localStorage.setItem(POSITION_KEY, location.start.cfi); } catch {}
       const current = location?.start?.displayed?.page || 1;
