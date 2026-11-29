@@ -316,8 +316,11 @@ async function openReader() {
     const renderWidth = Math.max(1, Math.round(bounds.width || view.clientWidth || window.innerWidth));
     const renderHeight = Math.max(1, Math.round(bounds.height || view.clientHeight || window.innerHeight));
     rendition = book.renderTo(content, { width: renderWidth, height: renderHeight, flow: 'scrolled-doc', spread: 'auto' });
-    const saved = localStorage.getItem(POSITION_KEY);
-    await rendition.display(saved || undefined).catch(async () => rendition.display());
+    const firstSpineItem = book.spine.first();
+    if (!firstSpineItem?.href) throw new Error('The EPUB has no readable opening section.');
+    // Start at the explicit first spine item. Old saved CFIs in this single, very long XHTML
+    // can resolve thousands of pages into the file and leave the visible viewport empty.
+    await rendition.display(firstSpineItem.href).catch(async () => rendition.display());
     // Re-measure after the iframe is visible; hidden-tab launches can initially report zero-sized pages.
     const finalBounds = content.getBoundingClientRect();
     if (finalBounds.width > 0 && finalBounds.height > 0) {
