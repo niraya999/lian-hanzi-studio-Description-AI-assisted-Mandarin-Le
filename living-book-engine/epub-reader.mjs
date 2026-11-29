@@ -145,7 +145,55 @@ async function loadEpubScript() {
   return globalThis.__lhsEpubScriptPromise;
 }
 
+const EPUB_DB = 'lhs-epub-offline-v1';
+const EPUB_STORE = 'books';
+
+function openEpubCache() {
+  return new Promise((resolve, reject) => {
+    if (!globalThis.indexedDB) return reject(new Error('IndexedDB is unavailable.'));
+    const request = indexedDB.open(EPUB_DB, 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(EPUB_STORE)) {
+        request.result.createObjectStore(EPUB_STORE, { keyPath: 'key' });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Could not open EPUB cache.'));
+  });
+}
+
+async function readCachedEpub() {
+  const db = await openEpubCache();
+  try {
+    return await new Promise((resolve, reject) => {
+      const request = db.transaction(EPUB_STORE, 'readonly').objectStore(EPUB_STORE).get(BOOK_KEY);
+      request.onsuccess = () => resolve(request.result?.fileId === EPUB_FILE_ID ? request.result : null);
+      request.onerror = () => reject(request.error || new Error('Could not read EPUB cache.'));
+    });
+  } finally { db.close(); }
+}
+
+async function saveCachedEpub(bytes) {
+  const db = await openEpubCache();
+  try {
+    await new Promise((resolve, reject) => {
+      const request = db.transaction(EPUB_STORE, 'readwrite').objectStore(EPUB_STORE).put({
+        key: BOOK_KEY, fileId: EPUB_FILE_ID, bytes, savedAt: Date.now()
+      });
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error || new Error('Could not save EPUB cache.'));
+    });
+  } finally { db.close(); }
+}
+
 async function loadEpubBytes() {
+  try {
+    const cached = await readCachedEpub();
+    if (cached?.bytes) return { bytes: cached.bytes, source: 'device' };
+  } catch (error) {
+    console.warn('EPUB local cache could not be read; trying Google Drive.', error);
+  }
+
   let session;
   try {
     session = await auth.getAccessToken();
@@ -167,7 +215,11 @@ async function loadEpubBytes() {
     throw new Error('Google Drive denied access to this EPUB for the connected account. Check that the selected Google account can open the file.');
   }
   if (!response.ok) throw new Error('Google Drive could not load the EPUB (HTTP ' + response.status + ').');
-  return response.arrayBuffer();
+  const bytes = await response.arrayBuffer();
+  let saved = false;
+  try { await saveCachedEpub(bytes); saved = true; }
+  catch (error) { console.warn('EPUB opened but could not be saved for offline reading.', error); }
+  return { bytes, source: saved ? 'downloaded' : 'online' };
 }
 
 async function openReader() {
@@ -177,11 +229,11 @@ async function openReader() {
   const view = createReader();
   const cardStatus = $('#epubBookStatus');
   cardStatus.textContent = 'Loading EPUB…';
-  setStatus('Connecting to Google Drive and loading the EPUB…');
+  setStatus('Opening the EPUB…');
   try {
-    const [bytes] = await Promise.all([loadEpubBytes(), loadEpubScript()]);
+    const [loaded,] = await Promise.all([loadEpubBytes(), loadEpubScript()]);
     if (view.hidden) return;
-    book = globalThis.ePub(bytes);
+    book = globalThis.ePub(loaded.bytes);
     await book.ready;
     const metadata = await book.loaded.metadata;
     if (metadata?.title) view.setAttribute('aria-label', 'Reading ' + metadata.title);
@@ -208,7 +260,7 @@ async function openReader() {
       toc.disabled = false;
     }
     clearStatus();
-    cardStatus.textContent = 'Continue reading from your last place.';
+    cardStatus.textContent = loaded.source === 'device' ? 'Opened from this device. Available offline.' : loaded.source === 'downloaded' ? 'Saved on this device for your next visit.' : 'Opened online. Local saving is unavailable on this device.';
     $('#epubResumeLine').innerHTML = 'Open book <span aria-hidden="true">↗</span>';
     view.focus?.();
   } catch (error) {
