@@ -298,6 +298,16 @@ async function openReader() {
     await book.ready;
     const metadata = await book.loaded.metadata;
     if (metadata?.title) view.setAttribute('aria-label', 'Reading ' + metadata.title);
+    // Defer decoding the large illustration set; eager loading the entire one-file EPUB can exhaust mobile memory.
+    book.spine.hooks.content.register(document => {
+      const images = document.getElementsByTagNameNS
+        ? document.getElementsByTagNameNS('http://www.w3.org/1999/xhtml', 'img')
+        : document.querySelectorAll('img');
+      Array.from(images).forEach(image => {
+        image.setAttribute('loading', 'lazy');
+        image.setAttribute('decoding', 'async');
+      });
+    });
     const content = view.querySelector('[data-epub-content]');
     setStatus('Preparing the page layout…');
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
