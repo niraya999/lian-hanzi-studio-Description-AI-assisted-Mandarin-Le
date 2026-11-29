@@ -74,16 +74,18 @@
   .topbar { display: none; }
   .library-view { padding: 12px 0 18px; }
   .library-intro { display: none; }
-  .shelf { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 0 clamp(14px, 2vw, 28px); max-width: none; margin: 0; }
-  .section-heading { grid-column: 1 / -1; padding-bottom: 7px; }
+  .shelf { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(14px, 2vw, 28px); max-width: none; margin: 0; }
+  .section-heading { grid-column: 1 / -1; padding-bottom: 7px; order: 0; }
   .section-heading h2 { font-size: 22px; }
-  .book-card { gap: 12px; padding: 10px 0; min-width: 0; }
+  .book-card { gap: 12px; padding: 10px 0; min-width: 0; order: 1; align-items: center; }
   .card-cover { width: 72px; height: 100px; }
+  .card-cover .card-title { top: 34px; left: 14px; right: 4px; font-size: 10px; letter-spacing: .02em; overflow-wrap: anywhere; }
+  .card-cover .card-author { left: 14px; bottom: 8px; font-size: 4px; }
   .card-info { gap: 4px; min-width: 0; }
   .card-info strong { font-size: 16px; }
   .card-info > span:nth-of-type(2) { font-size: 10px; }
   .card-tag { font-size: 7px; }
   .card-meta, .resume-line { font-size: 9px; }
-  .epub-shelf-card { order: -1; }
+  .epub-shelf-card { order: 1; }
   .privacy-note, .app-footer { display: none; }
 }
