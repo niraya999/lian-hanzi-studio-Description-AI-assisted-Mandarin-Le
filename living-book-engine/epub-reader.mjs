@@ -22,6 +22,8 @@ style.textContent = [
   '.epub-content{width:min(100%,1050px);height:100%;min-height:0;background:#f4eddd;color:#211f1a;box-shadow:0 12px 50px #0008;overflow:hidden}',
   '.epub-status{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:28px;color:#eadfca;background:#111b19e8;z-index:2;font:16px/1.5 system-ui,sans-serif}',
   '.epub-status[hidden]{display:none}',
+  '.epub-status progress{width:min(76vw,360px);height:10px;accent-color:#d4b879;border:0;border-radius:999px;overflow:hidden}',
+  '.epub-download-detail{font:13px/1.4 system-ui,sans-serif;color:#c8c1b3}',
   '.epub-controls{display:flex;align-items:center;justify-content:center;gap:18px;padding:10px 14px max(10px,env(safe-area-inset-bottom));background:#182522;border-top:1px solid #394640;font:14px system-ui,sans-serif}',
   '.epub-location{min-width:110px;text-align:center;color:#c8c1b3}',
   '.epub-toolbar{display:none}',
@@ -84,6 +86,20 @@ function setStatus(message, options = {}) {
   const text = document.createElement('span');
   text.textContent = message;
   status.append(text);
+  if (options.progress) {
+    const meter = document.createElement('progress');
+    meter.max = 100;
+    if (Number.isFinite(options.progress.percent)) meter.value = options.progress.percent;
+    else meter.removeAttribute('value');
+    meter.setAttribute('aria-label', 'EPUB download progress');
+    status.append(meter);
+    if (options.progress.detail) {
+      const detail = document.createElement('span');
+      detail.className = 'epub-download-detail';
+      detail.textContent = options.progress.detail;
+      status.append(detail);
+    }
+  }
   if (options.retry) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -186,14 +202,15 @@ async function saveCachedEpub(bytes) {
   } finally { db.close(); }
 }
 
-async function loadEpubBytes() {
+async function loadEpubBytes(onProgress) {
   try {
     const cached = await readCachedEpub();
-    if (cached?.bytes) return { bytes: cached.bytes, source: 'device' };
+    if (cached?.bytes) { onProgress?.({ phase: 'device' }); return { bytes: cached.bytes, source: 'device' }; }
   } catch (error) {
     console.warn('EPUB local cache could not be read; trying Google Drive.', error);
   }
 
+  onProgress?.({ phase: 'download', percent: null, detail: 'Connecting to Google Drive…' });
   let session;
   try {
     session = await auth.getAccessToken();
@@ -215,7 +232,40 @@ async function loadEpubBytes() {
     throw new Error('Google Drive denied access to this EPUB for the connected account. Check that the selected Google account can open the file.');
   }
   if (!response.ok) throw new Error('Google Drive could not load the EPUB (HTTP ' + response.status + ').');
-  const bytes = await response.arrayBuffer();
+  const total = Number(response.headers.get('content-length')) || 0;
+  const report = (received, complete = false) => {
+    const percent = total ? Math.min(100, Math.round(received / total * 100)) : null;
+    const amount = (received / 1048576).toFixed(1);
+    const size = total ? ' of ' + (total / 1048576).toFixed(1) + ' MB' : '';
+    onProgress?.({ phase: 'download', percent: complete ? 100 : percent, detail: amount + ' MB' + size });
+  };
+  let bytes;
+  if (response.body?.getReader) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let received = 0, lastPercent = -1, lastUpdate = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      received += value.byteLength;
+      const percent = total ? Math.min(100, Math.round(received / total * 100)) : null;
+      const now = Date.now();
+      if (percent !== lastPercent || now - lastUpdate > 180) {
+        report(received);
+        lastPercent = percent;
+        lastUpdate = now;
+      }
+    }
+    const combined = new Uint8Array(received);
+    let offset = 0;
+    for (const chunk of chunks) { combined.set(chunk, offset); offset += chunk.byteLength; }
+    bytes = combined.buffer;
+    report(received, true);
+  } else {
+    bytes = await response.arrayBuffer();
+    report(bytes.byteLength, true);
+  }
   let saved = false;
   try { await saveCachedEpub(bytes); saved = true; }
   catch (error) { console.warn('EPUB opened but could not be saved for offline reading.', error); }
@@ -229,10 +279,21 @@ async function openReader() {
   const view = createReader();
   const cardStatus = $('#epubBookStatus');
   cardStatus.textContent = 'Loading EPUB…';
-  setStatus('Opening the EPUB…');
+  setStatus('Checking for a saved EPUB on this device…');
+  const updateDownloadStatus = progress => {
+    if (progress.phase === 'device') {
+      setStatus('Opening the saved EPUB from this device…');
+      return;
+    }
+    const downloading = progress.detail === 'Connecting to Google Drive…';
+    setStatus(downloading ? 'Connecting to Google Drive…' : 'Downloading Voices of Dawn EPUB…', {
+      progress: { percent: progress.percent, detail: progress.detail }
+    });
+  };
   try {
-    const [loaded,] = await Promise.all([loadEpubBytes(), loadEpubScript()]);
+    const [loaded,] = await Promise.all([loadEpubBytes(updateDownloadStatus), loadEpubScript()]);
     if (view.hidden) return;
+    if (loaded.source !== 'device') setStatus('Download complete. Preparing the EPUB…');
     book = globalThis.ePub(loaded.bytes);
     await book.ready;
     const metadata = await book.loaded.metadata;
