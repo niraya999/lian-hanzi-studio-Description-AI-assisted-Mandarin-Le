@@ -65,3 +65,25 @@
 .voices-audio-controls{display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}.voices-audio-controls button{min-height:40px;padding:8px 12px;border:1px solid #667566;border-radius:3px;background:transparent;color:#e8e4d9;font:12px system-ui,sans-serif;cursor:pointer}.voices-audio-controls .voices-audio-play{min-width:78px;background:#d6bd88;color:#17231f;border-color:#d6bd88;font-weight:700}.voices-audio-controls label{display:flex;align-items:center;gap:6px;color:#c2bcae;font-size:11px}.voices-audio-controls label select{padding:7px}.voices-audio-controls label input{width:84px}
 @media(max-width:760px){.voices-toolbar{flex-wrap:wrap;justify-content:space-between;padding:10px 0}.voices-section-label{order:4;width:100%;justify-content:flex-end}.voices-section-label select{flex:1;max-width:68vw}.voices-audiobook-scene{grid-template-columns:1fr;gap:10px;margin:8px auto 14px}.voices-audiobook-scene img{max-height:32vh}.voices-audiobook-scene>div{text-align:center}.voices-chapter-page{width:min(94vw,620px);padding:26px 22px 42px;font-size:15px;line-height:1.75}.voices-audio-player{margin:12px 0;padding:13px}.voices-audio-controls{gap:6px}.voices-audio-controls button{min-height:44px}.voices-audio-controls label{flex:1;justify-content:center}.voices-audio-heading{align-items:flex-start}.voices-audio-status{max-width:45%;font-size:11px}}
 @media(prefers-reduced-motion:reduce){.voices-audio-player[data-loading=true] .voices-audio-status::before{animation:none}}
+
+
+/* Landscape library fit: keep the real book choices in view on short screens. */
+@media (orientation: landscape) and (min-width: 560px) and (max-height: 700px) {
+  html, body { min-height: 100%; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; touch-action: pan-y; }
+  .app-shell { min-height: 100%; height: auto; padding-bottom: 0; }
+  .topbar { display: none; }
+  .library-view { padding: 12px 0 18px; }
+  .library-intro { display: none; }
+  .shelf { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 0 clamp(14px, 2vw, 28px); max-width: none; margin: 0; }
+  .section-heading { grid-column: 1 / -1; padding-bottom: 7px; }
+  .section-heading h2 { font-size: 22px; }
+  .book-card { gap: 12px; padding: 10px 0; min-width: 0; }
+  .card-cover { width: 72px; height: 100px; }
+  .card-info { gap: 4px; min-width: 0; }
+  .card-info strong { font-size: 16px; }
+  .card-info > span:nth-of-type(2) { font-size: 10px; }
+  .card-tag { font-size: 7px; }
+  .card-meta, .resume-line { font-size: 9px; }
+  .epub-shelf-card { order: -1; }
+  .privacy-note, .app-footer { display: none; }
+}
