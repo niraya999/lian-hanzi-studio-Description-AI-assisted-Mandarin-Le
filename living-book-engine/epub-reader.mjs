@@ -33,10 +33,15 @@ style.textContent = [
   '.epub-controls{display:flex;align-items:center;justify-content:center;gap:18px;padding:10px 14px max(10px,env(safe-area-inset-bottom));background:#182522;border-top:1px solid #394640;font:14px system-ui,sans-serif}',
   '.epub-location{min-width:110px;text-align:center;color:#c8c1b3}',
   '.epub-toolbar{display:none}',
-  '.epub-controls{gap:clamp(4px,1.5vw,14px);flex-wrap:wrap}',
+  '.epub-controls{gap:clamp(3px,1vw,10px);flex-wrap:nowrap;min-width:0;padding:8px max(6px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left))}',
+  '.epub-controls button,.epub-toc-button{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;padding:0;border:1px solid #4b5b52;border-radius:8px;background:#263630;color:inherit;font:20px/1 system-ui,sans-serif;cursor:pointer}',
+  '.epub-toc-button{position:relative;overflow:hidden}',
+  '.epub-toc-button select{position:absolute;inset:0;width:100%;height:100%;max-width:none;opacity:0;cursor:pointer;font-size:16px}',
+  '.epub-toc-button:focus-within{outline:2px solid #d4b879;outline-offset:2px}',
+  '.epub-location{flex:0 1 70px;min-width:38px;white-space:nowrap;text-align:center;font:12px system-ui,sans-serif}',
   '.epub-controls .epub-toc{max-width:min(30vw,240px);font:inherit;color:inherit;background:#263630;border:1px solid #4b5b52;border-radius:8px;padding:9px 10px}',
   '.epub-reconnect{margin-left:8px}',
-  '@media(max-width:600px){.epub-toolbar{gap:6px;padding:9px}.epub-toolbar button,.epub-controls button,.epub-toolbar select{padding:8px}.epub-title{font-size:13px}.epub-toc{max-width:34vw;font-size:12px}.epub-stage{padding:0}.epub-content{width:100%;box-shadow:none}.epub-location{min-width:72px;font-size:12px}}',
+  '@media(max-width:600px){.epub-stage{padding:0}.epub-content{width:100%;box-shadow:none}.epub-controls button,.epub-toc-button{padding:0}.epub-location{min-width:38px;font-size:11px}}',
   '@media(prefers-reduced-motion:reduce){.epub-view *{scroll-behavior:auto!important}}'
 ].join('\n');
 document.head.append(style);
@@ -62,7 +67,7 @@ function createReader() {
   view.id = 'epubReader';
   view.className = 'epub-view';
   view.hidden = true;
-  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content><iframe class="epub-frame" data-epub-frame title="Voice of Dawn book pages" sandbox="allow-same-origin"></iframe></div><div class="epub-fullscreen-message" data-epub-fullscreen-message role="status" hidden></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Back to library">← Library</button><button type="button" data-epub-prev aria-label="Previous page">←</button><select class="epub-toc" data-epub-toc aria-label="Chapter navigation" disabled><option>Contents</option></select><span class="epub-location" data-epub-location>—</span><button type="button" data-epub-next aria-label="Next page">→</button><button type="button" data-epub-fullscreen aria-label="Layar penuh" title="Layar penuh" aria-pressed="false">⛶</button></nav>';
+  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content><iframe class="epub-frame" data-epub-frame title="Voice of Dawn book pages" sandbox="allow-same-origin"></iframe></div><div class="epub-fullscreen-message" data-epub-fullscreen-message role="status" hidden></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Kembali ke rak buku" title="Kembali ke rak buku">⌂</button><button type="button" data-epub-prev aria-label="Bab sebelumnya" title="Bab sebelumnya">←</button><label class="epub-toc-button" title="Daftar isi"><span aria-hidden="true">☰</span><select class="epub-toc" data-epub-toc aria-label="Daftar isi" disabled><option>Contents</option></select></label><span class="epub-location" data-epub-location aria-label="Posisi bab">—</span><button type="button" data-epub-next aria-label="Bab berikutnya" title="Bab berikutnya">→</button><button type="button" data-epub-fullscreen aria-label="Layar penuh" title="Layar penuh" aria-pressed="false">⛶</button></nav>';
   document.body.append(view);
   view.querySelector('[data-epub-back]').addEventListener('click', closeReader);
   view.querySelector('[data-epub-fullscreen]').addEventListener('click', toggleEpubFullscreen);
