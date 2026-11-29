@@ -298,7 +298,8 @@ async function loadEpubHtml(bytes) {
   const container = xmlDocument(await containerFile.async('text'), 'container');
   const rootfile = elementsByLocalName(container, 'rootfile')[0];
   if (!rootfile) throw new Error('The EPUB has no package document.');
-  const opfPath = zipPath('META-INF/container.xml', rootfile.getAttribute('full-path') || '');
+  // full-path in container.xml is relative to the archive root, not META-INF.
+  const opfPath = zipPath('', rootfile.getAttribute('full-path') || '');
   const opfFile = zip.file(opfPath);
   if (!opfFile) throw new Error('The EPUB package document could not be found.');
   const opf = xmlDocument(await opfFile.async('text'), 'package');
