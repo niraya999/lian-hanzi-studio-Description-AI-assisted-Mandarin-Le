@@ -295,7 +295,7 @@ try{
 }catch(e){failed('Could not start Google sign-in. Check the connection, then tap Browse to retry.');return 'unavailable'}
 }
 el('connect').onclick=()=>{if(token&&Date.now()<expires-60000){run(librarySource==='music'?albums:()=>browseBuddhist(buddhistRoot,'Buddhist Content Studio',[]));return}connect(false)};
-function bootReconnect(){if(!el('rememberDrive').checked||getPref(linked)!=='1')return;status('Katalog tersimpan tersedia. Ketuk Connect untuk menghubungkan Drive.')}
+function bootReconnect(){if(!el('rememberDrive').checked||getPref(linked)!=='1')return;status('Menyambungkan kembali ke Google Drive…');connect(true,'')}
 window.addEventListener('load',()=>{cachedAlbums();if(restoreSession()){status('Memulihkan sesi Google Drive dari tab ini…');run(librarySource==='music'?albums:()=>browseBuddhist(buddhistRoot,'Buddhist Content Studio',[]))}else bootReconnect()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&token&&Date.now()>=expires){token='';clearSession();status('Sesi Drive kedaluwarsa. Ketuk Connect untuk memperbarui izin.')}});
 el('refresh').onclick=()=>{if(token&&Date.now()<expires-60000)run(librarySource==='music'?albums:()=>browseBuddhist(buddhistRoot,'Buddhist Content Studio',[]));else connect(false)};
