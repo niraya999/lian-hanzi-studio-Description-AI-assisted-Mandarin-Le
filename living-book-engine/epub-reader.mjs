@@ -181,7 +181,7 @@ async function openReader() {
     book = globalThis.ePub(bytes);
     await book.ready;
     const metadata = await book.loaded.metadata;
-    if (metadata?.title) view.querySelector('[data-epub-title]').textContent = metadata.title;
+    if (metadata?.title) view.setAttribute('aria-label', 'Reading ' + metadata.title);
     const content = view.querySelector('[data-epub-content]');
     rendition = book.renderTo(content, { width: '100%', height: '100%', flow: 'paginated', spread: 'auto' });
     const saved = localStorage.getItem('lhs.epub.position.' + BOOK_KEY);
