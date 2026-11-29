@@ -11,7 +11,7 @@ style.textContent = [
   '.epub-shelf-card .card-cover{background:linear-gradient(150deg,#192e3b,#52675c 58%,#d4b879);color:#fff8e8}',
   '.epub-shelf-card .card-cover:after{content:"";position:absolute;inset:9px;border:1px solid rgba(239,218,169,.55);pointer-events:none}',
   '.epub-shelf-card .card-info{align-self:center}',
-  '.epub-view{position:fixed;inset:0;z-index:1000;background:#111b19;color:#f3eddf;display:grid;grid-template-rows:auto minmax(0,1fr) auto;font-family:Georgia,"Times New Roman",serif}',
+  '.epub-view{position:fixed;inset:0;z-index:1000;background:#111b19;color:#f3eddf;display:grid;grid-template-rows:minmax(0,1fr) auto;font-family:Georgia,"Times New Roman",serif}',
   '.epub-view[hidden]{display:none}',
   '.epub-toolbar{display:flex;align-items:center;gap:12px;padding:12px clamp(12px,3vw,28px);background:#182522;border-bottom:1px solid #394640;min-width:0}',
   '.epub-toolbar button,.epub-controls button,.epub-toolbar select{font:inherit;color:inherit;background:#263630;border:1px solid #4b5b52;border-radius:8px;padding:9px 12px;cursor:pointer}',
