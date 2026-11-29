@@ -2,8 +2,7 @@ import { createDriveAuthorization } from './drive-auth.mjs';
 
 const EPUB_FILE_ID = '1XJvgYxgAeAGjScbHi24dBVHzLd3ovPxD';
 const BOOK_KEY = 'vod-act1-mobile-v1-8';
-const POSITION_KEY = 'lhs.epub.position.' + BOOK_KEY + '.scroll-v1';
-const SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js';
+const POSITION_KEY = 'lhs.epub.position.' + BOOK_KEY + '.html-v1';
 const JSZIP_URL = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
 const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -20,7 +19,8 @@ style.textContent = [
   '.epub-title{min-width:0;flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(14px,2vw,18px)}',
   '.epub-toc{max-width:min(32vw,300px);font-size:14px}',
   '.epub-stage{position:relative;min-height:0;display:grid;place-items:center;padding:10px}',
-  '.epub-content{width:min(100%,1050px);height:100%;min-height:0;background:#f4eddd;color:#211f1a;box-shadow:0 12px 50px #0008;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}',
+  '.epub-content{width:min(100%,1050px);height:100%;min-height:0;background:#f4eddd;color:#211f1a;box-shadow:0 12px 50px #0008;overflow:hidden}',
+  '.epub-frame{display:block;width:100%;height:100%;border:0;background:#f4eddd;overscroll-behavior:contain}',
   '.epub-status{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:28px;color:#eadfca;background:#111b19e8;z-index:2;font:16px/1.5 system-ui,sans-serif}',
   '.epub-status[hidden]{display:none}',
   '.epub-status progress{width:min(76vw,360px);height:10px;accent-color:#d4b879;border:0;border-radius:999px;overflow:hidden}',
@@ -59,24 +59,26 @@ function createReader() {
   view.id = 'epubReader';
   view.className = 'epub-view';
   view.hidden = true;
-  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Back to library">← Library</button><button type="button" data-epub-prev aria-label="Previous page">←</button><select class="epub-toc" data-epub-toc aria-label="Chapter navigation" disabled><option>Contents</option></select><span class="epub-location" data-epub-location>—</span><button type="button" data-epub-next aria-label="Next page">→</button></nav>';
+  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content><iframe class="epub-frame" data-epub-frame title="Voice of Dawn book pages" sandbox="allow-same-origin"></iframe></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Back to library">← Library</button><button type="button" data-epub-prev aria-label="Previous page">←</button><select class="epub-toc" data-epub-toc aria-label="Chapter navigation" disabled><option>Contents</option></select><span class="epub-location" data-epub-location>—</span><button type="button" data-epub-next aria-label="Next page">→</button></nav>';
   document.body.append(view);
   view.querySelector('[data-epub-back]').addEventListener('click', closeReader);
-  view.querySelector('[data-epub-prev]').addEventListener('click', () => rendition?.prev());
-  view.querySelector('[data-epub-next]').addEventListener('click', () => rendition?.next());
+  view.querySelector('[data-epub-prev]').addEventListener('click', () => navigateEpubStep(-1));
+  view.querySelector('[data-epub-next]').addEventListener('click', () => navigateEpubStep(1));
   view.querySelector('[data-epub-toc]').addEventListener('change', event => {
-    if (event.target.value) rendition?.display(event.target.value);
+    if (event.target.value) navigateEpub(event.target.value);
   });
   view.addEventListener('keydown', event => {
-    if (event.key === 'ArrowRight') { event.preventDefault(); rendition?.next(); }
-    if (event.key === 'ArrowLeft') { event.preventDefault(); rendition?.prev(); }
+    if (event.key === 'ArrowRight') { event.preventDefault(); navigateEpubStep(1); }
+    if (event.key === 'ArrowLeft') { event.preventDefault(); navigateEpubStep(-1); }
     if (event.key === 'Escape') { event.preventDefault(); closeReader(); }
   });
   return view;
 }
 
-let rendition = null;
-let book = null;
+let epubFrame = null;
+let epubObjectUrls = [];
+let epubToc = [];
+let epubTocIndex = 0;
 let isLoading = false;
 const auth = createDriveAuthorization();
 
@@ -128,9 +130,11 @@ function showOnlyEpub() {
 function closeReader() {
   const view = $('#epubReader');
   if (!view) return;
-  rendition?.destroy();
-  rendition = null;
-  book = null;
+  if (epubFrame) epubFrame.srcdoc = '';
+  epubFrame = null;
+  for (const url of epubObjectUrls) URL.revokeObjectURL(url);
+  epubObjectUrls = [];
+  epubToc = [];
   view.hidden = true;
   $('#library').hidden = false;
   document.querySelector('#epubBookCard')?.focus();
@@ -149,13 +153,9 @@ function loadExternalScript(src, globalName, label) {
 }
 
 async function loadEpubScript() {
-  if (globalThis.ePub && globalThis.JSZip) return;
+  if (globalThis.JSZip) return;
   if (globalThis.__lhsEpubScriptPromise) return globalThis.__lhsEpubScriptPromise;
-  const loadLibraries = async () => {
-    await loadExternalScript(JSZIP_URL, 'JSZip', 'JSZip');
-    await loadExternalScript(SCRIPT_URL, 'ePub', 'EPUB reader');
-  };
-  globalThis.__lhsEpubScriptPromise = loadLibraries().catch(error => {
+  globalThis.__lhsEpubScriptPromise = loadExternalScript(JSZIP_URL, 'JSZip', 'JSZip').catch(error => {
     globalThis.__lhsEpubScriptPromise = null;
     throw error;
   });
@@ -273,6 +273,122 @@ async function loadEpubBytes(onProgress) {
   return { bytes, source: saved ? 'downloaded' : 'online' };
 }
 
+function xmlDocument(source, label) {
+  const doc = new DOMParser().parseFromString(source, 'application/xml');
+  if (doc.querySelector('parsererror')) throw new Error('The EPUB ' + label + ' is not valid XML.');
+  return doc;
+}
+
+function elementsByLocalName(root, name) {
+  return Array.from(root.getElementsByTagName('*')).filter(node => node.localName === name);
+}
+
+function zipPath(basePath, href) {
+  const url = new URL(href, 'https://epub.invalid/' + basePath);
+  return decodeURIComponent(url.pathname.replace(/^\\//, ''));
+}
+
+function epubMime(path) {
+  const ext = (path.split('.').pop() || '').toLowerCase();
+  return ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', woff: 'font/woff', woff2: 'font/woff2', otf: 'font/otf', ttf: 'font/ttf' })[ext] || 'application/octet-stream';
+}
+
+async function loadEpubHtml(bytes) {
+  const zip = await globalThis.JSZip.loadAsync(bytes);
+  const containerFile = zip.file('META-INF/container.xml');
+  if (!containerFile) throw new Error('The EPUB package file is missing.');
+  const container = xmlDocument(await containerFile.async('text'), 'container');
+  const rootfile = elementsByLocalName(container, 'rootfile')[0];
+  if (!rootfile) throw new Error('The EPUB has no package document.');
+  const opfPath = zipPath('META-INF/container.xml', rootfile.getAttribute('full-path') || '');
+  const opfFile = zip.file(opfPath);
+  if (!opfFile) throw new Error('The EPUB package document could not be found.');
+  const opf = xmlDocument(await opfFile.async('text'), 'package');
+  const manifest = elementsByLocalName(opf, 'item');
+  const spine = elementsByLocalName(opf, 'itemref');
+  const itemById = new Map(manifest.map(item => [item.getAttribute('id'), item]));
+  const firstSpine = spine.map(ref => itemById.get(ref.getAttribute('idref'))).find(item => item && /\\.(xhtml|html?)$/i.test(item.getAttribute('href') || ''));
+  if (!firstSpine) throw new Error('The EPUB has no readable chapter text.');
+  const contentPath = zipPath(opfPath, firstSpine.getAttribute('href'));
+  const contentFile = zip.file(contentPath);
+  if (!contentFile) throw new Error('The first EPUB chapter file is missing.');
+  const content = new DOMParser().parseFromString(await contentFile.async('text'), 'application/xhtml+xml');
+  if (content.querySelector('parsererror')) throw new Error('The EPUB chapter could not be parsed.');
+  const tocItem = manifest.find(item => (item.getAttribute('properties') || '').split(/\\s+/).includes('nav'));
+  let toc = [];
+  if (tocItem) {
+    const navPath = zipPath(opfPath, tocItem.getAttribute('href'));
+    const navFile = zip.file(navPath);
+    if (navFile) {
+      const navDoc = new DOMParser().parseFromString(await navFile.async('text'), 'application/xhtml+xml');
+      toc = Array.from(navDoc.querySelectorAll('nav a[href]')).map(anchor => {
+        const href = anchor.getAttribute('href') || '';
+        const target = zipPath(navPath, href);
+        const hash = new URL(href, 'https://epub.invalid/' + navPath).hash;
+        if (target !== contentPath || !hash) return null;
+        let id = hash.slice(1);
+        try { id = decodeURIComponent(id); } catch {}
+        return { id, label: anchor.textContent.trim() || 'Chapter' };
+      }).filter(item => item && content.getElementById(item.id));
+    }
+  }
+  content.querySelectorAll('script, iframe, object, embed').forEach(node => node.remove());
+  content.querySelectorAll('*').forEach(node => Array.from(node.attributes).forEach(attr => {
+    if (/^on/i.test(attr.name) || ((attr.name === 'href' || attr.name === 'src') && /^\\s*javascript:/i.test(attr.value))) node.removeAttribute(attr.name);
+  }));
+  const objectUrls = [];
+  const assets = Array.from(content.querySelectorAll('[src], [href]'));
+  for (const node of assets) {
+    const attribute = node.hasAttribute('src') ? 'src' : (node.localName === 'link' ? 'href' : null);
+    if (!attribute) continue;
+    const ref = node.getAttribute(attribute);
+    if (!ref || /^(data:|blob:|https?:|#)/i.test(ref)) continue;
+    const assetPath = zipPath(contentPath, ref);
+    const asset = zip.file(assetPath);
+    if (!asset) { node.removeAttribute(attribute); continue; }
+    const blob = await asset.async('blob');
+    const url = URL.createObjectURL(new Blob([blob], { type: epubMime(assetPath) }));
+    objectUrls.push(url);
+    node.setAttribute(attribute, url);
+    if (node.localName === 'img') { node.setAttribute('loading', 'lazy'); node.setAttribute('decoding', 'async'); }
+  }
+  content.querySelectorAll('link[rel~="stylesheet"]').forEach(node => node.remove());
+  const head = content.querySelector('head') || content.documentElement.insertBefore(content.createElement('head'), content.body);
+  const style = content.createElement('style');
+  style.textContent = 'html,body{box-sizing:border-box;width:100%!important;max-width:100%!important;height:auto!important;min-height:100%;margin:0!important;overflow-x:hidden!important;overflow-y:auto!important;opacity:1!important;visibility:visible!important;background:#f4eddd!important;color:#211f1a!important}*,*:before,*:after{box-sizing:border-box!important;max-width:100%!important;page-break-before:auto!important;page-break-after:auto!important;break-before:auto!important;break-after:auto!important}body{padding:clamp(20px,5vw,64px)!important;font:18px/1.75 Georgia,"Times New Roman",serif!important}body>*{visibility:visible!important;opacity:1!important}p,h1,h2,h3,li{color:#211f1a!important}img,svg{display:block;max-width:100%!important;height:auto!important;object-fit:contain;margin:1.2em auto}a{color:inherit}';
+  head.append(style);
+  const title = content.querySelector('title')?.textContent.trim() || 'Voices of Dawn — Act I';
+  return { html: '<!doctype html>\\n' + new XMLSerializer().serializeToString(content), toc, objectUrls, contentPath, title };
+}
+
+function navigateEpub(target) {
+  if (!epubFrame?.contentDocument) return;
+  const doc = epubFrame.contentDocument;
+  const requested = typeof target === 'string' ? target : '';
+  const entry = epubToc.find(item => item.id === requested || item.href === requested);
+  let id = entry?.id || requested.split('#').pop();
+  let node = id ? doc.getElementById(id) : null;
+  if (!node && !requested) node = doc.getElementById('title-page');
+  if (!node) node = doc.getElementById('title-page') || doc.body;
+  node.scrollIntoView({ block: 'start', behavior: 'auto' });
+  const index = epubToc.findIndex(item => item.id === node.id);
+  if (index >= 0) epubTocIndex = index;
+  const toc = $('#epubReader [data-epub-toc]');
+  if (toc && epubToc[epubTocIndex]) toc.value = epubToc[epubTocIndex].id;
+  $('#epubReader [data-epub-location]').textContent = (epubTocIndex + 1) + ' / ' + Math.max(1, epubToc.length);
+  try { localStorage.setItem(POSITION_KEY, JSON.stringify({ id: node.id, top: epubFrame.contentWindow.scrollY })); } catch {}
+}
+
+function navigateEpubStep(delta) {
+  if (!epubToc.length) {
+    const win = epubFrame?.contentWindow;
+    if (win) win.scrollBy({ top: delta * Math.max(300, win.innerHeight * 0.8), behavior: 'smooth' });
+    return;
+  }
+  epubTocIndex = Math.max(0, Math.min(epubToc.length - 1, epubTocIndex + delta));
+  navigateEpub(epubToc[epubTocIndex].id);
+}
+
 async function openReader() {
   if (isLoading) return;
   isLoading = true;
@@ -282,86 +398,68 @@ async function openReader() {
   cardStatus.textContent = 'Loading EPUB…';
   setStatus('Checking for a saved EPUB on this device…');
   const updateDownloadStatus = progress => {
-    if (progress.phase === 'device') {
-      setStatus('Opening the saved EPUB from this device…');
-      return;
-    }
-    const downloading = progress.detail === 'Connecting to Google Drive…';
-    setStatus(downloading ? 'Connecting to Google Drive…' : 'Downloading Voices of Dawn EPUB…', {
+    if (progress.phase === 'device') { setStatus('Opening the saved EPUB from this device…'); return; }
+    const connecting = progress.detail === 'Connecting to Google Drive…';
+    setStatus(connecting ? 'Connecting to Google Drive…' : 'Downloading Voices of Dawn EPUB…', {
       progress: { percent: progress.percent, detail: progress.detail }
     });
   };
   try {
-    const [loaded,] = await Promise.all([loadEpubBytes(updateDownloadStatus), loadEpubScript()]);
+    const [loaded] = await Promise.all([loadEpubBytes(updateDownloadStatus), loadEpubScript()]);
     if (view.hidden) return;
-    if (loaded.source !== 'device') setStatus('Download complete. Preparing the EPUB…');
-    book = globalThis.ePub(loaded.bytes);
-    await book.ready;
-    const metadata = await book.loaded.metadata;
-    if (metadata?.title) view.setAttribute('aria-label', 'Reading ' + metadata.title);
-    // Defer decoding the large illustration set; eager loading the entire one-file EPUB can exhaust mobile memory.
-    book.spine.hooks.content.register(document => {
-      const images = document.getElementsByTagNameNS
-        ? document.getElementsByTagNameNS('http://www.w3.org/1999/xhtml', 'img')
-        : document.querySelectorAll('img');
-      Array.from(images).forEach(image => {
-        image.setAttribute('loading', 'lazy');
-        image.setAttribute('decoding', 'async');
-      });
-    });
-    const content = view.querySelector('[data-epub-content]');
-    setStatus('Preparing the page layout…');
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const bounds = content.getBoundingClientRect();
-    const renderWidth = Math.max(1, Math.round(bounds.width || view.clientWidth || window.innerWidth));
-    const renderHeight = Math.max(1, Math.round(bounds.height || view.clientHeight || window.innerHeight));
-    rendition = book.renderTo(content, { width: '100%', flow: 'scrolled-doc', spread: 'auto', fullsize: true });
-    const firstSpineItem = book.spine.first();
-    if (!firstSpineItem?.href) throw new Error('The EPUB has no readable opening section.');
-    // Start at the explicit first spine item. Old saved CFIs in this single, very long XHTML
-    // can resolve thousands of pages into the file and leave the visible viewport empty.
-    const openingTarget = firstSpineItem.href + '#title-page';
-    // The EPUB's first node is an image-only cover with a forced full-screen page break.
-    // Some mobile WebViews leave that cover viewport blank, so land on the first text page.
-    await rendition.display(openingTarget).catch(async () => rendition.display(firstSpineItem.href)).catch(async () => rendition.display());
-    rendition.on('relocated', location => {
-      try { if (location?.start?.cfi) localStorage.setItem(POSITION_KEY, location.start.cfi); } catch {}
-      const current = location?.start?.displayed?.page || 1;
-      const total = location?.start?.displayed?.total || 1;
-      view.querySelector('[data-epub-location]').textContent = current + ' / ' + total;
-    });
+    setStatus(loaded.source === 'device' ? 'Preparing the saved EPUB…' : 'Download complete. Preparing the book…');
+    const rendered = await loadEpubHtml(loaded.bytes);
+    for (const url of epubObjectUrls) URL.revokeObjectURL(url);
+    epubObjectUrls = rendered.objectUrls;
+    epubToc = rendered.toc;
+    epubTocIndex = 0;
+    epubFrame = view.querySelector('[data-epub-frame]');
+    view.setAttribute('aria-label', 'Reading ' + rendered.title);
     const toc = view.querySelector('[data-epub-toc]');
-    const items = book.navigation?.toc || [];
-    if (items.length) {
-      toc.replaceChildren();
-      for (const item of items) {
-        const option = document.createElement('option');
-        option.value = item.href;
-        option.textContent = item.label?.trim() || 'Chapter';
-        toc.append(option);
-      }
-      toc.disabled = false;
+    toc.replaceChildren();
+    for (const item of epubToc) {
+      const option = document.createElement('option');
+      option.value = item.id;
+      option.textContent = item.label;
+      toc.append(option);
     }
+    if (!epubToc.length) toc.add(new Option('Contents', ''));
+    toc.disabled = !epubToc.length;
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('The EPUB content took too long to appear. Tap Try again to reload it.')), 20000);
+      epubFrame.onload = () => { clearTimeout(timeout); resolve(); };
+      epubFrame.srcdoc = rendered.html;
+    });
+    const textLength = (epubFrame.contentDocument?.body?.innerText || '').trim().length;
+    if (!textLength) throw new Error('The EPUB loaded, but its text did not render. Please tap Try again.');
+    const saved = (() => { try { return JSON.parse(localStorage.getItem(POSITION_KEY) || 'null'); } catch { return null; } })();
+    const target = saved?.id && epubFrame.contentDocument.getElementById(saved.id) ? saved.id : 'title-page';
+    navigateEpub(target);
+    if (saved?.top > 0 && target === saved.id) epubFrame.contentWindow.scrollTo(0, saved.top);
+    epubFrame.contentWindow.addEventListener('scroll', () => {
+      try { localStorage.setItem(POSITION_KEY, JSON.stringify({ id: epubToc[epubTocIndex]?.id || target, top: epubFrame.contentWindow.scrollY })); } catch {}
+    }, { passive: true });
     clearStatus();
     cardStatus.textContent = loaded.source === 'device' ? 'Opened from this device. Available offline.' : loaded.source === 'downloaded' ? 'Saved on this device for your next visit.' : 'Opened online. Local saving is unavailable on this device.';
     $('#epubResumeLine').innerHTML = 'Open book <span aria-hidden="true">↗</span>';
     view.focus?.();
   } catch (error) {
-    if (!view.hidden) {
-      setStatus(error.message || 'The EPUB could not be opened.', {
-        retry: error.code === 'AUTH_REQUIRED' ? 'Reconnect Google Drive' : 'Try again',
-        onRetry: async () => {
-          if (error.code === 'AUTH_REQUIRED') {
-            try { await auth.connect({ force: true }); } catch (authError) { setStatus(authError.message); return; }
-          }
-          rendition?.destroy(); rendition = null; book = null; isLoading = false; openReader();
+    for (const url of epubObjectUrls) URL.revokeObjectURL(url);
+    epubObjectUrls = [];
+    if (epubFrame) epubFrame.srcdoc = '';
+    epubFrame = null;
+    if (!view.hidden) setStatus(error.message || 'The EPUB could not be opened.', {
+      retry: error.code === 'AUTH_REQUIRED' ? 'Reconnect Google Drive' : 'Try again',
+      onRetry: async () => {
+        if (error.code === 'AUTH_REQUIRED') {
+          try { await auth.connect({ force: true }); } catch (authError) { setStatus(authError.message); return; }
         }
-      });
-    }
+        isLoading = false;
+        openReader();
+      }
+    });
     cardStatus.textContent = 'Unable to open. Tap to retry.';
-  } finally {
-    isLoading = false;
-  }
+  } finally { isLoading = false; }
 }
 
 addShelfCard();
