@@ -1,1 +1,56 @@
-const C='lhs-shell-v139';self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./word-of-the-day.js?v=063','./verified-words.js?v=063','./icon.svg','./landscape.svg','./manifest.webmanifest','./home-card-images.js?v=14','./lcf/index.html','./lcf/app.js','./lcf/style.css','./lcf/articles.json','./bcs/bcs-native.js?v=2','./bcs/deity-gallery.js?v=2','./audio-recording-ui.js?v=1','./audio-recording-engine.mjs','./living-book-engine/epub-reader.mjs?v=5','./audio-capture.worklet.js','./mp3-encoder.worker.js','./vendor/audio/lamejs.iife.js','./vendor/audio/LGPL-3.0.txt'])))});self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('lhs-shell-')&&x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;if(e.request.mode==='navigate'){e.respondWith(fetch(e.request,{cache:'no-store'}).then(async r=>{if(r.ok){const c=await caches.open(C);await c.put('./index.html',r.clone())}return r}).catch(async()=>await caches.match('./index.html')||Response.error()));return}e.respondWith(fetch(e.request,{cache:'no-store'}).catch(async()=>await caches.match(e.request)||Response.error()))});
+const C='lhs-shell-v140';
+const VENDOR='lhs-vendor-v1';
+const VENDOR_URLS=[
+  'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
+  'https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js'
+];
+const APP_URLS=[
+  './','./index.html','./word-of-the-day.js?v=063','./verified-words.js?v=063','./icon.svg','./landscape.svg','./manifest.webmanifest','./home-card-images.js?v=14',
+  './lcf/index.html','./lcf/app.js','./lcf/style.css','./lcf/articles.json','./bcs/bcs-native.js?v=2','./bcs/deity-gallery.js?v=2',
+  './audio-recording-ui.js?v=1','./audio-recording-engine.mjs','./living-book-engine/index.html','./living-book-engine/styles.css?v=phase1-audiobook-4',
+  './living-book-engine/reader.mjs','./living-book-engine/voices-reader.mjs?v=phase1-audiobook-8','./living-book-engine/epub-reader.mjs?v=6',
+  './living-book-engine/engine.mjs','./living-book-engine/storage.mjs','./living-book-engine/audiobook.mjs','./living-book-engine/chapter-document.mjs',
+  './living-book-engine/drive-assets.mjs','./living-book-engine/drive-auth.mjs','./living-book-engine/prologue-document.mjs','./living-book-engine/voices-preview.mjs',
+  './living-book-engine/book-manifest.json','./living-book-engine/voices-of-dawn-manifest.json','./living-book-engine/content/voices-of-dawn-asset-registry.json',
+  './living-book-engine/assets/dusk-path.svg','./living-book-engine/assets/river-bridge.svg','./living-book-engine/assets/window-home.svg',
+  './audio-capture.worklet.js','./mp3-encoder.worker.js','./vendor/audio/lamejs.iife.js','./vendor/audio/LGPL-3.0.txt'
+];
+self.addEventListener('install',event=>{
+  self.skipWaiting();
+  event.waitUntil(caches.open(C).then(cache=>cache.addAll(APP_URLS)));
+});
+self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(
+  keys.filter(key=>(key.startsWith('lhs-shell-')&&key!==C)||(key.startsWith('lhs-vendor-')&&key!==VENDOR)).map(key=>caches.delete(key))
+)).then(()=>self.clients.claim())));
+self.addEventListener('fetch',event=>{
+  const request=event.request;
+  if(request.method!=='GET') return;
+  const url=new URL(request.url);
+  if(VENDOR_URLS.includes(url.href)){
+    event.respondWith((async()=>{
+      const cache=await caches.open(VENDOR);
+      try{
+        const response=await fetch(request);
+        if(response.ok||response.type==='opaque') await cache.put(request,response.clone()).catch(()=>{});
+        return response;
+      }catch(error){ return await cache.match(request)||Response.error(); }
+    })());
+    return;
+  }
+  if(url.origin!==self.location.origin) return;
+  event.respondWith((async()=>{
+    const cache=await caches.open(C);
+    if(request.mode==='navigate'){
+      try{
+        const response=await fetch(request,{cache:'no-store'});
+        if(response.ok) await cache.put(request,response.clone()).catch(()=>{});
+        return response;
+      }catch(error){ return await cache.match(request)||await cache.match('./index.html')||Response.error(); }
+    }
+    try{
+      const response=await fetch(request,{cache:'no-store'});
+      if(response.ok) await cache.put(request,response.clone()).catch(()=>{});
+      return response;
+    }catch(error){ return await cache.match(request)||Response.error(); }
+  })());
+});
