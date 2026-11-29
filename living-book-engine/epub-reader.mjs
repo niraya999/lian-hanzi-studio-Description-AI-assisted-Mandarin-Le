@@ -283,7 +283,7 @@ function elementsByLocalName(root, name) {
 
 function zipPath(basePath, href) {
   const url = new URL(href, 'https://epub.invalid/' + basePath);
-  return decodeURIComponent(url.pathname.replace(/^\\//, ''));
+  return decodeURIComponent(url.pathname.replace(/^\//, ''));
 }
 
 function epubMime(path) {
@@ -305,14 +305,14 @@ async function loadEpubHtml(bytes) {
   const manifest = elementsByLocalName(opf, 'item');
   const spine = elementsByLocalName(opf, 'itemref');
   const itemById = new Map(manifest.map(item => [item.getAttribute('id'), item]));
-  const firstSpine = spine.map(ref => itemById.get(ref.getAttribute('idref'))).find(item => item && /\\.(xhtml|html?)$/i.test(item.getAttribute('href') || ''));
+  const firstSpine = spine.map(ref => itemById.get(ref.getAttribute('idref'))).find(item => item && /\.(xhtml|html?)$/i.test(item.getAttribute('href') || ''));
   if (!firstSpine) throw new Error('The EPUB has no readable chapter text.');
   const contentPath = zipPath(opfPath, firstSpine.getAttribute('href'));
   const contentFile = zip.file(contentPath);
   if (!contentFile) throw new Error('The first EPUB chapter file is missing.');
   const content = new DOMParser().parseFromString(await contentFile.async('text'), 'application/xhtml+xml');
   if (content.querySelector('parsererror')) throw new Error('The EPUB chapter could not be parsed.');
-  const tocItem = manifest.find(item => (item.getAttribute('properties') || '').split(/\\s+/).includes('nav'));
+  const tocItem = manifest.find(item => (item.getAttribute('properties') || '').split(/\s+/).includes('nav'));
   let toc = [];
   if (tocItem) {
     const navPath = zipPath(opfPath, tocItem.getAttribute('href'));
@@ -332,7 +332,7 @@ async function loadEpubHtml(bytes) {
   }
   content.querySelectorAll('script, iframe, object, embed').forEach(node => node.remove());
   content.querySelectorAll('*').forEach(node => Array.from(node.attributes).forEach(attr => {
-    if (/^on/i.test(attr.name) || ((attr.name === 'href' || attr.name === 'src') && /^\\s*javascript:/i.test(attr.value))) node.removeAttribute(attr.name);
+    if (/^on/i.test(attr.name) || ((attr.name === 'href' || attr.name === 'src') && /^\s*javascript:/i.test(attr.value))) node.removeAttribute(attr.name);
   }));
   const objectUrls = [];
   const assets = Array.from(content.querySelectorAll('[src], [href]'));
@@ -356,7 +356,7 @@ async function loadEpubHtml(bytes) {
   style.textContent = 'html,body{box-sizing:border-box;width:100%!important;max-width:100%!important;height:auto!important;min-height:100%;margin:0!important;overflow-x:hidden!important;overflow-y:auto!important;opacity:1!important;visibility:visible!important;background:#f4eddd!important;color:#211f1a!important}*,*:before,*:after{box-sizing:border-box!important;max-width:100%!important;page-break-before:auto!important;page-break-after:auto!important;break-before:auto!important;break-after:auto!important}body{padding:clamp(20px,5vw,64px)!important;font:18px/1.75 Georgia,"Times New Roman",serif!important}body>*{visibility:visible!important;opacity:1!important}p,h1,h2,h3,li{color:#211f1a!important}img,svg{display:block;max-width:100%!important;height:auto!important;object-fit:contain;margin:1.2em auto}a{color:inherit}';
   head.append(style);
   const title = content.querySelector('title')?.textContent.trim() || 'Voices of Dawn — Act I';
-  return { html: '<!doctype html>\\n' + new XMLSerializer().serializeToString(content), toc, objectUrls, contentPath, title };
+  return { html: '<!doctype html>\n' + new XMLSerializer().serializeToString(content), toc, objectUrls, contentPath, title };
 }
 
 function navigateEpub(target) {
