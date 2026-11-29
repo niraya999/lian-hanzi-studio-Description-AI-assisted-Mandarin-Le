@@ -320,7 +320,10 @@ async function openReader() {
     if (!firstSpineItem?.href) throw new Error('The EPUB has no readable opening section.');
     // Start at the explicit first spine item. Old saved CFIs in this single, very long XHTML
     // can resolve thousands of pages into the file and leave the visible viewport empty.
-    await rendition.display(firstSpineItem.href).catch(async () => rendition.display());
+    const openingTarget = firstSpineItem.href + '#title-page';
+    // The EPUB's first node is an image-only cover with a forced full-screen page break.
+    // Some mobile WebViews leave that cover viewport blank, so land on the first text page.
+    await rendition.display(openingTarget).catch(async () => rendition.display(firstSpineItem.href)).catch(async () => rendition.display());
     // Re-measure after the iframe is visible; hidden-tab launches can initially report zero-sized pages.
     const finalBounds = content.getBoundingClientRect();
     if (finalBounds.width > 0 && finalBounds.height > 0) {
