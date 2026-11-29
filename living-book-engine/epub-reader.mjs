@@ -2,6 +2,7 @@ import { createDriveAuthorization } from './drive-auth.mjs';
 
 const EPUB_FILE_ID = '1XJvgYxgAeAGjScbHi24dBVHzLd3ovPxD';
 const BOOK_KEY = 'vod-act1-mobile-v1-8';
+const POSITION_KEY = 'lhs.epub.position.' + BOOK_KEY + '.scroll-v1';
 const SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js';
 const JSZIP_URL = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -315,7 +316,7 @@ async function openReader() {
     const renderWidth = Math.max(1, Math.round(bounds.width || view.clientWidth || window.innerWidth));
     const renderHeight = Math.max(1, Math.round(bounds.height || view.clientHeight || window.innerHeight));
     rendition = book.renderTo(content, { width: renderWidth, height: renderHeight, flow: 'scrolled-doc', spread: 'auto' });
-    const saved = localStorage.getItem('lhs.epub.position.' + BOOK_KEY);
+    const saved = localStorage.getItem(POSITION_KEY);
     await rendition.display(saved || undefined).catch(async () => rendition.display());
     // Re-measure after the iframe is visible; hidden-tab launches can initially report zero-sized pages.
     const finalBounds = content.getBoundingClientRect();
@@ -323,7 +324,7 @@ async function openReader() {
       rendition.resize(Math.round(finalBounds.width), Math.round(finalBounds.height));
     }
     rendition.on('relocated', location => {
-      try { if (location?.start?.cfi) localStorage.setItem('lhs.epub.position.' + BOOK_KEY, location.start.cfi); } catch {}
+      try { if (location?.start?.cfi) localStorage.setItem(POSITION_KEY, location.start.cfi); } catch {}
       const current = location?.start?.displayed?.page || 1;
       const total = location?.start?.displayed?.total || 1;
       view.querySelector('[data-epub-location]').textContent = current + ' / ' + total;
