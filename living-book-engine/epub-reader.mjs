@@ -299,9 +299,19 @@ async function openReader() {
     const metadata = await book.loaded.metadata;
     if (metadata?.title) view.setAttribute('aria-label', 'Reading ' + metadata.title);
     const content = view.querySelector('[data-epub-content]');
-    rendition = book.renderTo(content, { width: '100%', height: '100%', flow: 'paginated', spread: 'auto' });
+    setStatus('Preparing the page layout…');
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const bounds = content.getBoundingClientRect();
+    const renderWidth = Math.max(1, Math.round(bounds.width || view.clientWidth || window.innerWidth));
+    const renderHeight = Math.max(1, Math.round(bounds.height || view.clientHeight || window.innerHeight));
+    rendition = book.renderTo(content, { width: renderWidth, height: renderHeight, flow: 'paginated', spread: 'auto' });
     const saved = localStorage.getItem('lhs.epub.position.' + BOOK_KEY);
     await rendition.display(saved || undefined).catch(async () => rendition.display());
+    // Re-measure after the iframe is visible; hidden-tab launches can initially report zero-sized pages.
+    const finalBounds = content.getBoundingClientRect();
+    if (finalBounds.width > 0 && finalBounds.height > 0) {
+      rendition.resize(Math.round(finalBounds.width), Math.round(finalBounds.height));
+    }
     rendition.on('relocated', location => {
       try { if (location?.start?.cfi) localStorage.setItem('lhs.epub.position.' + BOOK_KEY, location.start.cfi); } catch {}
       const current = location?.start?.displayed?.page || 1;
