@@ -45,7 +45,7 @@ function addShelfCard() {
   card.id = 'epubBookCard';
   card.setAttribute('aria-describedby', 'epubBookStatus');
   card.innerHTML = '<span class="card-cover" aria-hidden="true"><span class="card-title">破曉之聲<br>VOICES OF DAWN</span><span class="card-author">ACT I · EPUB EDITION</span><span class="card-spine"></span></span><span class="card-info"><span class="card-tag">MOBILE READING EDITION · v1.8</span><strong>Voices of Dawn — Act I</strong><span id="epubBookStatus">Open the EPUB edition in Living Book.</span><span class="card-meta"><span>Google Drive</span><span>·</span><span>EPUB</span></span><span class="resume-line" id="epubResumeLine">Open book <span aria-hidden="true">↗</span></span></span>';
-  card.addEventListener('click', openReader, { once: true });
+  card.addEventListener('click', openReader);
   if (!card.isConnected) shelf.insertBefore(card, shelf.querySelector('.privacy-note'));
   $('#voicesConnect')?.remove();
 }
