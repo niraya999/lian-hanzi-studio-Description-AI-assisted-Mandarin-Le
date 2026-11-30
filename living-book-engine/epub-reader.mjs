@@ -77,7 +77,7 @@ function addShelfCard() {
     card.querySelector('.epub-card-status').id = cardId + '-status';
     card.addEventListener('click', () => openReader(book));
   }
-  $('#voicesConnect')?.remove();
+  // Keep the separate Voices reader connect prompt for the existing browser flow.
 }
 
 function createReader() {
@@ -520,7 +520,7 @@ async function openReader(book = EPUB_BOOKS.act1) {
           try { await auth.connect({ force: true }); } catch (authError) { setStatus(authError.message); return; }
         }
         isLoading = false;
-        openReader();
+        openReader(activeBook);
       }
     });
     cardStatus.textContent = 'Unable to open. Tap to retry.';
