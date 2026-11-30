@@ -23,6 +23,12 @@ style.textContent = [
   '.epub-shelf-card .card-cover{background:linear-gradient(150deg,#192e3b,#52675c 58%,#d4b879);color:#fff8e8}',
   '.epub-shelf-card .card-cover:after{content:"";position:absolute;inset:9px;border:1px solid rgba(239,218,169,.55);pointer-events:none}',
   '.epub-shelf-card .card-info{align-self:center}',
+  '.epub-card-wrap{width:100%;border-bottom:1px solid rgba(232,228,217,.12);min-width:0}',
+  '.epub-card-wrap .book-card{border-bottom:0;padding-bottom:7px}',
+  '.epub-clear-cache-button{display:block;margin:0 0 12px 133px;padding:6px 9px;border:1px solid rgba(232,228,217,.18);border-radius:4px;background:rgba(255,255,255,.025);color:#a7b0a6;font:10px system-ui,sans-serif}',
+  '.epub-clear-cache-button:hover{background:#263630;color:#f3eddf}',
+  '.epub-clear-cache-button:disabled{opacity:.5;cursor:wait}',
+  '@media(max-width:760px){.epub-clear-cache-button{margin-left:84px}}',
   '.epub-view{position:fixed;inset:0;z-index:1000;background:#111b19;color:#f3eddf;display:grid;grid-template-rows:minmax(0,1fr) auto;font-family:Georgia,"Times New Roman",serif}',
   '.epub-view[hidden]{display:none}',
   '.epub-view:fullscreen{width:100vw;height:100vh;height:100dvh;inset:0;background:#111b19}',
@@ -64,23 +70,57 @@ function addShelfCard() {
   for (const book of [EPUB_BOOKS.act1, EPUB_BOOKS.act2]) {
     const cardId = 'epubBookCard-' + book.id;
     let card = document.getElementById(cardId);
-    if (!card) {
-      card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'book-card epub-shelf-card';
-      card.id = cardId;
-      card.setAttribute('aria-describedby', cardId + '-status');
-      card.innerHTML = '<span class="card-cover" aria-hidden="true"><span class="card-title">破曉之聲<br>VOICES OF DAWN</span><span class="card-author"></span><span class="card-spine"></span></span><span class="card-info"><span class="card-tag">MOBILE READING EDITION</span><strong></strong><span class="epub-card-status"></span><span class="card-meta"><span>Google Drive</span><span>·</span><span>EPUB</span></span><span class="resume-line">Open book <span aria-hidden="true">↗</span></span></span>';
-      shelf.insertBefore(card, shelf.querySelector('.privacy-note'));
+    let wrapper = document.getElementById(cardId + '-wrap');
+    if (!wrapper) {
+      wrapper = document.createElement('div');
+      wrapper.className = 'epub-card-wrap';
+      wrapper.id = cardId + '-wrap';
+      if (!card) {
+        card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'book-card epub-shelf-card';
+        card.id = cardId;
+        card.setAttribute('aria-describedby', cardId + '-status');
+        card.innerHTML = '<span class="card-cover" aria-hidden="true"><span class="card-title">破曉之聲<br>VOICES OF DAWN</span><span class="card-author"></span><span class="card-spine"></span></span><span class="card-info"><span class="card-tag">MOBILE READING EDITION</span><strong></strong><span class="epub-card-status"></span><span class="card-meta"><span>Google Drive</span><span>·</span><span>EPUB</span></span><span class="resume-line">Open book <span aria-hidden="true">↗</span></span></span>';
+      }
+      wrapper.append(card);
+      const clearButton = document.createElement('button');
+      clearButton.type = 'button';
+      clearButton.className = 'epub-clear-cache-button';
+      clearButton.textContent = 'Remove offline copy';
+      clearButton.setAttribute('aria-label', 'Remove saved offline copy of ' + book.title);
+      clearButton.addEventListener('click', async event => {
+        event.stopPropagation();
+        if (!window.confirm('Remove the saved offline copy of "' + book.title + '"? Other books and the reading position will stay unchanged.')) return;
+        clearButton.disabled = true;
+        try {
+          const removed = await clearCachedEpub(book);
+          const status = document.getElementById(cardId + '-status');
+          if (status) status.textContent = removed
+            ? 'Offline copy removed. It will download again when opened.'
+            : 'No saved offline copy was found.';
+        } catch (error) {
+          const status = document.getElementById(cardId + '-status');
+          if (status) status.textContent = 'Could not remove the offline copy: ' + error.message;
+        } finally {
+          clearButton.disabled = false;
+        }
+      });
+      wrapper.append(clearButton);
+      shelf.insertBefore(wrapper, shelf.querySelector('.privacy-note'));
     }
+    card = wrapper.querySelector('#' + CSS.escape(cardId));
+    if (!card) continue;
     card.querySelector('.card-author').textContent = book.edition;
     card.querySelector('.card-info strong').textContent = book.title;
     card.querySelector('.epub-card-status').id = cardId + '-status';
-    card.addEventListener('click', () => openReader(book));
+    if (!card.dataset.epubOpenBound) {
+      card.addEventListener('click', () => openReader(book));
+      card.dataset.epubOpenBound = 'true';
+    }
   }
   // Keep the separate Voices reader connect prompt for the existing browser flow.
 }
-
 function createReader() {
   let view = $('#epubReader');
   if (view) return view;
@@ -250,6 +290,30 @@ async function readCachedEpub() {
       const request = db.transaction(EPUB_STORE, 'readonly').objectStore(EPUB_STORE).get(activeBook.cacheKey || activeBook.bookKey);
       request.onsuccess = () => resolve(request.result?.fileId === activeBook.fileId ? request.result : null);
       request.onerror = () => reject(request.error || new Error('Could not read EPUB cache.'));
+    });
+  } finally { db.close(); }
+}
+
+async function clearCachedEpub(book) {
+  const db = await openEpubCache();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(EPUB_STORE, 'readwrite');
+      const request = tx.objectStore(EPUB_STORE).openCursor();
+      let removed = 0;
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        if (cursor.value?.fileId === book.fileId) {
+          cursor.delete();
+          removed += 1;
+        }
+        cursor.continue();
+      };
+      request.onerror = () => reject(request.error || new Error('Could not read the EPUB cache.'));
+      tx.oncomplete = () => resolve(removed);
+      tx.onerror = () => reject(tx.error || new Error('Could not clear the EPUB cache.'));
+      tx.onabort = () => reject(tx.error || new Error('The EPUB cache removal was cancelled.'));
     });
   } finally { db.close(); }
 }
