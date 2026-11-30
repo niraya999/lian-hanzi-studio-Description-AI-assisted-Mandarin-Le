@@ -13,7 +13,7 @@ const EPUB_BOOKS = {
   }
 };
 let activeBook = EPUB_BOOKS.act1;
-const positionKey = () => 'lhs.epub.position.' + activeBook.bookKey + '.html-v1';
+const positionKey = () => 'lhs.epub.position.' + activeBook.bookKey + '.html-v2';
 const JSZIP_URL = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
 const $ = (selector, root = document) => root.querySelector(selector);
 
