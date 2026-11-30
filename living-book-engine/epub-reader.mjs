@@ -1,8 +1,19 @@
 import { createDriveAuthorization } from './drive-auth.mjs';
 
-const EPUB_FILE_ID = '1XJvgYxgAeAGjScbHi24dBVHzLd3ovPxD';
-const BOOK_KEY = 'vod-act1-mobile-v1-8';
-const POSITION_KEY = 'lhs.epub.position.' + BOOK_KEY + '.html-v1';
+const EPUB_BOOKS = {
+  act1: {
+    id: 'act1', fileId: '1XJvgYxgAeAGjScbHi24dBVHzLd3ovPxD',
+    bookKey: 'vod-act1-mobile-v1-8', title: 'Voices of Dawn — Act I',
+    edition: 'ACT I · EPUB EDITION'
+  },
+  act2: {
+    id: 'act2', fileId: '1iw-BuK8DxQkjVTZgSCIJ8DvhySLBVNqd',
+    bookKey: 'vod-act2-mobile-v1-0', title: 'Voices of Dawn — Act II',
+    edition: 'ACT II · EPUB EDITION'
+  }
+};
+let activeBook = EPUB_BOOKS.act1;
+const positionKey = () => 'lhs.epub.position.' + activeBook.bookKey + '.html-v1';
 const JSZIP_URL = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
 const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -49,15 +60,24 @@ document.head.append(style);
 function addShelfCard() {
   const shelf = $('.shelf');
   if (!shelf) return;
-  const card = $('#voicesCard') || document.createElement('button');
-  card.type = 'button';
-  card.className = 'book-card epub-shelf-card';
-  card.id = 'epubBookCard';
-  card.setAttribute('aria-describedby', 'epubBookStatus');
-  card.innerHTML = '<span class="card-cover" aria-hidden="true"><span class="card-title">破曉之聲<br>VOICES OF DAWN</span><span class="card-author">ACT I · EPUB EDITION</span><span class="card-spine"></span></span><span class="card-info"><span class="card-tag">MOBILE READING EDITION · v1.8</span><strong>Voices of Dawn — Act I</strong><span id="epubBookStatus">Open the EPUB edition in Living Book.</span><span class="card-meta"><span>Google Drive</span><span>·</span><span>EPUB</span></span><span class="resume-line" id="epubResumeLine">Open book <span aria-hidden="true">↗</span></span></span>';
-  card.addEventListener('click', openReader);
-  if (!card.isConnected) shelf.insertBefore(card, shelf.querySelector('.privacy-note'));
-  $('#voicesConnect')?.remove();
+  for (const book of [EPUB_BOOKS.act1, EPUB_BOOKS.act2]) {
+    const cardId = 'epubBookCard-' + book.id;
+    let card = document.getElementById(cardId);
+    if (!card) {
+      card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'book-card epub-shelf-card';
+      card.id = cardId;
+      card.setAttribute('aria-describedby', cardId + '-status');
+      card.innerHTML = '<span class="card-cover" aria-hidden="true"><span class="card-title">破曉之聲<br>VOICES OF DAWN</span><span class="card-author"></span><span class="card-spine"></span></span><span class="card-info"><span class="card-tag">MOBILE READING EDITION</span><strong></strong><span class="epub-card-status"></span><span class="card-meta"><span>Google Drive</span><span>·</span><span>EPUB</span></span><span class="resume-line">Open book <span aria-hidden="true">↗</span></span></span>';
+      shelf.insertBefore(card, shelf.querySelector('.privacy-note'));
+    }
+    card.querySelector('.card-author').textContent = book.edition;
+    card.querySelector('.card-info strong').textContent = book.title;
+    card.querySelector('.epub-card-status').id = cardId + '-status';
+    card.addEventListener('click', () => openReader(book));
+  }
+  // Keep the separate Voices reader connect prompt for the existing browser flow.
 }
 
 function createReader() {
@@ -180,7 +200,7 @@ function closeReader() {
   epubToc = [];
   view.hidden = true;
   $('#library').hidden = false;
-  document.querySelector('#epubBookCard')?.focus();
+  document.querySelector('#epubBookCard-' + activeBook.id)?.focus();
 }
 
 function loadExternalScript(src, globalName, label) {
@@ -226,8 +246,8 @@ async function readCachedEpub() {
   const db = await openEpubCache();
   try {
     return await new Promise((resolve, reject) => {
-      const request = db.transaction(EPUB_STORE, 'readonly').objectStore(EPUB_STORE).get(BOOK_KEY);
-      request.onsuccess = () => resolve(request.result?.fileId === EPUB_FILE_ID ? request.result : null);
+      const request = db.transaction(EPUB_STORE, 'readonly').objectStore(EPUB_STORE).get(activeBook.bookKey);
+      request.onsuccess = () => resolve(request.result?.fileId === activeBook.fileId ? request.result : null);
       request.onerror = () => reject(request.error || new Error('Could not read EPUB cache.'));
     });
   } finally { db.close(); }
@@ -238,7 +258,7 @@ async function saveCachedEpub(bytes) {
   try {
     await new Promise((resolve, reject) => {
       const request = db.transaction(EPUB_STORE, 'readwrite').objectStore(EPUB_STORE).put({
-        key: BOOK_KEY, fileId: EPUB_FILE_ID, bytes, savedAt: Date.now()
+        key: activeBook.bookKey, fileId: activeBook.fileId, bytes, savedAt: Date.now()
       });
       request.onsuccess = () => resolve();
       request.onerror = () => reject(request.error || new Error('Could not save EPUB cache.'));
@@ -262,7 +282,7 @@ async function loadEpubBytes(onProgress) {
     if (error.code !== 'AUTH_REQUIRED') throw error;
     session = await auth.connect();
   }
-  const response = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(EPUB_FILE_ID) + '?alt=media', {
+  const response = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(activeBook.fileId) + '?alt=media', {
     headers: { Authorization: 'Bearer ' + session.token },
     cache: 'no-store'
   });
@@ -420,7 +440,7 @@ function navigateEpub(target) {
   const toc = $('#epubReader [data-epub-toc]');
   if (toc && epubToc[epubTocIndex]) toc.value = epubToc[epubTocIndex].id;
   $('#epubReader [data-epub-location]').textContent = (epubTocIndex + 1) + ' / ' + Math.max(1, epubToc.length);
-  try { localStorage.setItem(POSITION_KEY, JSON.stringify({ id: node.id, top: epubFrame.contentWindow.scrollY })); } catch {}
+  try { localStorage.setItem(positionKey(), JSON.stringify({ id: node.id, top: epubFrame.contentWindow.scrollY })); } catch {}
 }
 
 function navigateEpubStep(delta) {
@@ -433,18 +453,19 @@ function navigateEpubStep(delta) {
   navigateEpub(epubToc[epubTocIndex].id);
 }
 
-async function openReader() {
+async function openReader(book = EPUB_BOOKS.act1) {
   if (isLoading) return;
+  activeBook = book;
   isLoading = true;
   showOnlyEpub();
   const view = createReader();
-  const cardStatus = $('#epubBookStatus');
+  const cardStatus = $('#' + 'epubBookCard-' + activeBook.id + '-status');
   cardStatus.textContent = 'Loading EPUB…';
   setStatus('Checking for a saved EPUB on this device…');
   const updateDownloadStatus = progress => {
     if (progress.phase === 'device') { setStatus('Opening the saved EPUB from this device…'); return; }
     const connecting = progress.detail === 'Connecting to Google Drive…';
-    setStatus(connecting ? 'Connecting to Google Drive…' : 'Downloading Voices of Dawn EPUB…', {
+    setStatus(connecting ? 'Connecting to Google Drive…' : 'Downloading ' + activeBook.title + ' EPUB…', {
       progress: { percent: progress.percent, detail: progress.detail }
     });
   };
@@ -476,12 +497,12 @@ async function openReader() {
     });
     const textLength = (epubFrame.contentDocument?.body?.innerText || '').trim().length;
     if (!textLength) throw new Error('The EPUB loaded, but its text did not render. Please tap Try again.');
-    const saved = (() => { try { return JSON.parse(localStorage.getItem(POSITION_KEY) || 'null'); } catch { return null; } })();
+    const saved = (() => { try { return JSON.parse(localStorage.getItem(positionKey()) || 'null'); } catch { return null; } })();
     const target = saved?.id && epubFrame.contentDocument.getElementById(saved.id) ? saved.id : 'title-page';
     navigateEpub(target);
     if (saved?.top > 0 && target === saved.id) epubFrame.contentWindow.scrollTo(0, saved.top);
     epubFrame.contentWindow.addEventListener('scroll', () => {
-      try { localStorage.setItem(POSITION_KEY, JSON.stringify({ id: epubToc[epubTocIndex]?.id || target, top: epubFrame.contentWindow.scrollY })); } catch {}
+      try { localStorage.setItem(positionKey(), JSON.stringify({ id: epubToc[epubTocIndex]?.id || target, top: epubFrame.contentWindow.scrollY })); } catch {}
     }, { passive: true });
     clearStatus();
     cardStatus.textContent = loaded.source === 'device' ? 'Opened from this device. Available offline.' : loaded.source === 'downloaded' ? 'Saved on this device for your next visit.' : 'Opened online. Local saving is unavailable on this device.';
@@ -499,7 +520,7 @@ async function openReader() {
           try { await auth.connect({ force: true }); } catch (authError) { setStatus(authError.message); return; }
         }
         isLoading = false;
-        openReader();
+        openReader(activeBook);
       }
     });
     cardStatus.textContent = 'Unable to open. Tap to retry.';
