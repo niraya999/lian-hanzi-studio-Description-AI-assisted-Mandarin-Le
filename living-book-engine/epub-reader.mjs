@@ -506,7 +506,7 @@ async function openReader(book = EPUB_BOOKS.act1) {
     }, { passive: true });
     clearStatus();
     cardStatus.textContent = loaded.source === 'device' ? 'Opened from this device. Available offline.' : loaded.source === 'downloaded' ? 'Saved on this device for your next visit.' : 'Opened online. Local saving is unavailable on this device.';
-    $('#epubResumeLine').innerHTML = 'Open book <span aria-hidden="true">↗</span>';
+    document.querySelector('#epubBookCard-' + activeBook.id + ' .resume-line').innerHTML = 'Open book <span aria-hidden="true">↗</span>';
     view.focus?.();
   } catch (error) {
     for (const url of epubObjectUrls) URL.revokeObjectURL(url);
