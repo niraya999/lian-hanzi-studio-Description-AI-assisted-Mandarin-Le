@@ -8,7 +8,8 @@ const EPUB_BOOKS = {
   },
   act2: {
     id: 'act2', fileId: '1iw-BuK8DxQkjVTZgSCIJ8DvhySLBVNqd',
-    bookKey: 'vod-act2-mobile-v1-0', title: 'Voices of Dawn — Act II',
+    // Bump this key when replacing the Drive EPUB so stale IndexedDB bytes are ignored.
+    bookKey: 'vod-act2-mobile-v1-1', title: 'Voices of Dawn — Act II',
     edition: 'ACT II · EPUB EDITION'
   }
 };
