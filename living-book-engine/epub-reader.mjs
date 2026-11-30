@@ -9,7 +9,7 @@ const EPUB_BOOKS = {
   act2: {
     id: 'act2', fileId: '1iw-BuK8DxQkjVTZgSCIJ8DvhySLBVNqd',
     // Bump this key when replacing the Drive EPUB so stale IndexedDB bytes are ignored.
-    bookKey: 'vod-act2-mobile-v1-1', title: 'Voices of Dawn — Act II',
+    bookKey: 'vod-act2-mobile-v1-1', cacheKey: 'vod-act2-mobile-v1-2', title: 'Voices of Dawn — Act II',
     edition: 'ACT II · EPUB EDITION'
   }
 };
@@ -247,7 +247,7 @@ async function readCachedEpub() {
   const db = await openEpubCache();
   try {
     return await new Promise((resolve, reject) => {
-      const request = db.transaction(EPUB_STORE, 'readonly').objectStore(EPUB_STORE).get(activeBook.bookKey);
+      const request = db.transaction(EPUB_STORE, 'readonly').objectStore(EPUB_STORE).get(activeBook.cacheKey || activeBook.bookKey);
       request.onsuccess = () => resolve(request.result?.fileId === activeBook.fileId ? request.result : null);
       request.onerror = () => reject(request.error || new Error('Could not read EPUB cache.'));
     });
@@ -259,7 +259,7 @@ async function saveCachedEpub(bytes) {
   try {
     await new Promise((resolve, reject) => {
       const request = db.transaction(EPUB_STORE, 'readwrite').objectStore(EPUB_STORE).put({
-        key: activeBook.bookKey, fileId: activeBook.fileId, bytes, savedAt: Date.now()
+        key: activeBook.cacheKey || activeBook.bookKey, fileId: activeBook.fileId, bytes, savedAt: Date.now()
       });
       request.onsuccess = () => resolve();
       request.onerror = () => reject(request.error || new Error('Could not save EPUB cache.'));
