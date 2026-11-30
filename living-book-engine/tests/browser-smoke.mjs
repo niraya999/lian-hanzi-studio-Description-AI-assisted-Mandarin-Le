@@ -10,6 +10,9 @@ try {
   const page = await context.newPage();
   await page.goto(origin);
   await page.locator('#library').waitFor({ state: 'visible' });
+  await page.locator('#epubBookCard-act1').waitFor({ state: 'visible' });
+  await page.locator('#epubBookCard-act2').waitFor({ state: 'visible' });
+  if (!(await page.locator('#epubBookCard-act2').innerText()).includes('Voices of Dawn — Act II')) throw new Error('Act II EPUB card is missing its title.');
   await page.screenshot({ path: `${output}/book-library.png`, fullPage: true });
   await page.locator('#bookCard').click();
   await page.locator('#book[data-state="cover"]').waitFor({ state: 'visible' });
