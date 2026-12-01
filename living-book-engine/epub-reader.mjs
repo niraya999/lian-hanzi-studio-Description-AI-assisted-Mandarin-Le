@@ -46,9 +46,21 @@ style.textContent = [
   '.epub-stage{position:relative;min-height:0;display:grid;place-items:center;padding:10px}',
   '.epub-visual-ambience{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:1;contain:paint}',
   '.epub-visual-ambience[hidden]{display:none}',
-  '.epub-ambience-leaf{position:absolute;top:-24px;width:13px;height:21px;border-radius:90% 0 90% 0;background:linear-gradient(145deg,#b98746 0%,#ddb86d 48%,#748450 100%);opacity:.62;transform-origin:center;animation:epub-leaf-drift var(--fall-time) var(--fall-delay) linear infinite}',
+  '.epub-ambience-particle{position:absolute;pointer-events:none;will-change:transform,opacity}',
+  '.epub-ambience-leaf{top:-24px;width:13px;height:21px;border-radius:90% 0 90% 0;background:linear-gradient(145deg,#b98746 0%,#ddb86d 48%,#748450 100%);opacity:.62;transform-origin:center;animation:epub-leaf-drift var(--drift-time) var(--drift-delay) linear infinite}',
   '.epub-ambience-leaf:after{content:"";position:absolute;left:48%;top:2px;width:1px;height:16px;background:rgba(240,222,180,.7);transform:rotate(18deg)}',
-  '@keyframes epub-leaf-drift{0%{transform:translate3d(0,-5vh,0) rotate(0deg);opacity:0}12%{opacity:.62}50%{transform:translate3d(var(--sway),52vh,0) rotate(210deg);opacity:.55}88%{opacity:.45}100%{transform:translate3d(var(--sway-end),112vh,0) rotate(420deg);opacity:0}}',
+  '@keyframes epub-leaf-drift{0%{transform:translate3d(0,-5vh,0) rotate(0deg);opacity:0}12%{opacity:.62}50%{transform:translate3d(var(--drift-x),52vh,0) rotate(210deg);opacity:.55}88%{opacity:.45}100%{transform:translate3d(var(--drift-x),112vh,0) rotate(420deg);opacity:0}}',
+  '.epub-ambience-side-leaf{top:0;font-size:20px;opacity:.58;animation:epub-side-drift var(--drift-time) var(--drift-delay) linear infinite}',
+  '@keyframes epub-side-drift{0%{transform:translate3d(-12vw,0,0) rotate(-18deg);opacity:0}15%{opacity:.58}85%{opacity:.5}100%{transform:translate3d(112vw,var(--drift-y),0) rotate(28deg);opacity:0}}',
+  '.epub-ambience-raindrop{top:-28px;width:1.5px;height:var(--rain-length);background:linear-gradient(transparent,rgba(183,211,224,.55));transform:rotate(17deg);animation:epub-rain var(--drift-time) var(--drift-delay) linear infinite}',
+  '@keyframes epub-rain{0%{transform:translate3d(0,-4vh,0) rotate(17deg);opacity:0}10%{opacity:.55}100%{transform:translate3d(-7vw,108vh,0) rotate(17deg);opacity:.25}}',
+  '.epub-ambience-petal{top:-26px;font-size:19px;color:#f4c7ce;opacity:.64;animation:epub-petal var(--drift-time) var(--drift-delay) linear infinite}',
+  '@keyframes epub-petal{0%{transform:translate3d(0,-4vh,0) rotate(0deg);opacity:0}12%{opacity:.65}50%{transform:translate3d(var(--drift-x),48vh,0) rotate(140deg)}100%{transform:translate3d(calc(var(--drift-x) * -1),108vh,0) rotate(300deg);opacity:0}}',
+  '.epub-ambience-ember{top:102%;width:4px;height:4px;border-radius:50%;background:#f6c77a;box-shadow:0 0 8px 3px rgba(255,169,74,.4);opacity:.65;animation:epub-ember var(--drift-time) var(--drift-delay) ease-out infinite}',
+  '@keyframes epub-ember{0%{transform:translate3d(0,0,0) scale(.5);opacity:0}18%{opacity:.7}100%{transform:translate3d(var(--drift-x),-112vh,0) scale(1.3);opacity:0}}',
+  '.epub-ambience-mist{top:var(--mist-top);width:var(--mist-width);height:44px;border-radius:50%;background:rgba(204,218,215,.10);filter:blur(16px);opacity:0;animation:epub-mist var(--drift-time) var(--drift-delay) ease-in-out infinite alternate}',
+  '@keyframes epub-mist{0%{transform:translate3d(-8vw,0,0);opacity:0}50%{opacity:.4}100%{transform:translate3d(14vw,0,0);opacity:.12}}',
+  '@media(prefers-reduced-motion:reduce){.epub-ambience-particle{animation:none!important}.epub-ambience-leaf,.epub-ambience-side-leaf,.epub-ambience-petal{top:46%;opacity:.28}.epub-ambience-raindrop{top:42%;opacity:.18}.epub-ambience-ember{top:50%;opacity:.22}.epub-ambience-mist{opacity:.12}}',
   '.epub-ambience-toggle{flex:0 0 42px;width:42px;height:42px;padding:0!important;font:20px/1 system-ui,sans-serif!important}',
   '.epub-ambience-panel{position:absolute;right:max(10px,env(safe-area-inset-right));bottom:calc(62px + env(safe-area-inset-bottom));z-index:7;display:grid;gap:10px;min-width:min(250px,calc(100vw - 28px));padding:12px;background:#182522;border:1px solid #59675f;border-radius:10px;box-shadow:0 5px 22px #0008;font:13px system-ui,sans-serif}',
   '.epub-ambience-panel[hidden]{display:none}',
@@ -851,9 +863,24 @@ const VOD_CHAPTER_MUSIC = {
   act2: { 11:['finale','opening'], 12:['t08'], 13:['t08','t09'], 14:['t10'], 15:['t11'], 16:['t12','closing'] }
 };
 const VOD_VISUAL_AMBIENCE = {
-  // First visual ambience draft: subtle wind with drifting leaves in Act I Chapter 1.
-  act1: { 1: 'wind-leaves' },
-  act2: {}
+  // Interpretive overlays follow chapter atmosphere; they do not add story events or canon weather.
+  act1: {
+    1: 'wind-leaves',
+    2: 'wind-sideways',
+    3: 'rain',
+    4: 'petals',
+    5: 'embers',
+    6: 'mist',
+    7: 'wind-sideways'
+  },
+  act2: {
+    11: 'embers',
+    12: 'petals',
+    13: 'wind-sideways',
+    14: 'rain',
+    15: 'embers',
+    16: 'petals'
+  }
 };
 const VOD_VISUAL_ENABLED_KEY = 'lhs.epub.visualAmbience.enabled.v1';
 const VOD_VISUAL_DURATION_KEY = 'lhs.epub.visualAmbience.duration.v1';
@@ -934,26 +961,35 @@ function renderVodVisualAmbience(chapter, reset = false) {
   }
   clearTimeout(vodVisualEffectTimer);
   layer.replaceChildren();
-  const leaves = [
-    { left: '4%', rest: '12%', delay: '-2s', duration: '10s', sway: '14vw', end: '-5vw' },
-    { left: '12%', rest: '35%', delay: '-8s', duration: '12s', sway: '-11vw', end: '6vw' },
-    { left: '22%', rest: '58%', delay: '-5s', duration: '11s', sway: '9vw', end: '-4vw' },
-    { left: '78%', rest: '22%', delay: '-10s', duration: '13s', sway: '-13vw', end: '5vw' },
-    { left: '87%', rest: '46%', delay: '-3s', duration: '9s', sway: '10vw', end: '-6vw' },
-    { left: '95%', rest: '70%', delay: '-7s', duration: '11s', sway: '-8vw', end: '4vw' },
-    { left: '8%', rest: '82%', delay: '-6s', duration: '14s', sway: '12vw', end: '-3vw' },
-    { left: '91%', rest: '88%', delay: '-4s', duration: '12s', sway: '-10vw', end: '4vw' }
-  ];
-  for (const item of leaves) {
-    const leaf = document.createElement('span');
-    leaf.className = 'epub-ambience-leaf';
-    leaf.style.left = item.left;
-    leaf.style.setProperty('--rest-top', item.rest);
-    leaf.style.setProperty('--fall-delay', item.delay);
-    leaf.style.setProperty('--fall-time', reducedMotion ? '30s' : item.duration);
-    leaf.style.setProperty('--sway', item.sway);
-    leaf.style.setProperty('--sway-end', item.end);
-    layer.append(leaf);
+  const presets = {
+    'wind-leaves': { className: 'leaf', count: 10, duration: [12, 18], symbols: [''] },
+    'wind-sideways': { className: 'side-leaf', count: 9, duration: [8, 13], symbols: ['🍃', '🍂'] },
+    rain: { className: 'raindrop', count: 34, duration: [1.5, 3.2], symbols: [''] },
+    petals: { className: 'petal', count: 12, duration: [9, 16], symbols: ['🌸', '✿'] },
+    embers: { className: 'ember', count: 12, duration: [5, 10], symbols: [''] },
+    mist: { className: 'mist', count: 4, duration: [18, 28], symbols: [''] }
+  };
+  const preset = presets[effect];
+  if (!preset) return;
+  for (let index = 0; index < preset.count; index++) {
+    const particle = document.createElement('span');
+    particle.className = 'epub-ambience-particle epub-ambience-' + preset.className;
+    particle.style.left = (4 + Math.random() * 92) + '%';
+    particle.style.setProperty('--drift-delay', (-Math.random() * preset.duration[1]) + 's');
+    particle.style.setProperty('--drift-time', reducedMotion ? '30s' : (preset.duration[0] + Math.random() * (preset.duration[1] - preset.duration[0])) + 's');
+    particle.style.setProperty('--drift-x', ((Math.random() * 2 - 1) * (effect === 'wind-sideways' ? 34 : 12)) + 'vw');
+    particle.style.setProperty('--drift-y', (45 + Math.random() * 55) + 'vh');
+    if (preset.symbols[0]) particle.textContent = preset.symbols[Math.floor(Math.random() * preset.symbols.length)];
+    if (effect === 'rain') {
+      particle.style.left = (Math.random() * 100) + '%';
+      particle.style.setProperty('--rain-length', (18 + Math.random() * 20) + 'px');
+    }
+    if (effect === 'mist') {
+      particle.style.top = (18 + index * 19) + '%';
+      particle.style.setProperty('--mist-width', (34 + Math.random() * 32) + 'vw');
+      particle.style.setProperty('--mist-top', (18 + index * 19) + '%');
+    }
+    layer.append(particle);
   }
   layer.dataset.effect = effect;
   layer.hidden = false;
