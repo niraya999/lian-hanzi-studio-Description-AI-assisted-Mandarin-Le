@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'mudra/**'
+      - 'bcs/deity-gallery.js'
       - 'docs/mudra/**'
       - 'scripts/mudra-browser-smoke.cjs'
       - '.github/workflows/mudra-preview.yml'
@@ -31,6 +32,8 @@ jobs:
           assert 'DI_MU_MUDRA_DRAFT_V0.1' in html
           assert 'OWNER REVIEW REQUIRED' in html
           assert 'Mudra Library' in html and 'Mudra Viewer' in html and 'Mudra Studio' in html
+          deity_gallery=Path('bcs/deity-gallery.js').read_text()
+          assert "button('Mudra 3D'" in deity_gallery and "'/mudra/'" in deity_gallery
           print('Mudra prototype sources and reference data validated')
           PY
       - name: Install browser smoke test dependencies
