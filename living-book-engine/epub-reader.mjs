@@ -139,7 +139,7 @@ function createReader() {
   view.querySelector('[data-epub-fullscreen]').addEventListener('click', toggleEpubFullscreen);
   view.querySelector('[data-epub-autoscroll]').addEventListener('click', toggleAutoScroll);
   view.querySelector('[data-epub-scroll-interval]').addEventListener('change', () => {
-    if (autoScrollTimer !== null) startAutoScroll();
+    if (autoScrollFrame !== null) startAutoScroll();
   });
   document.addEventListener('fullscreenchange', syncEpubFullscreen);
   view.querySelector('[data-epub-prev]').addEventListener('click', () => navigateEpubStep(-1));
@@ -156,7 +156,8 @@ function createReader() {
 }
 
 let epubFrame = null;
-let autoScrollTimer = null;
+let autoScrollFrame = null;
+let autoScrollLastTimestamp = null;
 let epubObjectUrls = [];
 let epubToc = [];
 let epubTocIndex = 0;
@@ -209,10 +210,11 @@ function showOnlyEpub() {
 }
 
 function stopAutoScroll() {
-  if (autoScrollTimer !== null) {
-    clearInterval(autoScrollTimer);
-    autoScrollTimer = null;
+  if (autoScrollFrame !== null) {
+    cancelAnimationFrame(autoScrollFrame);
+    autoScrollFrame = null;
   }
+  autoScrollLastTimestamp = null;
   const button = $('#epubReader [data-epub-autoscroll]');
   if (button) {
     button.textContent = '▶';
@@ -234,24 +236,40 @@ function startAutoScroll() {
     button.title = 'Jeda scroll otomatis';
   }
   const seconds = Number($('#epubReader [data-epub-scroll-interval]')?.value) || 3;
-  autoScrollTimer = setInterval(() => {
+  const doc = frame.contentDocument;
+  doc.documentElement.style.setProperty('scroll-behavior', 'auto', 'important');
+  if (doc.body) doc.body.style.setProperty('scroll-behavior', 'auto', 'important');
+  autoScrollLastTimestamp = null;
+  const tick = timestamp => {
     const win = frame.contentWindow;
-    const doc = frame.contentDocument;
-    if (epubFrame !== frame || !win || !doc) {
+    const currentDoc = frame.contentDocument;
+    if (epubFrame !== frame || !win || !currentDoc) {
       stopAutoScroll();
       return;
     }
-    const maxScroll = Math.max(doc.documentElement.scrollHeight, doc.body?.scrollHeight || 0);
-    if (win.scrollY + win.innerHeight >= maxScroll - 2) {
+    if (autoScrollLastTimestamp === null) autoScrollLastTimestamp = timestamp;
+    const elapsed = Math.min((timestamp - autoScrollLastTimestamp) / 1000, 0.05);
+    autoScrollLastTimestamp = timestamp;
+    const maxScroll = Math.max(currentDoc.documentElement.scrollHeight, currentDoc.body?.scrollHeight || 0);
+    const maxTop = Math.max(0, maxScroll - win.innerHeight);
+    if (win.scrollY >= maxTop - 1) {
       stopAutoScroll();
       return;
     }
-    win.scrollBy({ top: Math.max(40, Math.round(win.innerHeight * 0.18)), behavior: 'smooth' });
-  }, seconds * 1000);
+    const pixelsPerSecond = Math.max(40, win.innerHeight * 0.18) / seconds;
+    const nextTop = Math.min(maxTop, win.scrollY + pixelsPerSecond * elapsed);
+    win.scrollTo(0, nextTop);
+    if (nextTop >= maxTop - 1) {
+      stopAutoScroll();
+      return;
+    }
+    autoScrollFrame = requestAnimationFrame(tick);
+  };
+  autoScrollFrame = requestAnimationFrame(tick);
 }
 
 function toggleAutoScroll() {
-  if (autoScrollTimer !== null) stopAutoScroll();
+  if (autoScrollFrame !== null) stopAutoScroll();
   else startAutoScroll();
 }
 
