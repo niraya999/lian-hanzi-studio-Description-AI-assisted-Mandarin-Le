@@ -173,6 +173,7 @@ let epubToc = [];
 let epubTocIndex = 0;
 const EPUB_FONT_KEY = 'lhs.epub.fontSize.v1';
 let epubFontBaseSize = (() => { try { const value = Number(localStorage.getItem(EPUB_FONT_KEY)); return value >= 14 && value <= 30 ? value : 18; } catch { return 18; } })();
+const epubOriginalFontSizes = new WeakMap();
 let isLoading = false;
 const auth = createDriveAuthorization();
 
@@ -308,10 +309,19 @@ function setEpubFontSize(size) {
 function changeEpubFontSize(delta) { setEpubFontSize(epubFontBaseSize + delta); }
 function applyEpubFontSize() {
   const doc = epubFrame?.contentDocument;
-  if (!doc?.documentElement) return;
+  if (!doc?.documentElement || !doc.body) return;
   const isReaderFullscreen = document.fullscreenElement === $('#epubReader');
   const actualSize = epubFontBaseSize + (isReaderFullscreen ? 2 : 0);
-  doc.documentElement.style.setProperty('--epub-reader-font-size', actualSize + 'px');
+  const scale = actualSize / 18;
+  const elements = [doc.body, ...doc.body.querySelectorAll('*')].filter(element => element.textContent?.trim());
+  for (const element of elements) {
+    if (epubOriginalFontSizes.has(element)) continue;
+    const originalSize = Number.parseFloat(doc.defaultView.getComputedStyle(element).fontSize) || 18;
+    epubOriginalFontSizes.set(element, originalSize);
+  }
+  for (const element of elements) {
+    element.style.setProperty('font-size', (epubOriginalFontSizes.get(element) * scale) + 'px', 'important');
+  }
   const value = $('#epubReader [data-epub-font-reset]');
   if (value) {
     value.textContent = epubFontBaseSize + ' px';
