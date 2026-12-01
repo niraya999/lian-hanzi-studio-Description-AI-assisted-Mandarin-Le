@@ -2,7 +2,7 @@
 
 ## Integration boundary
 
-`mudra/index.html` is a new GitHub Pages directory route. All source assets and data stay under `mudra/`; the existing LHS application shell, BCS module, service worker cache manifest, and Living Book Engine are untouched. The module uses no backend, database, login, AI provider, or paid API.
+`mudra/index.html` is a new GitHub Pages directory route. The existing BCS Deity Library top bar gets a `Mudra 3D` entry beside its Deity Library heading, linking to `/mudra/`. All module assets and data stay under `mudra/`; the BCS change is limited to this navigation link. The service worker cache manifest and Living Book Engine are untouched. The module uses no backend, database, login, AI provider, or paid API.
 
 ## Runtime
 
