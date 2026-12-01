@@ -62,7 +62,9 @@ style.textContent = [
   '.epub-controls .epub-toc{max-width:min(30vw,240px);font:inherit;color:inherit;background:#263630;border:1px solid #4b5b52;border-radius:8px;padding:9px 10px}',
   '.epub-reconnect{margin-left:8px}',
   '@media(max-width:600px){.epub-stage{padding:0}.epub-content{width:100%;box-shadow:none}.epub-controls button,.epub-toc-button{padding:0}.epub-location{min-width:38px;font-size:11px}}',
-  '@media(prefers-reduced-motion:reduce){.epub-view *{scroll-behavior:auto!important}}'
+  '@media(prefers-reduced-motion:reduce){.epub-view *{scroll-behavior:auto!important}}',
+  '.epub-scroll-interval{flex:0 0 48px;width:48px;height:42px;padding:0 2px;background:#263630;color:inherit;border:1px solid #4b5b52;border-radius:8px;text-align:center;font:11px system-ui,sans-serif}',
+  '@media(max-width:390px){.epub-controls{gap:2px;padding-left:4px;padding-right:4px}.epub-controls button,.epub-toc-button{flex-basis:34px;width:34px;height:38px;font-size:17px}.epub-location{flex-basis:32px;min-width:32px;font-size:10px}.epub-scroll-interval{flex-basis:39px;width:39px;height:38px;font-size:10px}}'
 ].join('\n');
 document.head.append(style);
 
@@ -131,10 +133,14 @@ function createReader() {
   view.id = 'epubReader';
   view.className = 'epub-view';
   view.hidden = true;
-  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content><iframe class="epub-frame" data-epub-frame title="Voice of Dawn book pages" sandbox="allow-same-origin"></iframe></div><div class="epub-fullscreen-message" data-epub-fullscreen-message role="status" hidden></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Kembali ke rak buku" title="Kembali ke rak buku">⌂</button><button type="button" data-epub-prev aria-label="Bab sebelumnya" title="Bab sebelumnya">←</button><label class="epub-toc-button" title="Daftar isi"><span aria-hidden="true">☰</span><select class="epub-toc" data-epub-toc aria-label="Daftar isi" disabled><option>Contents</option></select></label><span class="epub-location" data-epub-location aria-label="Posisi bab">—</span><button type="button" data-epub-next aria-label="Bab berikutnya" title="Bab berikutnya">→</button><button type="button" data-epub-fullscreen aria-label="Layar penuh" title="Layar penuh" aria-pressed="false">⛶</button></nav>';
+  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content><iframe class="epub-frame" data-epub-frame title="Voice of Dawn book pages" sandbox="allow-same-origin"></iframe></div><div class="epub-fullscreen-message" data-epub-fullscreen-message role="status" hidden></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Kembali ke rak buku" title="Kembali ke rak buku">⌂</button><button type="button" data-epub-prev aria-label="Bab sebelumnya" title="Bab sebelumnya">←</button><label class="epub-toc-button" title="Daftar isi"><span aria-hidden="true">☰</span><select class="epub-toc" data-epub-toc aria-label="Daftar isi" disabled><option>Contents</option></select></label><span class="epub-location" data-epub-location aria-label="Posisi bab">—</span><button type="button" data-epub-autoscroll aria-label="Mulai scroll otomatis" title="Mulai scroll otomatis" aria-pressed="false">▶</button><select class="epub-scroll-interval" data-epub-scroll-interval aria-label="Interval scroll otomatis"><option value="1">1s</option><option value="2">2s</option><option value="3" selected>3s</option><option value="5">5s</option><option value="8">8s</option></select><button type="button" data-epub-next aria-label="Bab berikutnya" title="Bab berikutnya">→</button><button type="button" data-epub-fullscreen aria-label="Layar penuh" title="Layar penuh" aria-pressed="false">⛶</button></nav>';
   document.body.append(view);
   view.querySelector('[data-epub-back]').addEventListener('click', closeReader);
   view.querySelector('[data-epub-fullscreen]').addEventListener('click', toggleEpubFullscreen);
+  view.querySelector('[data-epub-autoscroll]').addEventListener('click', toggleAutoScroll);
+  view.querySelector('[data-epub-scroll-interval]').addEventListener('change', () => {
+    if (autoScrollTimer !== null) startAutoScroll();
+  });
   document.addEventListener('fullscreenchange', syncEpubFullscreen);
   view.querySelector('[data-epub-prev]').addEventListener('click', () => navigateEpubStep(-1));
   view.querySelector('[data-epub-next]').addEventListener('click', () => navigateEpubStep(1));
@@ -150,6 +156,7 @@ function createReader() {
 }
 
 let epubFrame = null;
+let autoScrollTimer = null;
 let epubObjectUrls = [];
 let epubToc = [];
 let epubTocIndex = 0;
@@ -201,6 +208,53 @@ function showOnlyEpub() {
   createReader().hidden = false;
 }
 
+function stopAutoScroll() {
+  if (autoScrollTimer !== null) {
+    clearInterval(autoScrollTimer);
+    autoScrollTimer = null;
+  }
+  const button = $('#epubReader [data-epub-autoscroll]');
+  if (button) {
+    button.textContent = '▶';
+    button.setAttribute('aria-pressed', 'false');
+    button.setAttribute('aria-label', 'Mulai scroll otomatis');
+    button.title = 'Mulai scroll otomatis';
+  }
+}
+
+function startAutoScroll() {
+  stopAutoScroll();
+  const frame = epubFrame;
+  if (!frame?.contentWindow || !frame.contentDocument) return;
+  const button = $('#epubReader [data-epub-autoscroll]');
+  if (button) {
+    button.textContent = 'Ⅱ';
+    button.setAttribute('aria-pressed', 'true');
+    button.setAttribute('aria-label', 'Jeda scroll otomatis');
+    button.title = 'Jeda scroll otomatis';
+  }
+  const seconds = Number($('#epubReader [data-epub-scroll-interval]')?.value) || 3;
+  autoScrollTimer = setInterval(() => {
+    const win = frame.contentWindow;
+    const doc = frame.contentDocument;
+    if (epubFrame !== frame || !win || !doc) {
+      stopAutoScroll();
+      return;
+    }
+    const maxScroll = Math.max(doc.documentElement.scrollHeight, doc.body?.scrollHeight || 0);
+    if (win.scrollY + win.innerHeight >= maxScroll - 2) {
+      stopAutoScroll();
+      return;
+    }
+    win.scrollBy({ top: Math.max(40, Math.round(win.innerHeight * 0.18)), behavior: 'smooth' });
+  }, seconds * 1000);
+}
+
+function toggleAutoScroll() {
+  if (autoScrollTimer !== null) stopAutoScroll();
+  else startAutoScroll();
+}
+
 function syncEpubFullscreen() {
   const view = $('#epubReader');
   if (!view) return;
@@ -237,6 +291,7 @@ function closeReader() {
   const view = $('#epubReader');
   if (!view) return;
   if (document.fullscreenElement === view) document.exitFullscreen().catch(() => {});
+  stopAutoScroll();
   if (epubFrame) epubFrame.srcdoc = '';
   epubFrame = null;
   for (const url of epubObjectUrls) URL.revokeObjectURL(url);
