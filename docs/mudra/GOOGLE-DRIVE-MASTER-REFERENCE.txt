@@ -1,0 +1,39 @@
+LHS Vajra Mudra 3D
+金剛手印圖鑑
+v0.1 Prototype · OWNER REVIEW REQUIRED
+
+Purpose
+Build and review Buddhist Tantrayana mudra poses with a reusable interactive 3D hand rig. This folder is the Google Drive index for reference provenance and project documentation. The GitHub repository remains the source of implementation files.
+
+Project source
+Repository: https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le
+Branch: feature/vajra-mudra-3d
+Preview route after approved publishing: https://lhs.installindonesia.org/mudra/
+No production deployment has been made. Review changes through the pull request before any publish.
+
+Primary Di Mu reference
+Title: Mudra Bodhisattva Di Mu – 地母菩薩手印
+Publisher: VVBS and SBS Corner / Vihara Vajra Bhumi Sriwijaya
+Publication date: 13 October 2014
+Original post: https://blog.shenlun.org/2014/10/mudra-bodhisattva-di-mu/
+Image: https://www.shenlun.org/more/mudra/mudra_dimu.jpg
+Mudra catalog: https://www.shenlun.org/lainnya/download/mudra/
+The image remains hosted by the publisher. Do not redistribute or mirror it without confirming the publisher's terms.
+
+Pose verification
+The source contains one line-art view. It does not verify far-side finger contacts, exact depth, hidden surfaces, pressure, or all joint angles. `DI_MU_MUDRA_DRAFT_V0.1` therefore leaves left and right 3D transforms unset. The editor's neutral starting view is not the Di Mu pose. Status: unverified; owner review required.
+
+Master rig and rights
+The prototype hand rig is project-authored procedural Three.js geometry, not a downloaded model. It is a stylized review asset, not a medical anatomy reference. The Studio can export the current rig as GLB; pose JSON remains separate. Three.js 0.180.0 is MIT licensed and loaded from jsDelivr. License/asset record: `docs/mudra/ASSET-LICENSES.md`.
+
+Documentation in the source repository
+- `mudra/README.md` — preview and prototype limits
+- `docs/mudra/ARCHITECTURE.md` — runtime and integration boundary
+- `docs/mudra/ASSET-LICENSES.md` — model/source rights register
+- `docs/mudra/ROADMAP.md` — Phases 1–6
+- `docs/mudra/PROJECT-CHECKPOINT.md` — current milestone
+- `docs/mudra/TEST-REPORT.md` — executed and pending validation
+- `mudra/data/DI_MU_MUDRA_DRAFT_V0.1.json` — source record and unverified pose declaration
+
+Storage policy
+This module uses local browser storage only. Do not place unreviewed 3D poses or third-party images in public folders. Store future owner-approved reference files here only after confirming access and rights.

@@ -1,0 +1,55 @@
+{
+  "schemaVersion": "lhs-mudra/1.0",
+  "mudraId": "DI_MU_MUDRA_DRAFT_V0.1",
+  "names": {
+    "sanskrit": null,
+    "chineseTraditional": "地母菩薩手印",
+    "pinyin": "Dìmǔ Púsà shǒuyìn",
+    "indonesian": "Mudra Bodhisattva Di Mu",
+    "english": "Di Mu Bodhisattva Mudra"
+  },
+  "lineage": "True Buddha School / Zhen Fo Zong (source context; owner review required)",
+  "deityAssociation": "Di Mu Bodhisattva · 地母菩薩",
+  "references": [
+    {
+      "type": "original-post",
+      "url": "https://blog.shenlun.org/2014/10/mudra-bodhisattva-di-mu/",
+      "published": "2014-10-13",
+      "imageUrl": "https://www.shenlun.org/more/mudra/mudra_dimu.jpg",
+      "attribution": "VVBS and SBS Corner / Vihara Vajra Bhumi Sriwijaya",
+      "notes": "Single line-art view. Kept at source; not copied into this repository."
+    },
+    {
+      "type": "download-catalog",
+      "url": "https://www.shenlun.org/lainnya/download/mudra/",
+      "notes": "VVBS Mudra download listing includes Mudra Bodhisattva Di Mu."
+    }
+  ],
+  "pose": {
+    "leftHand": null,
+    "rightHand": null,
+    "handPositions": null,
+    "handRotations": null,
+    "cameraPreset": "front",
+    "animationKeyframes": []
+  },
+  "poseVerification": {
+    "status": "PARTIALLY_VISIBLE_UNVERIFIED",
+    "verifiedBy": [],
+    "ownerApproval": "PENDING",
+    "visibleObservations": [
+      "The source shows both hands in one front-facing line drawing.",
+      "Several central and outer finger contours are visible in the drawing."
+    ],
+    "unverified": [
+      "Far-side finger contacts and exact finger-to-finger depth.",
+      "Finger surfaces hidden by overlapping contours.",
+      "Exact joint angles, pressure, and wrist rotation in three dimensions."
+    ],
+    "instruction": "Do not fill unknown joint transforms by inference. The neutral pose in the Studio is only a workspace starting position, not the Di Mu mudra."
+  },
+  "versionHistory": [
+    {"version": "0.1", "date": "2026-12-01", "change": "Reference record created; 3D pose left unset pending owner review."}
+  ],
+  "approval": {"status": "OWNER REVIEW REQUIRED", "reviewer": null, "reviewedAt": null}
+}

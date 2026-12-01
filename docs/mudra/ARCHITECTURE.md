@@ -1,0 +1,25 @@
+# LHS Vajra Mudra 3D · architecture v0.1
+
+## Integration boundary
+
+`mudra/index.html` is a new GitHub Pages directory route. All source assets and data stay under `mudra/`; the existing LHS application shell, BCS module, service worker cache manifest, and Living Book Engine are untouched. The module uses no backend, database, login, AI provider, or paid API.
+
+## Runtime
+
+- Three.js 0.180.0 via jsDelivr ES module import map.
+- WebGL renderer with capped device pixel ratio, ACES tonemapping, directional/hemisphere lighting, and OrbitControls for mouse and touch orbit, pan, and zoom.
+- Two mirrored procedural hand rigs use named `THREE.Bone` hierarchies and attached segment meshes. Each digit exposes base spread and three flexion controls. Wrist rotation and root position are independent per hand.
+- GLTFLoader accepts a user-selected `.gltf` or `.glb`; GLTFExporter downloads the current master rig as GLB. Pose data is not baked into the reference record.
+- Pose persistence is localStorage on the current browser/device. JSON import/export is file-based.
+
+## Pose document separation
+
+`data/pose-schema.json` describes editable numeric transforms. `data/DI_MU_MUDRA_DRAFT_V0.1.json` records the reference and approval state; its left/right transforms remain null pending review. Workspace neutral values are generated in code and are not used to fill unknown Di Mu values.
+
+## Interaction and limits
+
+OrbitControls handles pointer and touch gestures. Presets position the camera from six principal directions. Fullscreen, autorotation, labels, and joint markers are UI toggles. The contact banner compares hand bounding-box centers; it is an approximate proximity cue only. It cannot certify or reliably locate all mesh intersections. There is no direct object drag transform gizmo in v0.1; joint and wrist changes use touch-friendly sliders.
+
+## Deployment safety
+
+The module is delivered through `feature/vajra-mudra-3d` and a review PR. A PR workflow checks JSON/data, JavaScript, desktop/mobile browser behavior, JSON round-trip, GLB export/load, and uploads screenshots plus a preview artifact. It does not deploy. Production Pages publishing remains owner controlled.

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#111214">
+  <title>Vajra Mudra Studio · LHS</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+    {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="../" aria-label="Lian Hanzi Studio home"><span class="brand-mark">金</span><span><b>LHS</b><small>VAJRA MUDRA 3D</small></span></a>
+    <span class="prototype">v0.1 · OWNER REVIEW REQUIRED</span>
+  </header>
+  <main>
+    <section class="intro"><div><p class="eyebrow">金剛手印圖鑑</p><h1>Mudra Studio</h1><p class="sub">Explore the hand gesture in three dimensions. Rotate, inspect, and save a pose draft.</p></div><span class="status-pill"><i></i> Prototype</span></section>
+    <nav class="tabs" aria-label="Mudra navigation">
+      <button class="tab active" data-panel="library">Mudra Library</button><button class="tab" data-panel="viewer">Mudra Viewer</button><button class="tab" data-panel="studio">Mudra Studio</button><button class="tab" data-panel="reference">Reference</button><button class="tab" data-panel="settings">Settings</button>
+    </nav>
+    <section class="panel active" id="library">
+      <div class="section-head"><div><p class="eyebrow">FIRST REFERENCE</p><h2>Di Mu Bodhisattva</h2><p class="muted">地母菩薩 · Dìmǔ Púsà</p></div><span class="review-badge">Draft · unverified</span></div>
+      <article class="mudra-card"><div class="mudra-art"><img src="https://www.shenlun.org/more/mudra/mudra_dimu.jpg" alt="Original line drawing reference for Di Mu Bodhisattva mudra" loading="lazy"></div><div class="mudra-copy"><span class="eyebrow">DI_MU_MUDRA_DRAFT_V0.1</span><p>The 2014 line drawing is the source reference. Its single view does not show every finger contact or the far side of both hands. The 3D pose remains a review draft; hidden anatomy is left unverified.</p><div class="button-row"><button class="primary" data-open="viewer">Open viewer</button><button data-open="reference">Review source</button></div></div></article>
+      <p class="notice">The studio starts with a neutral, articulated hand rig. It is not presented as the verified Di Mu pose.</p>
+    </section>
+    <section class="panel viewer-panel" id="viewer"><div class="section-head"><div><p class="eyebrow">INTERACTIVE MODEL</p><h2>Di Mu · 3D review</h2></div><span class="review-badge">Owner review required</span></div>
+      <div class="viewer-layout"><div class="scene-wrap"><div id="scene" aria-label="Interactive 3D hand viewer"></div><div id="jointLabels" aria-hidden="true"></div><div class="scene-loader" id="sceneLoader">Preparing hand rig…</div><div class="scene-error" id="sceneError" hidden>WebGL could not start. Try a browser with WebGL enabled.</div><div class="scene-corner"><span>DRAG · ROTATE</span><span>PINCH OR SCROLL · ZOOM</span></div></div><aside class="view-tools"><h3>View controls</h3><div class="view-grid"><button data-view="front">Front</button><button data-view="back">Back</button><button data-view="left">Left</button><button data-view="right">Right</button><button data-view="top">Top</button><button data-view="bottom">Bottom</button></div><button class="wide" id="resetCamera">Reset camera</button><button class="wide" id="autoRotate" aria-pressed="false">Auto rotate <span>Off</span></button><button class="wide" id="toggleSkeleton" aria-pressed="false">Show skeleton</button><button class="wide" id="toggleLabels" aria-pressed="false">Show joint labels</button><button class="wide" id="fullscreen">Fullscreen</button></aside></div>
+    </section>
+    <section class="panel" id="studio"><div class="section-head"><div><p class="eyebrow">POSE EDITOR</p><h2>Mudra Studio</h2></div><span class="review-badge">Local draft only</span></div><div class="editor-actions"><label class="field-inline">Hand<select id="handSelect"><option value="left">Left Hand</option><option value="right">Right Hand</option></select></label><label class="field-inline">Finger<select id="fingerSelect"><option value="thumb">Thumb</option><option value="index">Index</option><option value="middle">Middle</option><option value="ring">Ring</option><option value="little">Little</option></select></label></div>
+      <div class="control-grid"><fieldset><legend>Selected finger</legend><div id="fingerControls"></div></fieldset><fieldset><legend>Wrist rotation · degrees</legend><div id="wristControls"></div></fieldset><fieldset><legend>Hand position</legend><div id="positionControls"></div></fieldset></div>
+      <div class="action-bar"><button id="resetFinger">Reset selected finger</button><button id="resetHand">Reset selected hand</button><button id="resetAll">Reset all</button><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button><button id="mirror">Mirror pose</button></div>
+      <div class="action-bar"><button class="primary" id="savePose">Save pose</button><button id="exportJson">Export JSON</button><label class="file-button">Import JSON<input type="file" id="importJson" accept="application/json,.json"></label><button id="exportGlb">Export master GLB</button><label class="file-button">Load GLB<input type="file" id="importGlb" accept=".glb,.gltf,model/gltf-binary,model/gltf+json"></label></div>
+      <p class="notice" id="saveStatus" role="status">Saved poses stay in this browser on this device.</p><p class="collision" id="collisionNotice" hidden>Contact warning: the hand envelopes are very close. Inspect the contact areas from multiple views.</p>
+    </section>
+    <section class="panel" id="reference"><div class="section-head"><div><p class="eyebrow">SOURCE RECORD</p><h2>Reference & verification</h2></div><span class="review-badge">Not verified</span></div><div class="reference-grid"><figure><img src="https://www.shenlun.org/more/mudra/mudra_dimu.jpg" alt="Di Mu Bodhisattva mudra reference drawing"><figcaption>Source image published with the VVBS mudra post. Image shown from the source host.</figcaption></figure><div><dl><dt>Original post</dt><dd><a href="https://blog.shenlun.org/2014/10/mudra-bodhisattva-di-mu/" target="_blank" rel="noreferrer">Mudra Bodhisattva Di Mu – 地母菩薩手印</a></dd><dt>Published</dt><dd>13 October 2014</dd><dt>Download listing</dt><dd><a href="https://www.shenlun.org/lainnya/download/mudra/" target="_blank" rel="noreferrer">VVBS Mudra download catalog</a></dd><dt>Visible in source</dt><dd>One line-art view with both hands and a front-facing arrangement.</dd><dt>Not verified</dt><dd>Far-side contacts, exact depth, pressure, finger interlocking and all unseen joint angles.</dd><dt>Approval</dt><dd>OWNER REVIEW REQUIRED · this record is not canonical or verified.</dd></dl><p class="notice">Use the view controls to compare the 3D draft to the original. Do not treat unseen finger placement as established by this reference.</p></div></div></section>
+    <section class="panel" id="settings"><div class="section-head"><div><p class="eyebrow">PREFERENCES</p><h2>Settings</h2></div></div><label class="setting-row"><span>Reduce motion</span><input id="reduceMotion" type="checkbox"></label><label class="setting-row"><span>Show contact warning</span><input id="contactWarnings" type="checkbox" checked></label><p class="notice">No account, paid API, or server storage is used in this prototype. Saved poses remain in local browser storage.</p><p class="muted">Three.js 0.180.0 · CDN dependency. A working internet connection is required to load the renderer.</p></section>
+  </main>
+  <footer><span>Lian Hanzi Studio</span><span>v0.1 · local preview · no production edit access</span></footer>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
