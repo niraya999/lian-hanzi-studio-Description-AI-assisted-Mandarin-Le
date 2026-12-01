@@ -76,7 +76,15 @@ style.textContent = [
   '@keyframes epub-lightning{0%,68%,100%{opacity:0}69%{opacity:.75}71%{opacity:.12}73%{opacity:.9}76%{opacity:0}}',
   '.epub-ambience-crossing-spark{top:36%;width:var(--spark-size);height:2px;border-radius:50%;background:linear-gradient(90deg,transparent,#ffe6ae,rgba(255,180,92,.75),transparent);box-shadow:0 0 9px rgba(255,190,110,.65);transform:rotate(var(--spark-angle));animation:epub-crossing-spark var(--drift-time) var(--drift-delay) ease-out infinite}',
   '@keyframes epub-crossing-spark{0%{transform:translate3d(-8vw,-10vh,0) rotate(var(--spark-angle)) scaleX(.3);opacity:0}18%{opacity:.85}100%{transform:translate3d(16vw,38vh,0) rotate(var(--spark-angle)) scaleX(1.2);opacity:0}}',
-  '@media(prefers-reduced-motion:reduce){.epub-ambience-particle{animation:none!important}.epub-ambience-leaf,.epub-ambience-side-leaf,.epub-ambience-petal{top:46%;opacity:.28}.epub-ambience-raindrop{top:42%;opacity:.18}.epub-ambience-ember{top:50%;opacity:.22}.epub-ambience-mist{opacity:.58;filter:blur(13px)}.epub-ambience-storm-cloud{opacity:.22}.epub-ambience-lightning{opacity:.08}.epub-ambience-crossing-spark,.epub-ambience-ash{opacity:.22}}',
+  '.epub-ambience-gallery-glint{top:var(--glint-top);width:3px;height:3px;border-radius:50%;background:rgba(255,226,162,.9);box-shadow:0 0 8px 3px rgba(255,217,142,.4);animation:epub-gallery-glint var(--drift-time) var(--drift-delay) ease-in-out infinite}',
+  '@keyframes epub-gallery-glint{0%,100%{transform:translate3d(0,5px,0) scale(.55);opacity:.08}50%{transform:translate3d(var(--drift-x),-8px,0) scale(1.3);opacity:.78}}',
+  '.epub-ambience-wind-dust{top:var(--dust-top);width:var(--dust-size);height:var(--dust-size);border-radius:50%;background:rgba(224,210,178,.58);filter:blur(.5px);animation:epub-wind-dust var(--drift-time) var(--drift-delay) linear infinite}',
+  '@keyframes epub-wind-dust{0%{transform:translate3d(-8vw,0,0);opacity:0}15%{opacity:.55}100%{transform:translate3d(108vw,-22px,0);opacity:0}}',
+  '.epub-ambience-torch-flicker{top:var(--torch-top);width:var(--torch-width);height:var(--torch-height);border-radius:50%;background:radial-gradient(ellipse,rgba(255,176,74,.24),rgba(255,197,111,.1) 45%,transparent 74%);filter:blur(12px);animation:epub-torch-flicker var(--drift-time) var(--drift-delay) ease-in-out infinite alternate}',
+  '@keyframes epub-torch-flicker{0%{transform:scale(.88);opacity:.18}32%{opacity:.5}47%{opacity:.24}72%{transform:scale(1.1);opacity:.62}100%{opacity:.32}}',
+  '.epub-ambience-shadow-pass{top:var(--shadow-top);width:58vw;height:150px;border-radius:50%;background:radial-gradient(ellipse,rgba(28,37,40,.32),rgba(43,52,54,.18) 48%,transparent 76%);filter:blur(18px);animation:epub-shadow-pass var(--drift-time) var(--drift-delay) ease-in-out infinite}',
+  '@keyframes epub-shadow-pass{0%{transform:translate3d(-70vw,0,0) scale(.9);opacity:0}24%{opacity:.52}76%{opacity:.48}100%{transform:translate3d(120vw,10px,0) scale(1.1);opacity:0}}',
+  '@media(prefers-reduced-motion:reduce){.epub-ambience-particle{animation:none!important}.epub-ambience-leaf,.epub-ambience-side-leaf,.epub-ambience-petal{top:46%;opacity:.28}.epub-ambience-raindrop{top:42%;opacity:.18}.epub-ambience-ember{top:50%;opacity:.22}.epub-ambience-mist{opacity:.58;filter:blur(13px)}.epub-ambience-storm-cloud{opacity:.22}.epub-ambience-lightning{opacity:.08}.epub-ambience-crossing-spark,.epub-ambience-ash{opacity:.22}.epub-ambience-gallery-glint,.epub-ambience-wind-dust{opacity:.25}.epub-ambience-torch-flicker{opacity:.22}.epub-ambience-shadow-pass{opacity:.12}}',
   '.epub-ambience-toggle{flex:0 0 42px;width:42px;height:42px;padding:0!important;font:20px/1 system-ui,sans-serif!important}',
   '.epub-ambience-panel{position:absolute;right:max(10px,env(safe-area-inset-right));bottom:calc(62px + env(safe-area-inset-bottom));z-index:7;display:grid;gap:10px;min-width:min(250px,calc(100vw - 28px));padding:12px;background:#182522;border:1px solid #59675f;border-radius:10px;box-shadow:0 5px 22px #0008;font:13px system-ui,sans-serif}',
   '.epub-ambience-panel[hidden]{display:none}',
@@ -886,6 +894,7 @@ const VOD_VISUAL_AMBIENCE = {
     8: 'warm-lights',
     9: 'distant-smoke',
     10: 'water-ripples',
+    casts: 'gallery-glints',
     epilogue: 'dawn-glow'
   },
   act2: {
@@ -894,7 +903,8 @@ const VOD_VISUAL_AMBIENCE = {
     13: ['wind-sideways', 'petals', 'warm-lights'],
     14: ['storm-clouds', 'lightning', 'rain'],
     15: ['distant-smoke', 'crossing-sparks', 'embers'],
-    16: ['water-ripples', 'petals', 'dawn-glow']
+    16: ['water-ripples', 'petals', 'dawn-glow'],
+    epilogue: ['wind-dust', 'torch-flicker', 'shadow-pass']
   }
 };
 const VOD_VISUAL_EFFECT_DETAILS = {
@@ -911,7 +921,11 @@ const VOD_VISUAL_EFFECT_DETAILS = {
   ash: { name: 'Abu tertiup', description: 'Partikel abu halus melayang turun dan terseret ke samping.' },
   'storm-clouds': { name: 'Awan badai', description: 'Lapisan awan gelap bergerak perlahan di latar.' },
   lightning: { name: 'Kilat jauh', description: 'Cahaya kilat singkat menyala jauh di balik awan.' },
-  'crossing-sparks': { name: 'Percik bersilang', description: 'Garis cahaya kecil melintas dan berpapasan dengan kilau bara.' }
+  'crossing-sparks': { name: 'Percik bersilang', description: 'Garis cahaya kecil melintas dan berpapasan dengan kilau bara.' },
+  'gallery-glints': { name: 'Kilau galeri', description: 'Kilau kecil bergerak perlahan di tepi halaman agar tidak menutupi potret.' },
+  'wind-dust': { name: 'Debu tertiup angin', description: 'Debu halus melintas menyamping seperti angin di lereng.' },
+  'torch-flicker': { name: 'Cahaya obor', description: 'Pendar hangat berdenyut lembut seperti cahaya obor di lorong.' },
+  'shadow-pass': { name: 'Bayangan melintas', description: 'Bayangan besar menyapu halaman perlahan, memberi nuansa lorong gelap.' }
 };
 const VOD_VISUAL_ENABLED_KEY = 'lhs.epub.visualAmbience.enabled.v1';
 const VOD_VISUAL_DURATION_KEY = 'lhs.epub.visualAmbience.duration.v1';
@@ -1033,7 +1047,11 @@ function renderVodVisualAmbience(chapter, reset = false) {
     ash: { className: 'ash', count: 20, duration: [8, 15], symbols: [''] },
     'storm-clouds': { className: 'storm-cloud', count: 5, duration: [16, 25], symbols: [''] },
     lightning: { className: 'lightning', count: 2, duration: [7, 11], symbols: [''] },
-    'crossing-sparks': { className: 'crossing-spark', count: 12, duration: [3, 6], symbols: [''] }
+    'crossing-sparks': { className: 'crossing-spark', count: 12, duration: [3, 6], symbols: [''] },
+    'gallery-glints': { className: 'gallery-glint', count: 10, duration: [7, 14], symbols: [''] },
+    'wind-dust': { className: 'wind-dust', count: 24, duration: [7, 12], symbols: [''] },
+    'torch-flicker': { className: 'torch-flicker', count: 5, duration: [2.8, 5.2], symbols: [''] },
+    'shadow-pass': { className: 'shadow-pass', count: 2, duration: [11, 17], symbols: [''] }
   };
   for (const effect of effects) {
     const preset = presets[effect];
@@ -1088,6 +1106,24 @@ function renderVodVisualAmbience(chapter, reset = false) {
       if (effect === 'crossing-sparks') {
         particle.style.setProperty('--spark-angle', (Math.random() * 80 - 40) + 'deg');
         particle.style.setProperty('--spark-size', (22 + Math.random() * 42) + 'px');
+      }
+      if (effect === 'gallery-glints') {
+        particle.style.left = index % 2 ? (88 + Math.random() * 8) + '%' : (2 + Math.random() * 8) + '%';
+        particle.style.setProperty('--glint-top', (8 + Math.random() * 82) + '%');
+      }
+      if (effect === 'wind-dust') {
+        particle.style.setProperty('--dust-top', (12 + Math.random() * 78) + '%');
+        particle.style.setProperty('--dust-size', (1.5 + Math.random() * 2.5) + 'px');
+      }
+      if (effect === 'torch-flicker') {
+        particle.style.left = (8 + Math.random() * 84) + '%';
+        particle.style.setProperty('--torch-top', (18 + Math.random() * 65) + '%');
+        particle.style.setProperty('--torch-width', (12 + Math.random() * 18) + 'vw');
+        particle.style.setProperty('--torch-height', (70 + Math.random() * 70) + 'px');
+      }
+      if (effect === 'shadow-pass') {
+        particle.style.left = '0';
+        particle.style.setProperty('--shadow-top', (16 + index * 25) + '%');
       }
       layer.append(particle);
     }
