@@ -158,6 +158,7 @@ function createReader() {
 let epubFrame = null;
 let autoScrollFrame = null;
 let autoScrollLastTimestamp = null;
+let autoScrollPosition = 0;
 let epubObjectUrls = [];
 let epubToc = [];
 let epubTocIndex = 0;
@@ -240,6 +241,8 @@ function startAutoScroll() {
   doc.documentElement.style.setProperty('scroll-behavior', 'auto', 'important');
   if (doc.body) doc.body.style.setProperty('scroll-behavior', 'auto', 'important');
   autoScrollLastTimestamp = null;
+  autoScrollPosition = frame.contentWindow.scrollY;
+  let lastCommandedTop = autoScrollPosition;
   const tick = timestamp => {
     const win = frame.contentWindow;
     const currentDoc = frame.contentDocument;
@@ -257,9 +260,15 @@ function startAutoScroll() {
       return;
     }
     const pixelsPerSecond = Math.max(40, win.innerHeight * 0.18) / seconds;
-    const nextTop = Math.min(maxTop, win.scrollY + pixelsPerSecond * elapsed);
-    win.scrollTo(0, nextTop);
-    if (nextTop >= maxTop - 1) {
+    // Keep fractional frame movement between callbacks; scrollY may be rounded
+    // to whole CSS pixels on mobile browsers, otherwise slow settings stall.
+    if (Math.abs(win.scrollY - lastCommandedTop) > 2) {
+      autoScrollPosition += win.scrollY - lastCommandedTop;
+    }
+    autoScrollPosition = Math.min(maxTop, autoScrollPosition + pixelsPerSecond * elapsed);
+    lastCommandedTop = autoScrollPosition;
+    win.scrollTo(0, autoScrollPosition);
+    if (autoScrollPosition >= maxTop - 1) {
       stopAutoScroll();
       return;
     }
