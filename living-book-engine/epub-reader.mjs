@@ -60,6 +60,14 @@ style.textContent = [
   '@keyframes epub-ember{0%{transform:translate3d(0,0,0) scale(.5);opacity:0}18%{opacity:.7}100%{transform:translate3d(var(--drift-x),-112vh,0) scale(1.3);opacity:0}}',
   '.epub-ambience-mist{top:var(--mist-top);width:var(--mist-width);height:102px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(127,150,154,.52) 0%,rgba(150,169,170,.38) 40%,rgba(174,188,186,.18) 68%,transparent 80%);filter:blur(13px);opacity:.68;animation:epub-mist var(--drift-time) var(--drift-delay) ease-in-out infinite alternate}',
   '@keyframes epub-mist{0%{transform:translate3d(-20vw,-8px,0) scale(.94);opacity:.42}50%{transform:translate3d(0,5px,0) scale(1.06);opacity:.84}100%{transform:translate3d(24vw,-4px,0) scale(1);opacity:.58}}',
+  '.epub-ambience-lantern{top:var(--light-top);width:7px;height:7px;border-radius:50%;background:rgba(255,220,145,.86);box-shadow:0 0 12px 5px rgba(255,195,93,.42);animation:epub-lantern var(--drift-time) var(--drift-delay) ease-in-out infinite}',
+  '@keyframes epub-lantern{0%{transform:translate3d(0,18px,0) scale(.6);opacity:0}35%{opacity:.85}100%{transform:translate3d(var(--drift-x),-56px,0) scale(1.15);opacity:0}}',
+  '.epub-ambience-smoke{top:var(--smoke-top);width:var(--smoke-width);height:84px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(99,107,105,.24),rgba(129,137,133,.13) 48%,transparent 76%);filter:blur(17px);opacity:.48;animation:epub-smoke var(--drift-time) var(--drift-delay) ease-in-out infinite alternate}',
+  '@keyframes epub-smoke{0%{transform:translate3d(-12vw,8px,0) scale(.9);opacity:.24}100%{transform:translate3d(20vw,-8px,0) scale(1.12);opacity:.55}}',
+  '.epub-ambience-ripple{top:var(--ripple-top);width:var(--ripple-width);height:2px;border-radius:50%;background:linear-gradient(90deg,transparent,rgba(119,175,192,.62),rgba(196,225,226,.78),transparent);filter:blur(.35px);animation:epub-ripple var(--drift-time) var(--drift-delay) ease-in-out infinite}',
+  '@keyframes epub-ripple{0%{transform:translate3d(-12vw,0,0) scaleX(.65);opacity:0}25%{opacity:.62}100%{transform:translate3d(18vw,8px,0) scaleX(1.35);opacity:0}}',
+  '.epub-ambience-dawn-glow{top:var(--glow-top);width:var(--glow-width);height:76px;border-radius:50%;background:radial-gradient(ellipse,rgba(246,211,145,.34),rgba(244,220,169,.13) 48%,transparent 76%);filter:blur(14px);animation:epub-dawn-glow var(--drift-time) var(--drift-delay) ease-in-out infinite alternate}',
+  '@keyframes epub-dawn-glow{0%{transform:translate3d(-12vw,6px,0) scale(.9);opacity:.3}100%{transform:translate3d(16vw,-4px,0) scale(1.12);opacity:.72}}',
   '@media(prefers-reduced-motion:reduce){.epub-ambience-particle{animation:none!important}.epub-ambience-leaf,.epub-ambience-side-leaf,.epub-ambience-petal{top:46%;opacity:.28}.epub-ambience-raindrop{top:42%;opacity:.18}.epub-ambience-ember{top:50%;opacity:.22}.epub-ambience-mist{opacity:.58;filter:blur(13px)}}',
   '.epub-ambience-toggle{flex:0 0 42px;width:42px;height:42px;padding:0!important;font:20px/1 system-ui,sans-serif!important}',
   '.epub-ambience-panel{position:absolute;right:max(10px,env(safe-area-inset-right));bottom:calc(62px + env(safe-area-inset-bottom));z-index:7;display:grid;gap:10px;min-width:min(250px,calc(100vw - 28px));padding:12px;background:#182522;border:1px solid #59675f;border-radius:10px;box-shadow:0 5px 22px #0008;font:13px system-ui,sans-serif}',
@@ -866,7 +874,11 @@ const VOD_VISUAL_AMBIENCE = {
     4: 'petals',
     5: 'embers',
     6: 'mist',
-    7: 'wind-sideways'
+    7: 'wind-sideways',
+    8: 'warm-lights',
+    9: 'distant-smoke',
+    10: 'water-ripples',
+    epilogue: 'dawn-glow'
   },
   act2: {
     11: 'embers',
@@ -883,7 +895,11 @@ const VOD_VISUAL_EFFECT_DETAILS = {
   rain: { name: 'Hujan', description: 'Tetes hujan tipis bergerak diagonal melewati layar.' },
   petals: { name: 'Kelopak bunga', description: 'Kelopak melayang turun dengan gerak lembut.' },
   embers: { name: 'Bara bercahaya', description: 'Titik-titik cahaya kecil naik perlahan seperti bara.' },
-  mist: { name: 'Kabut tipis', description: 'Lapisan kabut bergerak perlahan melintasi halaman.' }
+  mist: { name: 'Kabut tipis', description: 'Lapisan kabut tebal bergerak melintasi halaman.' },
+  'warm-lights': { name: 'Cahaya hangat', description: 'Titik cahaya lembut berpendar dan naik perlahan, terinspirasi lampu yang kembali menyala.' },
+  'distant-smoke': { name: 'Asap di kejauhan', description: 'Sapuan asap tipis bergerak perlahan di bagian atas layar.' },
+  'water-ripples': { name: 'Arus sungai', description: 'Garis riak air melintas perlahan di bagian bawah layar.' },
+  'dawn-glow': { name: 'Semburat cahaya', description: 'Pendar cahaya hangat bergerak lembut sebagai penutup Act I.' }
 };
 const VOD_VISUAL_ENABLED_KEY = 'lhs.epub.visualAmbience.enabled.v1';
 const VOD_VISUAL_DURATION_KEY = 'lhs.epub.visualAmbience.duration.v1';
@@ -993,7 +1009,11 @@ function renderVodVisualAmbience(chapter, reset = false) {
     rain: { className: 'raindrop', count: 34, duration: [1.5, 3.2], symbols: [''] },
     petals: { className: 'petal', count: 12, duration: [9, 16], symbols: ['🌸', '✿'] },
     embers: { className: 'ember', count: 12, duration: [5, 10], symbols: [''] },
-    mist: { className: 'mist', count: 7, duration: [10, 17], symbols: [''] }
+    mist: { className: 'mist', count: 7, duration: [10, 17], symbols: [''] },
+    'warm-lights': { className: 'lantern', count: 16, duration: [7, 13], symbols: [''] },
+    'distant-smoke': { className: 'smoke', count: 5, duration: [14, 22], symbols: [''] },
+    'water-ripples': { className: 'ripple', count: 16, duration: [4, 8], symbols: [''] },
+    'dawn-glow': { className: 'dawn-glow', count: 6, duration: [12, 20], symbols: [''] }
   };
   const preset = presets[effect];
   if (!preset) return;
@@ -1014,6 +1034,22 @@ function renderVodVisualAmbience(chapter, reset = false) {
       particle.style.top = (18 + index * 19) + '%';
       particle.style.setProperty('--mist-width', (34 + Math.random() * 32) + 'vw');
       particle.style.setProperty('--mist-top', (18 + index * 19) + '%');
+    }
+    if (effect === 'warm-lights') particle.style.setProperty('--light-top', (57 + Math.random() * 30) + '%');
+    if (effect === 'distant-smoke') {
+      particle.style.left = (5 + Math.random() * 35) + '%';
+      particle.style.setProperty('--smoke-width', (48 + Math.random() * 40) + 'vw');
+      particle.style.setProperty('--smoke-top', (15 + index * 11) + '%');
+    }
+    if (effect === 'water-ripples') {
+      particle.style.left = (Math.random() * 75) + '%';
+      particle.style.setProperty('--ripple-width', (32 + Math.random() * 48) + 'vw');
+      particle.style.setProperty('--ripple-top', (70 + Math.random() * 17) + '%');
+    }
+    if (effect === 'dawn-glow') {
+      particle.style.left = (Math.random() * 65) + '%';
+      particle.style.setProperty('--glow-width', (30 + Math.random() * 40) + 'vw');
+      particle.style.setProperty('--glow-top', (18 + Math.random() * 60) + '%');
     }
     layer.append(particle);
   }
