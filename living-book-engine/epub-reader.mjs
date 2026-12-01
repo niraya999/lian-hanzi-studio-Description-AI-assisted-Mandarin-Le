@@ -313,14 +313,14 @@ function applyEpubFontSize() {
   const isReaderFullscreen = document.fullscreenElement === $('#epubReader');
   const actualSize = epubFontBaseSize + (isReaderFullscreen ? 2 : 0);
   const scale = actualSize / 18;
-  for (const element of [doc.body, ...doc.body.querySelectorAll('*')]) {
-    if (!element.textContent?.trim()) continue;
-    let originalSize = epubOriginalFontSizes.get(element);
-    if (!originalSize) {
-      originalSize = Number.parseFloat(doc.defaultView.getComputedStyle(element).fontSize) || 18;
-      epubOriginalFontSizes.set(element, originalSize);
-    }
-    element.style.setProperty('font-size', (originalSize * scale) + 'px', 'important');
+  const elements = [doc.body, ...doc.body.querySelectorAll('*')].filter(element => element.textContent?.trim());
+  for (const element of elements) {
+    if (epubOriginalFontSizes.has(element)) continue;
+    const originalSize = Number.parseFloat(doc.defaultView.getComputedStyle(element).fontSize) || 18;
+    epubOriginalFontSizes.set(element, originalSize);
+  }
+  for (const element of elements) {
+    element.style.setProperty('font-size', (epubOriginalFontSizes.get(element) * scale) + 'px', 'important');
   }
   const value = $('#epubReader [data-epub-font-reset]');
   if (value) {
