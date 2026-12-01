@@ -987,6 +987,7 @@ function renderVodVisualAmbience(chapter, reset = false) {
     if (effect === 'mist') {
       particle.style.top = (18 + index * 19) + '%';
       particle.style.setProperty('--mist-width', (34 + Math.random() * 32) + 'vw');
+      particle.style.setProperty('--mist-top', (18 + index * 19) + '%');
     }
     layer.append(particle);
   }
