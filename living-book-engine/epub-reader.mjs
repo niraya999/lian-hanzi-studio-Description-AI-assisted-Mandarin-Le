@@ -241,7 +241,7 @@ function startAutoScroll() {
   doc.documentElement.style.setProperty('scroll-behavior', 'auto', 'important');
   if (doc.body) doc.body.style.setProperty('scroll-behavior', 'auto', 'important');
   autoScrollLastTimestamp = null;
-  autoScrollPosition = frame.contentWindow.scrollY;
+  autoScrollPosition = Math.round(frame.contentWindow.scrollY);
   let lastCommandedTop = autoScrollPosition;
   const tick = timestamp => {
     const win = frame.contentWindow;
@@ -260,14 +260,18 @@ function startAutoScroll() {
       return;
     }
     const pixelsPerSecond = Math.max(40, win.innerHeight * 0.18) / seconds;
-    // Keep fractional frame movement between callbacks; scrollY may be rounded
-    // to whole CSS pixels on mobile browsers, otherwise slow settings stall.
+    // Accumulate elapsed motion, but write whole-pixel positions only. This
+    // prevents subpixel text shimmer on mobile while preserving slow speeds.
     if (Math.abs(win.scrollY - lastCommandedTop) > 2) {
-      autoScrollPosition += win.scrollY - lastCommandedTop;
+      autoScrollPosition = Math.round(win.scrollY);
+      lastCommandedTop = autoScrollPosition;
     }
     autoScrollPosition = Math.min(maxTop, autoScrollPosition + pixelsPerSecond * elapsed);
-    lastCommandedTop = autoScrollPosition;
-    win.scrollTo(0, autoScrollPosition);
+    const nextTop = Math.min(maxTop, Math.floor(autoScrollPosition));
+    if (nextTop > lastCommandedTop) {
+      win.scrollTo(0, nextTop);
+      lastCommandedTop = nextTop;
+    }
     if (autoScrollPosition >= maxTop - 1) {
       stopAutoScroll();
       return;
