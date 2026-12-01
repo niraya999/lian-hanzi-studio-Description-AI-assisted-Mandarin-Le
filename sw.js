@@ -1,4 +1,4 @@
-const C='lhs-shell-v180';
+const C='lhs-shell-v181';
 const VENDOR='lhs-vendor-v1';
 const VENDOR_URLS=[
   'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
@@ -8,7 +8,7 @@ const APP_URLS=[
   './','./index.html','./word-of-the-day.js?v=063','./verified-words.js?v=063','./icon.svg','./landscape.svg','./manifest.webmanifest','./home-card-images.js?v=14',
   './lcf/index.html','./lcf/app.js','./lcf/style.css','./lcf/articles.json','./bcs/bcs-native.js?v=2','./bcs/deity-gallery.js?v=2',
   './audio-recording-ui.js?v=1','./audio-recording-engine.mjs','./living-book-engine/index.html','./living-book-engine/styles.css?v=direct-shelf-2',
-  './living-book-engine/reader.mjs','./living-book-engine/voices-reader.mjs?v=phase1-audiobook-8','./living-book-engine/epub-reader.mjs?v=48','./vod-track-gates.js?v=1',
+  './living-book-engine/reader.mjs','./living-book-engine/voices-reader.mjs?v=phase1-audiobook-8','./living-book-engine/epub-reader.mjs?v=49','./vod-track-gates.js?v=1',
   './living-book-engine/assets/act1-cover.jpg','./living-book-engine/assets/act2-cover.jpg',
   './living-book-engine/engine.mjs','./living-book-engine/storage.mjs','./living-book-engine/audiobook.mjs','./living-book-engine/chapter-document.mjs',
   './living-book-engine/drive-assets.mjs','./living-book-engine/drive-auth.mjs','./living-book-engine/prologue-document.mjs','./living-book-engine/voices-preview.mjs',
