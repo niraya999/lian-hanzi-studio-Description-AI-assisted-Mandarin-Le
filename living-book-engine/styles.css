@@ -89,3 +89,8 @@
   .epub-shelf-card { order: 1; }
   .privacy-note, .app-footer { display: none; }
 }
+
+/* Open straight to the bookshelf; keep both Act I and Act II in view without the tall marketing intro. */
+.library-intro{display:none!important}
+.library-view{padding-top:18px!important}
+.shelf{margin-top:12px!important}
