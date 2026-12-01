@@ -879,7 +879,7 @@ const VOD_MUSIC_TRACKS = {
 };
 const VOD_CHAPTER_MUSIC = {
   act1: { 1:['t01'], 2:['t01','t02'], 3:['t02'], 4:['t02'], 5:['t03'], 6:['t03'], 7:['t04'], 8:['t05'], 9:['t06'], 10:['t07'], casts:['finale'], epilogue:['finale'] },
-  act2: { 11:['finale','opening'], 12:['t08'], 13:['t08','t09'], 14:['t10'], 15:['t11'], 16:['t12','closing'] }
+  act2: { 11:['finale','opening'], 12:['t08'], 13:['t08','t09'], 14:['t10'], 15:['t11'], 16:['t12','closing'], epilogue:['closing'] }
 };
 const VOD_VISUAL_AMBIENCE = {
   // Interpretive overlays follow chapter atmosphere; they do not add story events or canon weather.
