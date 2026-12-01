@@ -162,7 +162,9 @@ function createReader() {
   view.querySelector('[data-vod-music-prev]').addEventListener('click', () => changeVodMusicTrack(-1));
   view.querySelector('[data-vod-music-next]').addEventListener('click', () => changeVodMusicTrack(1));
   view.querySelector('[data-vod-music-play]').addEventListener('click', toggleVodSunoPlayer);
-  view.querySelector('[data-vod-suno-close]').addEventListener('click', () => stopVodSunoPlayer());
+  view.querySelector('[data-vod-suno-close]').setAttribute('aria-label', 'Minimalkan pemutar Suno');
+  view.querySelector('[data-vod-suno-close]').setAttribute('title', 'Minimalkan pemutar Suno');
+  view.querySelector('[data-vod-suno-close]').addEventListener('click', () => minimizeVodSunoPlayer());
   view.querySelector('[data-epub-scroll-speed]').addEventListener('change', () => {
     if (autoScrollFrame !== null) startAutoScroll();
   });
@@ -818,6 +820,7 @@ let vodMusicChapter = 0;
 let vodMusicTracks = [];
 let vodMusicTrackIndex = 0;
 let vodMusicLoadEpoch = 0;
+let vodMusicLoadingTrack = null;
 
 function renderVodMusicBar() {
   const track = vodMusicTracks[vodMusicTrackIndex];
@@ -831,20 +834,32 @@ function renderVodMusicBar() {
     prev.disabled = next.disabled = play.disabled = true;
     return;
   }
-  label.textContent = '♫ ' + track.title + (vodMusicTracks.length > 1 ? ' · ' + (vodMusicTrackIndex + 1) + '/' + vodMusicTracks.length : '');
+  const isLoading = vodMusicLoadingTrack === track.embedId;
+  label.textContent = (isLoading ? '… Memuat · ' : '♫ ') + track.title + (vodMusicTracks.length > 1 ? ' · ' + (vodMusicTrackIndex + 1) + '/' + vodMusicTracks.length : '');
   prev.disabled = vodMusicTrackIndex <= 0;
   next.disabled = vodMusicTrackIndex >= vodMusicTracks.length - 1;
   play.disabled = false;
   const isOpen = !$('#epubReader [data-vod-suno-panel]')?.hidden;
-  play.textContent = isOpen ? '■' : '▶';
-  play.setAttribute('aria-label', isOpen ? 'Tutup dan hentikan pemutar Suno' : 'Buka pemutar Suno');
-  play.title = isOpen ? 'Tutup dan hentikan pemutar Suno' : 'Buka pemutar Suno';
+  play.textContent = isLoading ? '…' : isOpen ? '▁' : '▶';
+  const action = isOpen ? 'Minimalkan pemutar Suno' : 'Tampilkan pemutar Suno';
+  play.setAttribute('aria-label', isLoading ? 'Memuat pemutar Suno' : action);
+  play.title = isLoading ? 'Memuat pemutar Suno…' : action;
 }
 function stopVodSunoPlayer() {
   vodMusicLoadEpoch++;
+  vodMusicLoadingTrack = null;
   const panel = $('#epubReader [data-vod-suno-panel]');
   const frame = $('#epubReader [data-vod-suno-embed]');
-  if (frame) frame.src = 'about:blank';
+  if (frame) {
+    frame.onload = null;
+    frame.removeAttribute('data-vod-track-id');
+    frame.src = 'about:blank';
+  }
+  if (panel) panel.hidden = true;
+  renderVodMusicBar();
+}
+function minimizeVodSunoPlayer() {
+  const panel = $('#epubReader [data-vod-suno-panel]');
   if (panel) panel.hidden = true;
   renderVodMusicBar();
 }
@@ -878,22 +893,31 @@ function loadVodSunoTrack() {
   const status = $('#epubReader [data-vod-suno-status]');
   const title = $('#epubReader [data-vod-suno-title]');
   if (!panel || !frame || !status || !title) return;
-  const epoch = ++vodMusicLoadEpoch;
   panel.hidden = false;
   title.textContent = track.title;
-  status.textContent = 'Player Suno siap. Tekan tombol ▶ pada player untuk mulai.';
-  frame.src = 'https://suno.com/embed/' + encodeURIComponent(track.embedId);
+  const currentTrackId = frame.getAttribute('data-vod-track-id');
+  if (currentTrackId === track.embedId && frame.src && frame.src !== 'about:blank') {
+    status.textContent = 'Player Suno siap. Tekan tombol ▶ pada player untuk mulai.';
+    renderVodMusicBar();
+    return;
+  }
+  const epoch = ++vodMusicLoadEpoch;
+  vodMusicLoadingTrack = track.embedId;
+  status.textContent = 'Memuat player Suno…';
   frame.onload = () => {
-    if (epoch === vodMusicLoadEpoch && track === vodMusicTracks[vodMusicTrackIndex]) {
-      status.textContent = 'Player Suno siap. Tekan tombol ▶ pada player untuk mulai.';
-    }
+    if (epoch !== vodMusicLoadEpoch || track !== vodMusicTracks[vodMusicTrackIndex]) return;
+    vodMusicLoadingTrack = null;
+    status.textContent = 'Player Suno siap. Tekan tombol ▶ pada player untuk mulai.';
+    renderVodMusicBar();
   };
+  frame.setAttribute('data-vod-track-id', track.embedId);
+  frame.src = 'https://suno.com/embed/' + encodeURIComponent(track.embedId);
   renderVodMusicBar();
 }
 async function toggleVodSunoPlayer() {
   const panel = $('#epubReader [data-vod-suno-panel]');
   if (!panel) return;
-  if (!panel.hidden) { stopVodSunoPlayer(); return; }
+  if (!panel.hidden) { minimizeVodSunoPlayer(); return; }
   await loadVodSunoTrack();
 }
 
