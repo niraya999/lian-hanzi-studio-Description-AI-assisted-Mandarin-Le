@@ -4,10 +4,10 @@
 - **Route:** `https://lhs.installindonesia.org/mudra/` (will exist only after owner-approved production publishing)
 - **Branch:** `feature/vajra-mudra-3d`
 - **Review PR:** [#140 — draft, open](https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le/pull/140)
-- **Current branch head:** `df3a0804bf4c4c05d8667329433b5f3441057bee`
 - **Review state:** OWNER REVIEW REQUIRED
 - **Production state:** unchanged; no deployment performed
-- **Existing LHS compatibility:** changes isolated to `mudra/`, data/docs, and a PR-only validation workflow
+- **Navigation:** Mudra 3D appears beside Deity Library in the BCS Deity gallery
+- **Existing LHS compatibility:** one BCS Deity Library top-bar link opens `/mudra/`; other module files, Living Book, and service worker remain untouched
 - **Reference:** VVBS original Di Mu mudra post, 13 October 2014
 - **3D pose:** left and right pose transforms intentionally unset in the Di Mu record until review
 - **Prototype storage:** local browser only; no cloud write from the module
