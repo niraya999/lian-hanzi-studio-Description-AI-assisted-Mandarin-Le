@@ -80,6 +80,9 @@ style.textContent = [
   '.epub-suno-head button{flex:0 0 32px;width:32px;height:30px;padding:0}',
   '.epub-suno-embed{display:block;width:100%;height:142px;border:0;border-radius:6px;background:#111b19}',
   '.epub-suno-status{margin:3px 0 0;color:#c8c1b3;font:11px/1.4 system-ui,sans-serif}',
+  '.epub-suno-reconnect{margin:7px 0 0;padding:6px 10px;border:1px solid #758579;border-radius:6px;background:#263630;color:#f3eddf;font:11px system-ui,sans-serif;cursor:pointer}',
+  '.epub-suno-reconnect[hidden]{display:none}',
+  '.epub-suno-reconnect:disabled{opacity:.55;cursor:wait}',
   '@media(max-width:390px){.epub-music-controls{gap:4px;padding:4px 6px}.epub-music-controls button{flex-basis:34px;width:34px;height:34px}.epub-suno-panel{bottom:calc(112px + env(safe-area-inset-bottom))}.epub-suno-embed{height:128px}}',
   '@media(max-width:390px){.epub-controls{gap:2px;padding-left:4px;padding-right:4px}.epub-controls button,.epub-toc-button{flex-basis:34px;width:34px;height:38px;font-size:17px}.epub-font-toggle{font-size:13px!important}.epub-location{flex-basis:32px;min-width:32px;font-size:10px}.epub-scroll-speed{flex-basis:39px;width:39px;height:38px;font-size:10px}.epub-font-panel{bottom:calc(54px + env(safe-area-inset-bottom))}}'
 ].join('\n');
@@ -150,7 +153,7 @@ function createReader() {
   view.id = 'epubReader';
   view.className = 'epub-view';
   view.hidden = true;
-  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content><iframe class="epub-frame" data-epub-frame title="Voice of Dawn book pages" sandbox="allow-same-origin"></iframe></div><div class="epub-fullscreen-message" data-epub-fullscreen-message role="status" hidden></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-music-controls" aria-label="Musik untuk bab ini"><button type="button" data-vod-music-prev aria-label="Track sebelumnya" title="Track sebelumnya" disabled>‹</button><span class="epub-music-label" data-vod-music-label>♫ Pilih bab untuk musik</span><button type="button" data-vod-music-next aria-label="Track berikutnya" title="Track berikutnya" disabled>›</button><button type="button" data-vod-music-play aria-label="Buka pemutar Suno" title="Buka pemutar Suno" disabled>▶</button></nav><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Kembali ke rak buku" title="Kembali ke rak buku">⌂</button><button type="button" data-epub-prev aria-label="Bab sebelumnya" title="Bab sebelumnya">←</button><label class="epub-toc-button" title="Daftar isi"><span aria-hidden="true">☰</span><select class="epub-toc" data-epub-toc aria-label="Daftar isi" disabled><option>Contents</option></select></label><button type="button" class="epub-font-toggle" data-epub-font-toggle aria-label="Atur ukuran huruf" title="Atur ukuran huruf" aria-expanded="false">Aa</button><span class="epub-location" data-epub-location aria-label="Posisi bab">—</span><button type="button" data-epub-autoscroll aria-label="Mulai scroll otomatis" title="Mulai scroll otomatis" aria-pressed="false">▶</button><select class="epub-scroll-speed" data-epub-scroll-speed aria-label="Kecepatan scroll otomatis" title="Kecepatan scroll otomatis"><option value="0.025">0.025×</option><option value="0.05" selected>0.05×</option><option value="0.075">0.075×</option><option value="0.1">0.1×</option><option value="0.125">0.125×</option><option value="0.15">0.15×</option><option value="0.175">0.175×</option><option value="0.2">0.2×</option><option value="0.225">0.225×</option><option value="0.25">0.25×</option></select><button type="button" data-epub-next aria-label="Bab berikutnya" title="Bab berikutnya">→</button><button type="button" data-epub-fullscreen aria-label="Layar penuh" title="Layar penuh" aria-pressed="false">⛶</button></nav><div class="epub-suno-panel" data-vod-suno-panel hidden><div class="epub-suno-head"><span data-vod-suno-title>Pemutar Suno</span><button type="button" data-vod-suno-close aria-label="Tutup pemutar Suno" title="Tutup pemutar Suno">×</button></div><iframe class="epub-suno-embed" data-vod-suno-embed title="Suno music player" allow="autoplay; encrypted-media; clipboard-write" referrerpolicy="strict-origin-when-cross-origin"></iframe><p class="epub-suno-status" data-vod-suno-status>Player Suno siap.</p></div><div class="epub-font-panel" data-epub-font-panel hidden role="group" aria-label="Ukuran huruf"><button type="button" data-epub-font-down aria-label="Kecilkan huruf" title="Kecilkan huruf">A−</button><button type="button" class="epub-font-value" data-epub-font-reset aria-label="Kembalikan ukuran huruf ke 18 piksel" title="Kembalikan ke 18 piksel">18 px</button><button type="button" data-epub-font-up aria-label="Besarkan huruf" title="Besarkan huruf">A+</button></div>';
+  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content><iframe class="epub-frame" data-epub-frame title="Voice of Dawn book pages" sandbox="allow-same-origin"></iframe></div><div class="epub-fullscreen-message" data-epub-fullscreen-message role="status" hidden></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-music-controls" aria-label="Musik untuk bab ini"><button type="button" data-vod-music-prev aria-label="Track sebelumnya" title="Track sebelumnya" disabled>‹</button><span class="epub-music-label" data-vod-music-label>♫ Pilih bab untuk musik</span><button type="button" data-vod-music-next aria-label="Track berikutnya" title="Track berikutnya" disabled>›</button><button type="button" data-vod-music-play aria-label="Buka pemutar Suno" title="Buka pemutar Suno" disabled>▶</button></nav><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Kembali ke rak buku" title="Kembali ke rak buku">⌂</button><button type="button" data-epub-prev aria-label="Bab sebelumnya" title="Bab sebelumnya">←</button><label class="epub-toc-button" title="Daftar isi"><span aria-hidden="true">☰</span><select class="epub-toc" data-epub-toc aria-label="Daftar isi" disabled><option>Contents</option></select></label><button type="button" class="epub-font-toggle" data-epub-font-toggle aria-label="Atur ukuran huruf" title="Atur ukuran huruf" aria-expanded="false">Aa</button><span class="epub-location" data-epub-location aria-label="Posisi bab">—</span><button type="button" data-epub-autoscroll aria-label="Mulai scroll otomatis" title="Mulai scroll otomatis" aria-pressed="false">▶</button><select class="epub-scroll-speed" data-epub-scroll-speed aria-label="Kecepatan scroll otomatis" title="Kecepatan scroll otomatis"><option value="0.025">0.025×</option><option value="0.05" selected>0.05×</option><option value="0.075">0.075×</option><option value="0.1">0.1×</option><option value="0.125">0.125×</option><option value="0.15">0.15×</option><option value="0.175">0.175×</option><option value="0.2">0.2×</option><option value="0.225">0.225×</option><option value="0.25">0.25×</option></select><button type="button" data-epub-next aria-label="Bab berikutnya" title="Bab berikutnya">→</button><button type="button" data-epub-fullscreen aria-label="Layar penuh" title="Layar penuh" aria-pressed="false">⛶</button></nav><div class="epub-suno-panel" data-vod-suno-panel hidden><div class="epub-suno-head"><span data-vod-suno-title>Pemutar Suno</span><button type="button" data-vod-suno-close aria-label="Tutup pemutar Suno" title="Tutup pemutar Suno">×</button></div><iframe class="epub-suno-embed" data-vod-suno-embed title="Suno music player" allow="autoplay; encrypted-media; clipboard-write" referrerpolicy="strict-origin-when-cross-origin"></iframe><p class="epub-suno-status" data-vod-suno-status>Player Suno siap.</p><button type="button" class="epub-suno-reconnect" data-vod-suno-reconnect hidden>Hubungkan ulang Google Drive</button></div><div class="epub-font-panel" data-epub-font-panel hidden role="group" aria-label="Ukuran huruf"><button type="button" data-epub-font-down aria-label="Kecilkan huruf" title="Kecilkan huruf">A−</button><button type="button" class="epub-font-value" data-epub-font-reset aria-label="Kembalikan ukuran huruf ke 18 piksel" title="Kembalikan ke 18 piksel">18 px</button><button type="button" data-epub-font-up aria-label="Besarkan huruf" title="Besarkan huruf">A+</button></div>';
   document.body.append(view);
   view.querySelector('[data-epub-back]').addEventListener('click', closeReader);
   view.querySelector('[data-epub-fullscreen]').addEventListener('click', toggleEpubFullscreen);
@@ -163,6 +166,22 @@ function createReader() {
   view.querySelector('[data-vod-music-next]').addEventListener('click', () => changeVodMusicTrack(1));
   view.querySelector('[data-vod-music-play]').addEventListener('click', toggleVodSunoPlayer);
   view.querySelector('[data-vod-suno-close]').addEventListener('click', () => stopVodSunoPlayer());
+  view.querySelector('[data-vod-suno-reconnect]').addEventListener('click', async event => {
+    const button = event.currentTarget;
+    const status = view.querySelector('[data-vod-suno-status]');
+    button.disabled = true;
+    button.hidden = true;
+    status.textContent = 'Menyambungkan Google Drive melalui LHS…';
+    try {
+      await auth.connect({ force: true });
+      await loadVodSunoTrack();
+    } catch (error) {
+      status.textContent = error.message || 'Drive belum tersambung. Sambungkan Google Drive dari pengaturan LHS.';
+      button.hidden = error.code !== 'AUTH_REQUIRED';
+    } finally {
+      button.disabled = false;
+    }
+  });
   view.querySelector('[data-epub-scroll-speed]').addEventListener('change', () => {
     if (autoScrollFrame !== null) startAutoScroll();
   });
@@ -892,7 +911,13 @@ async function readSunoLinkFromDrive(track) {
   const file = (payload.files || []).find(item => /^suno\.txt$/i.test(item.name));
   if (!file) throw new Error('File suno.txt tidak ditemukan di folder ' + track.title + '.');
   const textResponse = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(file.id) + '?alt=media&supportsAllDrives=true', { headers, cache: 'no-store' });
-  if (!textResponse.ok) throw new Error('Gagal membaca file suno.txt (' + textResponse.status + ').');
+  if (!textResponse.ok) {
+    const error = new Error(textResponse.status === 401 || textResponse.status === 403
+      ? 'Akun Google Drive LHS tidak dapat membaca suno.txt. Sambungkan ulang Drive atau pilih akun yang memiliki akses.'
+      : 'Gagal membaca file suno.txt (' + textResponse.status + ').');
+    error.code = textResponse.status === 401 || textResponse.status === 403 ? 'AUTH_REQUIRED' : 'DRIVE_READ_FAILED';
+    throw error;
+  }
   const text = await textResponse.text();
   const match = text.match(/https?:\/\/(?:www\.)?suno\.com\/(?:song|embed)\/([a-f0-9-]{36})\/?/i);
   if (!match) throw new Error('suno.txt tidak berisi URL Suno lagu yang valid.');
@@ -909,7 +934,9 @@ async function loadVodSunoTrack() {
   const epoch = ++vodMusicLoadEpoch;
   panel.hidden = false;
   title.textContent = track.title;
+  const reconnect = $('#epubReader [data-vod-suno-reconnect]');
   status.textContent = 'Membaca tautan lagu dari Drive…';
+  if (reconnect) { reconnect.hidden = true; reconnect.disabled = false; }
   frame.removeAttribute('src');
   try {
     const src = await readSunoLinkFromDrive(track);
@@ -919,7 +946,8 @@ async function loadVodSunoTrack() {
     renderVodMusicBar();
   } catch (error) {
     if (epoch !== vodMusicLoadEpoch) return;
-    status.textContent = error.code === 'AUTH_REQUIRED' ? error.message + ' Buka pengaturan LHS untuk menyambungkan Drive.' : error.message;
+    status.textContent = error.message || 'Gagal memuat tautan track.';
+    if (reconnect) reconnect.hidden = error.code !== 'AUTH_REQUIRED';
     renderVodMusicBar();
   }
 }
