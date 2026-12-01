@@ -752,9 +752,12 @@ async function loadEpubHtml(bytes, onProgress) {
 }
 
 function parseVodChapterLabel(label) {
-  const arabic = String(label || '').match(/\b(?:chapter|bab)\s*0*(\d{1,2})\b/i);
+  const value = String(label || '');
+  if (/\b(?:casts?|character\s+gallery|cast\s+gallery|人物誌|人物志|角色介紹|角色介绍)\b/i.test(value)) return 'casts';
+  if (/\b(?:epilogue|afterword)\b|尾聲|尾声|後記|后记/i.test(value)) return 'epilogue';
+  const arabic = value.match(/\b(?:chapter|bab)\s*0*(\d{1,2})\b/i);
   if (arabic) return Number(arabic[1]);
-  const chinese = String(label || '').match(/第([一二三四五六七八九十]+)章/);
+  const chinese = value.match(/第([一二三四五六七八九十]+)章/);
   if (!chinese) return 0;
   const digits = { 一:1, 二:2, 三:3, 四:4, 五:5, 六:6, 七:7, 八:8, 九:9 };
   const raw = chinese[1];
@@ -803,7 +806,7 @@ const VOD_MUSIC_TRACKS = {
   t05: { id: '1DBjvzVFRg-gXWbnJH3vmNqbmN205HmL7', title: 'Track 05 · 星火不滅', embedId: '14ab17b5-63ca-440c-801f-83975f249b85', unlock: 8 },
   t06: { id: '1rNZalOtXpmocWjep7sTXNLBUfoJwumLr', title: 'Track 06 · 最後的約定', embedId: '23a528c7-7545-46da-83ee-5dabffe2db7a', unlock: 9 },
   t07: { id: '1wpWv0lExELPwK27r6ejl7ioh7TnOr5-p', title: 'Track 07 · 來不及告別', embedId: 'dd214685-88b2-410d-a062-5c1fa2a07775', unlock: 10 },
-  finale: { id: '1T-WhjPbXKQTyqlTW0knyCLQ8Z6h68TFw', title: 'Act I Finale · 無聲的誓言', embedId: '3a4100cb-851f-4f9e-b132-bf61b1797ed7', unlock: 11 },
+  finale: { id: '1T-WhjPbXKQTyqlTW0knyCLQ8Z6h68TFw', title: 'Act I Finale · 無聲的誓言', embedId: '3a4100cb-851f-4f9e-b132-bf61b1797ed7', unlock: 10 },
   opening: { id: '1gz3mVoUyTqQqUXiR6BPGYRVV-pOIcdS1', title: 'Act II Opening · 重披戰甲', embedId: 'e9ad0f77-4e5e-4dc5-9329-a8394c219e5d', unlock: 11 },
   t08: { id: '1udFhsZYHPtkjO7qAk74FEqw-U7BUcmgB', title: 'Track 08 · 向苦而行', embedId: '146e4fc3-eee1-433c-9bba-60f55c03e090', unlock: 12 },
   t09: { id: '1Aj6jH0__St862-C3WrR3_7vjK8YAwn83', title: 'Track 09 · 同行之人', embedId: '19e00385-d3ad-4934-8f72-4f31f411a439', unlock: 13 },
@@ -813,7 +816,7 @@ const VOD_MUSIC_TRACKS = {
   closing: { id: '1yx1s79EfrbMbXrt4DP1SKRBJHkWgNKwv', title: 'Act II Closing · 歸途', embedId: 'ef444026-0e99-4f53-98b0-f1244bf520b7', unlock: 16 }
 };
 const VOD_CHAPTER_MUSIC = {
-  act1: { 1:['t01'], 2:['t01','t02'], 3:['t02'], 4:['t02'], 5:['t03'], 6:['t03'], 7:['t04'], 8:['t05'], 9:['t06'], 10:['t07'] },
+  act1: { 1:['t01'], 2:['t01','t02'], 3:['t02'], 4:['t02'], 5:['t03'], 6:['t03'], 7:['t04'], 8:['t05'], 9:['t06'], 10:['t07'], casts:['finale'], epilogue:['finale'] },
   act2: { 11:['finale','opening'], 12:['t08'], 13:['t08','t09'], 14:['t10'], 15:['t11'], 16:['t12','closing'] }
 };
 let vodMusicChapter = 0;
@@ -864,7 +867,7 @@ function minimizeVodSunoPlayer() {
   renderVodMusicBar();
 }
 function syncVodMusicForChapter(chapter) {
-  const nextChapter = Number.isInteger(chapter) ? chapter : 0;
+  const nextChapter = Number.isInteger(chapter) || chapter === 'casts' || chapter === 'epilogue' ? chapter : 0;
   const keys = VOD_CHAPTER_MUSIC[activeBook.id]?.[nextChapter] || [];
   if (nextChapter === vodMusicChapter && keys.length === vodMusicTracks.length && keys.every((key,index) => VOD_MUSIC_TRACKS[key]?.id === vodMusicTracks[index]?.id)) {
     renderVodMusicBar();
