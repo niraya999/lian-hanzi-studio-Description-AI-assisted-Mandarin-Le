@@ -259,7 +259,7 @@ function startAutoScroll() {
       stopAutoScroll();
       return;
     }
-    const pixelsPerSecond = 400 * speed;
+    const pixelsPerSecond = 1200 * speed;
     // Accumulate elapsed motion, but write whole-pixel positions only. This
     // prevents subpixel text shimmer on mobile while preserving slow speeds.
     if (Math.abs(win.scrollY - lastCommandedTop) > 2) {
