@@ -58,9 +58,9 @@ style.textContent = [
   '@keyframes epub-petal{0%{transform:translate3d(0,-4vh,0) rotate(0deg);opacity:0}12%{opacity:.65}50%{transform:translate3d(var(--drift-x),48vh,0) rotate(140deg)}100%{transform:translate3d(calc(var(--drift-x) * -1),108vh,0) rotate(300deg);opacity:0}}',
   '.epub-ambience-ember{top:102%;width:4px;height:4px;border-radius:50%;background:#f6c77a;box-shadow:0 0 8px 3px rgba(255,169,74,.4);opacity:.65;animation:epub-ember var(--drift-time) var(--drift-delay) ease-out infinite}',
   '@keyframes epub-ember{0%{transform:translate3d(0,0,0) scale(.5);opacity:0}18%{opacity:.7}100%{transform:translate3d(var(--drift-x),-112vh,0) scale(1.3);opacity:0}}',
-  '.epub-ambience-mist{top:var(--mist-top);width:var(--mist-width);height:44px;border-radius:50%;background:rgba(204,218,215,.10);filter:blur(16px);opacity:0;animation:epub-mist var(--drift-time) var(--drift-delay) ease-in-out infinite alternate}',
-  '@keyframes epub-mist{0%{transform:translate3d(-8vw,0,0);opacity:0}50%{opacity:.4}100%{transform:translate3d(14vw,0,0);opacity:.12}}',
-  '@media(prefers-reduced-motion:reduce){.epub-ambience-particle{animation:none!important}.epub-ambience-leaf,.epub-ambience-side-leaf,.epub-ambience-petal{top:46%;opacity:.28}.epub-ambience-raindrop{top:42%;opacity:.18}.epub-ambience-ember{top:50%;opacity:.22}.epub-ambience-mist{opacity:.12}}',
+  '.epub-ambience-mist{top:var(--mist-top);width:var(--mist-width);height:76px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(137,158,161,.34) 0%,rgba(164,181,181,.24) 42%,rgba(185,197,194,.08) 68%,transparent 78%);filter:blur(11px);opacity:.55;animation:epub-mist var(--drift-time) var(--drift-delay) ease-in-out infinite alternate}',
+  '@keyframes epub-mist{0%{transform:translate3d(-10vw,0,0);opacity:.28}50%{opacity:.72}100%{transform:translate3d(12vw,0,0);opacity:.42}}',
+  '@media(prefers-reduced-motion:reduce){.epub-ambience-particle{animation:none!important}.epub-ambience-leaf,.epub-ambience-side-leaf,.epub-ambience-petal{top:46%;opacity:.28}.epub-ambience-raindrop{top:42%;opacity:.18}.epub-ambience-ember{top:50%;opacity:.22}.epub-ambience-mist{opacity:.42;filter:blur(11px)}}',
   '.epub-ambience-toggle{flex:0 0 42px;width:42px;height:42px;padding:0!important;font:20px/1 system-ui,sans-serif!important}',
   '.epub-ambience-panel{position:absolute;right:max(10px,env(safe-area-inset-right));bottom:calc(62px + env(safe-area-inset-bottom));z-index:7;display:grid;gap:10px;min-width:min(250px,calc(100vw - 28px));padding:12px;background:#182522;border:1px solid #59675f;border-radius:10px;box-shadow:0 5px 22px #0008;font:13px system-ui,sans-serif}',
   '.epub-ambience-panel[hidden]{display:none}',
@@ -993,7 +993,7 @@ function renderVodVisualAmbience(chapter, reset = false) {
     rain: { className: 'raindrop', count: 34, duration: [1.5, 3.2], symbols: [''] },
     petals: { className: 'petal', count: 12, duration: [9, 16], symbols: ['🌸', '✿'] },
     embers: { className: 'ember', count: 12, duration: [5, 10], symbols: [''] },
-    mist: { className: 'mist', count: 4, duration: [18, 28], symbols: [''] }
+    mist: { className: 'mist', count: 5, duration: [14, 23], symbols: [''] }
   };
   const preset = presets[effect];
   if (!preset) return;
