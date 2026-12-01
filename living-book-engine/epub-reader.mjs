@@ -876,6 +876,7 @@ function syncVodMusicForChapter(chapter) {
   vodMusicTracks = keys.map(key => VOD_MUSIC_TRACKS[key]).filter(track => track && reached >= track.unlock);
   vodMusicTrackIndex = 0;
   renderVodMusicBar();
+  if (vodMusicTracks.length) loadVodSunoTrack({ autoplay: true, reveal: false });
 }
 function changeVodMusicTrack(delta) {
   const nextIndex = vodMusicTrackIndex + delta;
@@ -883,9 +884,9 @@ function changeVodMusicTrack(delta) {
   const keepOpen = !$('#epubReader [data-vod-suno-panel]')?.hidden;
   vodMusicTrackIndex = nextIndex;
   renderVodMusicBar();
-  if (keepOpen) loadVodSunoTrack();
+  loadVodSunoTrack({ autoplay: true, reveal: keepOpen });
 }
-function loadVodSunoTrack() {
+function loadVodSunoTrack({ autoplay = false, reveal = true } = {}) {
   const track = vodMusicTracks[vodMusicTrackIndex];
   if (!track) return;
   const panel = $('#epubReader [data-vod-suno-panel]');
@@ -893,32 +894,36 @@ function loadVodSunoTrack() {
   const status = $('#epubReader [data-vod-suno-status]');
   const title = $('#epubReader [data-vod-suno-title]');
   if (!panel || !frame || !status || !title) return;
-  panel.hidden = false;
+  panel.hidden = !reveal;
   title.textContent = track.title;
   const currentTrackId = frame.getAttribute('data-vod-track-id');
   if (currentTrackId === track.embedId && frame.src && frame.src !== 'about:blank') {
-    status.textContent = 'Player Suno siap. Tekan tombol ▶ pada player untuk mulai.';
+    if (reveal) status.textContent = 'Player Suno siap. Jika belum mulai, tekan tombol ▶ pada player.';
     renderVodMusicBar();
     return;
   }
   const epoch = ++vodMusicLoadEpoch;
   vodMusicLoadingTrack = track.embedId;
-  status.textContent = 'Memuat player Suno…';
+  status.textContent = autoplay
+    ? 'Memuat track dan mencoba autoplay. Jika belum terdengar, buka player lalu tekan ▶.'
+    : 'Memuat player Suno…';
   frame.onload = () => {
     if (epoch !== vodMusicLoadEpoch || track !== vodMusicTracks[vodMusicTrackIndex]) return;
     vodMusicLoadingTrack = null;
-    status.textContent = 'Player Suno siap. Tekan tombol ▶ pada player untuk mulai.';
+    status.textContent = autoplay
+      ? 'Autoplay dicoba. Jika audio belum mulai, tekan tombol ▶ pada player Suno.'
+      : 'Player Suno siap. Tekan tombol ▶ pada player untuk mulai.';
     renderVodMusicBar();
   };
   frame.setAttribute('data-vod-track-id', track.embedId);
-  frame.src = 'https://suno.com/embed/' + encodeURIComponent(track.embedId);
+  frame.src = 'https://suno.com/embed/' + encodeURIComponent(track.embedId) + (autoplay ? '?autoplay=1' : '');
   renderVodMusicBar();
 }
 async function toggleVodSunoPlayer() {
   const panel = $('#epubReader [data-vod-suno-panel]');
   if (!panel) return;
   if (!panel.hidden) { minimizeVodSunoPlayer(); return; }
-  await loadVodSunoTrack();
+  loadVodSunoTrack({ reveal: true });
 }
 
 function navigateEpub(target) {
