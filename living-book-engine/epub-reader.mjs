@@ -382,6 +382,7 @@ function closeReader() {
   const view = $('#epubReader');
   if (!view) return;
   if (document.fullscreenElement === view) document.exitFullscreen().catch(() => {});
+  stopVodSunoPlayer();
   stopAutoScroll();
   if (epubFrame) epubFrame.srcdoc = '';
   epubFrame = null;
@@ -786,6 +787,7 @@ function updateVodChapterProgressFromScroll() {
   const entry = epubToc[currentIndex];
   const chapter = parseVodChapterLabel(entry?.label);
   if (chapter) recordVodChapterProgress(chapter);
+  syncVodMusicForChapter(chapter);
   const toc = $('#epubReader [data-epub-toc]');
   if (toc && entry) toc.value = entry.id;
   $('#epubReader [data-epub-location]').textContent = (epubTocIndex + 1) + ' / ' + Math.max(1, epubToc.length);
@@ -887,12 +889,12 @@ async function readSunoLinkFromDrive(track) {
     throw error;
   }
   const payload = await response.json();
-  const file = (payload.files || []).find(item => /^suno\\.txt$/i.test(item.name));
+  const file = (payload.files || []).find(item => /^suno\.txt$/i.test(item.name));
   if (!file) throw new Error('File suno.txt tidak ditemukan di folder ' + track.title + '.');
   const textResponse = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(file.id) + '?alt=media&supportsAllDrives=true', { headers, cache: 'no-store' });
   if (!textResponse.ok) throw new Error('Gagal membaca file suno.txt (' + textResponse.status + ').');
   const text = await textResponse.text();
-  const match = text.match(/https?:\\/\\/(?:www\\.)?suno\\.com\\/(?:song|embed)\\/([a-f0-9-]{36})\\/?/i);
+  const match = text.match(/https?:\/\/(?:www\.)?suno\.com\/(?:song|embed)\/([a-f0-9-]{36})\/?/i);
   if (!match) throw new Error('suno.txt tidak berisi URL Suno lagu yang valid.');
   return 'https://suno.com/embed/' + match[1];
 }
@@ -952,7 +954,7 @@ function navigateEpub(target) {
   const top = Math.max(0, node.getBoundingClientRect().top + win.scrollY);
   win.scrollTo({ top, behavior: 'auto' });
   const index = epubToc.findIndex(item => item.id === node.id);
-  if (index >= 0) { epubTocIndex = index; recordVodChapterProgress(parseVodChapterLabel(epubToc[index]?.label)); }
+  if (index >= 0) { epubTocIndex = index; const chapter = parseVodChapterLabel(epubToc[index]?.label); recordVodChapterProgress(chapter); syncVodMusicForChapter(chapter); }
   const toc = $('#epubReader [data-epub-toc]');
   if (toc && epubToc[epubTocIndex]) toc.value = epubToc[epubTocIndex].id;
   $('#epubReader [data-epub-location]').textContent = (epubTocIndex + 1) + ' / ' + Math.max(1, epubToc.length);
