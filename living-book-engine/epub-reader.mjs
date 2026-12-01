@@ -63,8 +63,8 @@ style.textContent = [
   '.epub-reconnect{margin-left:8px}',
   '@media(max-width:600px){.epub-stage{padding:0}.epub-content{width:100%;box-shadow:none}.epub-controls button,.epub-toc-button{padding:0}.epub-location{min-width:38px;font-size:11px}}',
   '@media(prefers-reduced-motion:reduce){.epub-view *{scroll-behavior:auto!important}}',
-  '.epub-scroll-interval{flex:0 0 48px;width:48px;height:42px;padding:0 2px;background:#263630;color:inherit;border:1px solid #4b5b52;border-radius:8px;text-align:center;font:11px system-ui,sans-serif}',
-  '@media(max-width:390px){.epub-controls{gap:2px;padding-left:4px;padding-right:4px}.epub-controls button,.epub-toc-button{flex-basis:34px;width:34px;height:38px;font-size:17px}.epub-location{flex-basis:32px;min-width:32px;font-size:10px}.epub-scroll-interval{flex-basis:39px;width:39px;height:38px;font-size:10px}}'
+  '.epub-scroll-speed{flex:0 0 48px;width:48px;height:42px;padding:0 2px;background:#263630;color:inherit;border:1px solid #4b5b52;border-radius:8px;text-align:center;font:11px system-ui,sans-serif}',
+  '@media(max-width:390px){.epub-controls{gap:2px;padding-left:4px;padding-right:4px}.epub-controls button,.epub-toc-button{flex-basis:34px;width:34px;height:38px;font-size:17px}.epub-location{flex-basis:32px;min-width:32px;font-size:10px}.epub-scroll-speed{flex-basis:39px;width:39px;height:38px;font-size:10px}}'
 ].join('\n');
 document.head.append(style);
 
@@ -133,12 +133,12 @@ function createReader() {
   view.id = 'epubReader';
   view.className = 'epub-view';
   view.hidden = true;
-  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content><iframe class="epub-frame" data-epub-frame title="Voice of Dawn book pages" sandbox="allow-same-origin"></iframe></div><div class="epub-fullscreen-message" data-epub-fullscreen-message role="status" hidden></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Kembali ke rak buku" title="Kembali ke rak buku">⌂</button><button type="button" data-epub-prev aria-label="Bab sebelumnya" title="Bab sebelumnya">←</button><label class="epub-toc-button" title="Daftar isi"><span aria-hidden="true">☰</span><select class="epub-toc" data-epub-toc aria-label="Daftar isi" disabled><option>Contents</option></select></label><span class="epub-location" data-epub-location aria-label="Posisi bab">—</span><button type="button" data-epub-autoscroll aria-label="Mulai scroll otomatis" title="Mulai scroll otomatis" aria-pressed="false">▶</button><select class="epub-scroll-interval" data-epub-scroll-interval aria-label="Interval scroll otomatis"><option value="1">1s</option><option value="2">2s</option><option value="3" selected>3s</option><option value="5">5s</option><option value="8">8s</option></select><button type="button" data-epub-next aria-label="Bab berikutnya" title="Bab berikutnya">→</button><button type="button" data-epub-fullscreen aria-label="Layar penuh" title="Layar penuh" aria-pressed="false">⛶</button></nav>';
+  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content><iframe class="epub-frame" data-epub-frame title="Voice of Dawn book pages" sandbox="allow-same-origin"></iframe></div><div class="epub-fullscreen-message" data-epub-fullscreen-message role="status" hidden></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Kembali ke rak buku" title="Kembali ke rak buku">⌂</button><button type="button" data-epub-prev aria-label="Bab sebelumnya" title="Bab sebelumnya">←</button><label class="epub-toc-button" title="Daftar isi"><span aria-hidden="true">☰</span><select class="epub-toc" data-epub-toc aria-label="Daftar isi" disabled><option>Contents</option></select></label><span class="epub-location" data-epub-location aria-label="Posisi bab">—</span><button type="button" data-epub-autoscroll aria-label="Mulai scroll otomatis" title="Mulai scroll otomatis" aria-pressed="false">▶</button><select class="epub-scroll-speed" data-epub-scroll-speed aria-label="Kecepatan scroll otomatis" title="Kecepatan scroll otomatis"><option value="0.05">0.05×</option><option value="0.1" selected>0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option><option value="2">2×</option></select><button type="button" data-epub-next aria-label="Bab berikutnya" title="Bab berikutnya">→</button><button type="button" data-epub-fullscreen aria-label="Layar penuh" title="Layar penuh" aria-pressed="false">⛶</button></nav>';
   document.body.append(view);
   view.querySelector('[data-epub-back]').addEventListener('click', closeReader);
   view.querySelector('[data-epub-fullscreen]').addEventListener('click', toggleEpubFullscreen);
   view.querySelector('[data-epub-autoscroll]').addEventListener('click', toggleAutoScroll);
-  view.querySelector('[data-epub-scroll-interval]').addEventListener('change', () => {
+  view.querySelector('[data-epub-scroll-speed]').addEventListener('change', () => {
     if (autoScrollFrame !== null) startAutoScroll();
   });
   document.addEventListener('fullscreenchange', syncEpubFullscreen);
@@ -236,7 +236,7 @@ function startAutoScroll() {
     button.setAttribute('aria-label', 'Jeda scroll otomatis');
     button.title = 'Jeda scroll otomatis';
   }
-  const seconds = Number($('#epubReader [data-epub-scroll-interval]')?.value) || 3;
+  const speed = Number($('#epubReader [data-epub-scroll-speed]')?.value) || 0.1;
   const doc = frame.contentDocument;
   doc.documentElement.style.setProperty('scroll-behavior', 'auto', 'important');
   if (doc.body) doc.body.style.setProperty('scroll-behavior', 'auto', 'important');
@@ -259,7 +259,7 @@ function startAutoScroll() {
       stopAutoScroll();
       return;
     }
-    const pixelsPerSecond = Math.max(40, win.innerHeight * 0.18) / seconds;
+    const pixelsPerSecond = 400 * speed;
     // Accumulate elapsed motion, but write whole-pixel positions only. This
     // prevents subpixel text shimmer on mobile while preserving slow speeds.
     if (Math.abs(win.scrollY - lastCommandedTop) > 2) {
