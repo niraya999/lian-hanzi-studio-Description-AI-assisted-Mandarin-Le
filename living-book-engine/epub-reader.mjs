@@ -692,7 +692,7 @@ async function loadEpubHtml(bytes, onProgress) {
 }
 
 function parseVodChapterLabel(label) {
-  const arabic = String(label || '').match(/\\b(?:chapter|bab)\\s*0*(\\d{1,2})\\b/i);
+  const arabic = String(label || '').match(/\b(?:chapter|bab)\s*0*(\d{1,2})\b/i);
   if (arabic) return Number(arabic[1]);
   const chinese = String(label || '').match(/第([一二三四五六七八九十]+)章/);
   if (!chinese) return 0;
