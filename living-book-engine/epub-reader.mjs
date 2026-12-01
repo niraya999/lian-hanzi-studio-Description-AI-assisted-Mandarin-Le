@@ -31,7 +31,7 @@ style.textContent = [
   '.epub-clear-cache-button:hover{background:#263630;color:#f3eddf}',
   '.epub-clear-cache-button:disabled{opacity:.5;cursor:wait}',
   '@media(max-width:760px){.epub-clear-cache-button{margin-left:84px}}',
-  '.epub-view{position:fixed;inset:0;z-index:1000;background:#111b19;color:#f3eddf;display:grid;grid-template-rows:minmax(0,1fr) auto;font-family:Georgia,"Times New Roman",serif}',
+  '.epub-view{position:fixed;inset:0;z-index:1000;background:#111b19;color:#f3eddf;display:grid;grid-template-rows:minmax(0,1fr) auto auto;font-family:Georgia,"Times New Roman",serif}',
   '.epub-view[hidden]{display:none}',
   '.epub-view:fullscreen{width:100vw;height:100vh;height:100dvh;inset:0;background:#111b19}',
   '.epub-view:fullscreen .epub-stage{padding:0}',
@@ -69,6 +69,18 @@ style.textContent = [
   '.epub-font-panel[hidden]{display:none}',
   '.epub-font-panel button{min-width:40px;height:38px;padding:0 8px;font:600 14px system-ui,sans-serif}',
   '.epub-font-value{min-width:44px;text-align:center;color:#eadfca;font:12px system-ui,sans-serif}',
+  '.epub-music-controls{display:flex;align-items:center;gap:7px;min-width:0;padding:5px 8px;background:#14211f;border-top:1px solid #394640}',
+  '.epub-music-controls button{display:grid;place-items:center;flex:0 0 38px;width:38px;height:36px;padding:0!important;border-radius:8px;font:18px/1 system-ui,sans-serif!important}',
+  '.epub-music-controls button:disabled{opacity:.4;cursor:default}',
+  '.epub-music-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#eadfca;text-align:center;font:12px system-ui,sans-serif}',
+  '.epub-suno-panel{position:absolute;left:8px;right:8px;bottom:calc(118px + env(safe-area-inset-bottom));z-index:6;padding:8px;background:#182522;border:1px solid #59675f;border-radius:10px;box-shadow:0 5px 24px #0009}',
+  '.epub-suno-panel[hidden]{display:none}',
+  '.epub-suno-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;color:#eadfca;font:12px system-ui,sans-serif}',
+  '.epub-suno-head span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.epub-suno-head button{flex:0 0 32px;width:32px;height:30px;padding:0}',
+  '.epub-suno-embed{display:block;width:100%;height:142px;border:0;border-radius:6px;background:#111b19}',
+  '.epub-suno-status{margin:3px 0 0;color:#c8c1b3;font:11px/1.4 system-ui,sans-serif}',
+  '@media(max-width:390px){.epub-music-controls{gap:4px;padding:4px 6px}.epub-music-controls button{flex-basis:34px;width:34px;height:34px}.epub-suno-panel{bottom:calc(112px + env(safe-area-inset-bottom))}.epub-suno-embed{height:128px}}',
   '@media(max-width:390px){.epub-controls{gap:2px;padding-left:4px;padding-right:4px}.epub-controls button,.epub-toc-button{flex-basis:34px;width:34px;height:38px;font-size:17px}.epub-font-toggle{font-size:13px!important}.epub-location{flex-basis:32px;min-width:32px;font-size:10px}.epub-scroll-speed{flex-basis:39px;width:39px;height:38px;font-size:10px}.epub-font-panel{bottom:calc(54px + env(safe-area-inset-bottom))}}'
 ].join('\n');
 document.head.append(style);
@@ -138,7 +150,7 @@ function createReader() {
   view.id = 'epubReader';
   view.className = 'epub-view';
   view.hidden = true;
-  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content><iframe class="epub-frame" data-epub-frame title="Voice of Dawn book pages" sandbox="allow-same-origin"></iframe></div><div class="epub-fullscreen-message" data-epub-fullscreen-message role="status" hidden></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Kembali ke rak buku" title="Kembali ke rak buku">⌂</button><button type="button" data-epub-prev aria-label="Bab sebelumnya" title="Bab sebelumnya">←</button><label class="epub-toc-button" title="Daftar isi"><span aria-hidden="true">☰</span><select class="epub-toc" data-epub-toc aria-label="Daftar isi" disabled><option>Contents</option></select></label><button type="button" class="epub-font-toggle" data-epub-font-toggle aria-label="Atur ukuran huruf" title="Atur ukuran huruf" aria-expanded="false">Aa</button><span class="epub-location" data-epub-location aria-label="Posisi bab">—</span><button type="button" data-epub-autoscroll aria-label="Mulai scroll otomatis" title="Mulai scroll otomatis" aria-pressed="false">▶</button><select class="epub-scroll-speed" data-epub-scroll-speed aria-label="Kecepatan scroll otomatis" title="Kecepatan scroll otomatis"><option value="0.025">0.025×</option><option value="0.05" selected>0.05×</option><option value="0.075">0.075×</option><option value="0.1">0.1×</option><option value="0.125">0.125×</option><option value="0.15">0.15×</option><option value="0.175">0.175×</option><option value="0.2">0.2×</option><option value="0.225">0.225×</option><option value="0.25">0.25×</option></select><button type="button" data-epub-next aria-label="Bab berikutnya" title="Bab berikutnya">→</button><button type="button" data-epub-fullscreen aria-label="Layar penuh" title="Layar penuh" aria-pressed="false">⛶</button></nav><div class="epub-font-panel" data-epub-font-panel hidden role="group" aria-label="Ukuran huruf"><button type="button" data-epub-font-down aria-label="Kecilkan huruf" title="Kecilkan huruf">A−</button><button type="button" class="epub-font-value" data-epub-font-reset aria-label="Kembalikan ukuran huruf ke 18 piksel" title="Kembalikan ke 18 piksel">18 px</button><button type="button" data-epub-font-up aria-label="Besarkan huruf" title="Besarkan huruf">A+</button></div>';
+  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content><iframe class="epub-frame" data-epub-frame title="Voice of Dawn book pages" sandbox="allow-same-origin"></iframe></div><div class="epub-fullscreen-message" data-epub-fullscreen-message role="status" hidden></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-music-controls" aria-label="Musik untuk bab ini"><button type="button" data-vod-music-prev aria-label="Track sebelumnya" title="Track sebelumnya" disabled>‹</button><span class="epub-music-label" data-vod-music-label>♫ Pilih bab untuk musik</span><button type="button" data-vod-music-next aria-label="Track berikutnya" title="Track berikutnya" disabled>›</button><button type="button" data-vod-music-play aria-label="Buka pemutar Suno" title="Buka pemutar Suno" disabled>▶</button></nav><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Kembali ke rak buku" title="Kembali ke rak buku">⌂</button><button type="button" data-epub-prev aria-label="Bab sebelumnya" title="Bab sebelumnya">←</button><label class="epub-toc-button" title="Daftar isi"><span aria-hidden="true">☰</span><select class="epub-toc" data-epub-toc aria-label="Daftar isi" disabled><option>Contents</option></select></label><button type="button" class="epub-font-toggle" data-epub-font-toggle aria-label="Atur ukuran huruf" title="Atur ukuran huruf" aria-expanded="false">Aa</button><span class="epub-location" data-epub-location aria-label="Posisi bab">—</span><button type="button" data-epub-autoscroll aria-label="Mulai scroll otomatis" title="Mulai scroll otomatis" aria-pressed="false">▶</button><select class="epub-scroll-speed" data-epub-scroll-speed aria-label="Kecepatan scroll otomatis" title="Kecepatan scroll otomatis"><option value="0.025">0.025×</option><option value="0.05" selected>0.05×</option><option value="0.075">0.075×</option><option value="0.1">0.1×</option><option value="0.125">0.125×</option><option value="0.15">0.15×</option><option value="0.175">0.175×</option><option value="0.2">0.2×</option><option value="0.225">0.225×</option><option value="0.25">0.25×</option></select><button type="button" data-epub-next aria-label="Bab berikutnya" title="Bab berikutnya">→</button><button type="button" data-epub-fullscreen aria-label="Layar penuh" title="Layar penuh" aria-pressed="false">⛶</button></nav><div class="epub-suno-panel" data-vod-suno-panel hidden><div class="epub-suno-head"><span data-vod-suno-title>Pemutar Suno</span><button type="button" data-vod-suno-close aria-label="Tutup pemutar Suno" title="Tutup pemutar Suno">×</button></div><iframe class="epub-suno-embed" data-vod-suno-embed title="Suno music player" allow="autoplay; encrypted-media; clipboard-write" referrerpolicy="strict-origin-when-cross-origin"></iframe><p class="epub-suno-status" data-vod-suno-status>Player Suno siap.</p></div><div class="epub-font-panel" data-epub-font-panel hidden role="group" aria-label="Ukuran huruf"><button type="button" data-epub-font-down aria-label="Kecilkan huruf" title="Kecilkan huruf">A−</button><button type="button" class="epub-font-value" data-epub-font-reset aria-label="Kembalikan ukuran huruf ke 18 piksel" title="Kembalikan ke 18 piksel">18 px</button><button type="button" data-epub-font-up aria-label="Besarkan huruf" title="Besarkan huruf">A+</button></div>';
   document.body.append(view);
   view.querySelector('[data-epub-back]').addEventListener('click', closeReader);
   view.querySelector('[data-epub-fullscreen]').addEventListener('click', toggleEpubFullscreen);
@@ -147,6 +159,10 @@ function createReader() {
   view.querySelector('[data-epub-font-down]').addEventListener('click', () => changeEpubFontSize(-1));
   view.querySelector('[data-epub-font-up]').addEventListener('click', () => changeEpubFontSize(1));
   view.querySelector('[data-epub-font-reset]').addEventListener('click', () => setEpubFontSize(18));
+  view.querySelector('[data-vod-music-prev]').addEventListener('click', () => changeVodMusicTrack(-1));
+  view.querySelector('[data-vod-music-next]').addEventListener('click', () => changeVodMusicTrack(1));
+  view.querySelector('[data-vod-music-play]').addEventListener('click', toggleVodSunoPlayer);
+  view.querySelector('[data-vod-suno-close]').addEventListener('click', () => stopVodSunoPlayer());
   view.querySelector('[data-epub-scroll-speed]').addEventListener('change', () => {
     if (autoScrollFrame !== null) startAutoScroll();
   });
@@ -366,6 +382,7 @@ function closeReader() {
   const view = $('#epubReader');
   if (!view) return;
   if (document.fullscreenElement === view) document.exitFullscreen().catch(() => {});
+  stopVodSunoPlayer();
   stopAutoScroll();
   if (epubFrame) epubFrame.srcdoc = '';
   epubFrame = null;
@@ -770,9 +787,147 @@ function updateVodChapterProgressFromScroll() {
   const entry = epubToc[currentIndex];
   const chapter = parseVodChapterLabel(entry?.label);
   if (chapter) recordVodChapterProgress(chapter);
+  syncVodMusicForChapter(chapter);
   const toc = $('#epubReader [data-epub-toc]');
   if (toc && entry) toc.value = entry.id;
   $('#epubReader [data-epub-location]').textContent = (epubTocIndex + 1) + ' / ' + Math.max(1, epubToc.length);
+}
+
+const VOD_MUSIC_TRACKS = {
+  t01: { id: '1CAS8IeC8aIbzCSqyx-_JC-w9MtFFAXNX', title: 'Track 01 · 逆風而行', unlock: 1 },
+  t02: { id: '1MGFrsxdbbilAB373q8_E5VEn2vbsdkgR', title: 'Track 02 · 天際之外', unlock: 2 },
+  t03: { id: '1lNVv6GRKkcMmdDufMrFEWX9HYnFm4f6h', title: 'Track 03 · 無畏的誓言', unlock: 5 },
+  t04: { id: '1XDc2OW-uvaqNYTU7nZVZfdC6n-dTZQMp', title: 'Track 04 · 與你同行', unlock: 7 },
+  t05: { id: '1DBjvzVFRg-gXWbnJH3vmNqbmN205HmL7', title: 'Track 05 · 星火不滅', unlock: 8 },
+  t06: { id: '1rNZalOtXpmocWjep7sTXNLBUfoJwumLr', title: 'Track 06 · 最後的約定', unlock: 9 },
+  t07: { id: '1wpWv0lExELPwK27r6ejl7ioh7TnOr5-p', title: 'Track 07 · 來不及告別', unlock: 10 },
+  finale: { id: '1T-WhjPbXKQTyqlTW0knyCLQ8Z6h68TFw', title: 'Act I Finale · 無聲的誓言', unlock: 11 },
+  opening: { id: '1gz3mVoUyTqQqUXiR6BPGYRVV-pOIcdS1', title: 'Act II Opening · 重披戰甲', unlock: 11 },
+  t08: { id: '1udFhsZYHPtkjO7qAk74FEqw-U7BUcmgB', title: 'Track 08 · 向苦而行', unlock: 12 },
+  t09: { id: '1Aj6jH0__St862-C3WrR3_7vjK8YAwn83', title: 'Track 09 · 同行之人', unlock: 13 },
+  t10: { id: '1yLPEkFwDbwZ_FUEZFXLp3N1VGzdKacI0', title: 'Track 10 · 世界依舊', unlock: 14 },
+  t11: { id: '1vcAvzVn6GxKoZJFqz2OAlrqejki9l5XH', title: 'Track 11 · 不屈之心', unlock: 15 },
+  t12: { id: '1FvEUVDwh1zfQtPEyusWil5KyKkQ0L1jy', title: 'Track 12 · 不戰而勝', unlock: 16 },
+  closing: { id: '1yx1s79EfrbMbXrt4DP1SKRBJHkWgNKwv', title: 'Act II Closing · 歸途', unlock: 16 }
+};
+const VOD_CHAPTER_MUSIC = {
+  act1: { 1:['t01'], 2:['t01','t02'], 3:['t02'], 4:['t02'], 5:['t03'], 6:['t03'], 7:['t04'], 8:['t05'], 9:['t06'], 10:['t07'] },
+  act2: { 11:['finale','opening'], 12:['t08'], 13:['t08','t09'], 14:['t10'], 15:['t11'], 16:['t12','closing'] }
+};
+let vodMusicChapter = 0;
+let vodMusicTracks = [];
+let vodMusicTrackIndex = 0;
+let vodMusicLoadEpoch = 0;
+
+function renderVodMusicBar() {
+  const track = vodMusicTracks[vodMusicTrackIndex];
+  const label = $('#epubReader [data-vod-music-label]');
+  const prev = $('#epubReader [data-vod-music-prev]');
+  const next = $('#epubReader [data-vod-music-next]');
+  const play = $('#epubReader [data-vod-music-play]');
+  if (!label || !prev || !next || !play) return;
+  if (!track) {
+    label.textContent = '♫ Tidak ada track untuk bagian ini';
+    prev.disabled = next.disabled = play.disabled = true;
+    return;
+  }
+  label.textContent = '♫ ' + track.title + (vodMusicTracks.length > 1 ? ' · ' + (vodMusicTrackIndex + 1) + '/' + vodMusicTracks.length : '');
+  prev.disabled = vodMusicTrackIndex <= 0;
+  next.disabled = vodMusicTrackIndex >= vodMusicTracks.length - 1;
+  play.disabled = false;
+  const isOpen = !$('#epubReader [data-vod-suno-panel]')?.hidden;
+  play.textContent = isOpen ? '■' : '▶';
+  play.setAttribute('aria-label', isOpen ? 'Tutup dan hentikan pemutar Suno' : 'Buka pemutar Suno');
+  play.title = isOpen ? 'Tutup dan hentikan pemutar Suno' : 'Buka pemutar Suno';
+}
+function stopVodSunoPlayer() {
+  vodMusicLoadEpoch++;
+  const panel = $('#epubReader [data-vod-suno-panel]');
+  const frame = $('#epubReader [data-vod-suno-embed]');
+  if (frame) frame.src = 'about:blank';
+  if (panel) panel.hidden = true;
+  renderVodMusicBar();
+}
+function syncVodMusicForChapter(chapter) {
+  const nextChapter = Number.isInteger(chapter) ? chapter : 0;
+  const keys = VOD_CHAPTER_MUSIC[activeBook.id]?.[nextChapter] || [];
+  if (nextChapter === vodMusicChapter && keys.length === vodMusicTracks.length && keys.every((key,index) => VOD_MUSIC_TRACKS[key]?.id === vodMusicTracks[index]?.id)) {
+    renderVodMusicBar();
+    return;
+  }
+  stopVodSunoPlayer();
+  vodMusicChapter = nextChapter;
+  const reached = (() => { try { return Number(localStorage.getItem('lhs.vod.music.chapterProgress.v1')) || 0; } catch { return 0; } })();
+  vodMusicTracks = keys.map(key => VOD_MUSIC_TRACKS[key]).filter(track => track && reached >= track.unlock);
+  vodMusicTrackIndex = 0;
+  renderVodMusicBar();
+}
+function changeVodMusicTrack(delta) {
+  const nextIndex = vodMusicTrackIndex + delta;
+  if (nextIndex < 0 || nextIndex >= vodMusicTracks.length) return;
+  const keepOpen = !$('#epubReader [data-vod-suno-panel]')?.hidden;
+  vodMusicTrackIndex = nextIndex;
+  renderVodMusicBar();
+  if (keepOpen) loadVodSunoTrack();
+}
+async function readSunoLinkFromDrive(track) {
+  const { token } = await auth.getAccessToken();
+  const headers = { Authorization: 'Bearer ' + token };
+  const params = new URLSearchParams({
+    q: "'" + track.id + "' in parents and trashed = false",
+    fields: 'files(id,name,mimeType)',
+    pageSize: '100',
+    supportsAllDrives: 'true',
+    includeItemsFromAllDrives: 'true'
+  });
+  const response = await fetch('https://www.googleapis.com/drive/v3/files?' + params.toString(), { headers, cache: 'no-store' });
+  if (!response.ok) {
+    const error = new Error(response.status === 401 || response.status === 403
+      ? 'Tidak bisa membaca folder musik di Google Drive. Periksa akun Drive LHS.'
+      : 'Gagal mencari tautan track di Google Drive (' + response.status + ').');
+    error.code = response.status === 401 || response.status === 403 ? 'AUTH_REQUIRED' : 'DRIVE_READ_FAILED';
+    throw error;
+  }
+  const payload = await response.json();
+  const file = (payload.files || []).find(item => /^suno\.txt$/i.test(item.name));
+  if (!file) throw new Error('File suno.txt tidak ditemukan di folder ' + track.title + '.');
+  const textResponse = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(file.id) + '?alt=media&supportsAllDrives=true', { headers, cache: 'no-store' });
+  if (!textResponse.ok) throw new Error('Gagal membaca file suno.txt (' + textResponse.status + ').');
+  const text = await textResponse.text();
+  const match = text.match(/https?:\/\/(?:www\.)?suno\.com\/(?:song|embed)\/([a-f0-9-]{36})\/?/i);
+  if (!match) throw new Error('suno.txt tidak berisi URL Suno lagu yang valid.');
+  return 'https://suno.com/embed/' + match[1];
+}
+async function loadVodSunoTrack() {
+  const track = vodMusicTracks[vodMusicTrackIndex];
+  if (!track) return;
+  const panel = $('#epubReader [data-vod-suno-panel]');
+  const frame = $('#epubReader [data-vod-suno-embed]');
+  const status = $('#epubReader [data-vod-suno-status]');
+  const title = $('#epubReader [data-vod-suno-title]');
+  if (!panel || !frame || !status || !title) return;
+  const epoch = ++vodMusicLoadEpoch;
+  panel.hidden = false;
+  title.textContent = track.title;
+  status.textContent = 'Membaca tautan lagu dari Drive…';
+  frame.removeAttribute('src');
+  try {
+    const src = await readSunoLinkFromDrive(track);
+    if (epoch !== vodMusicLoadEpoch || track !== vodMusicTracks[vodMusicTrackIndex]) return;
+    frame.src = src;
+    status.textContent = 'Player Suno siap. Tekan tombol ▶ pada player untuk mulai.';
+    renderVodMusicBar();
+  } catch (error) {
+    if (epoch !== vodMusicLoadEpoch) return;
+    status.textContent = error.code === 'AUTH_REQUIRED' ? error.message + ' Buka pengaturan LHS untuk menyambungkan Drive.' : error.message;
+    renderVodMusicBar();
+  }
+}
+async function toggleVodSunoPlayer() {
+  const panel = $('#epubReader [data-vod-suno-panel]');
+  if (!panel) return;
+  if (!panel.hidden) { stopVodSunoPlayer(); return; }
+  await loadVodSunoTrack();
 }
 
 function navigateEpub(target) {
@@ -799,7 +954,7 @@ function navigateEpub(target) {
   const top = Math.max(0, node.getBoundingClientRect().top + win.scrollY);
   win.scrollTo({ top, behavior: 'auto' });
   const index = epubToc.findIndex(item => item.id === node.id);
-  if (index >= 0) { epubTocIndex = index; recordVodChapterProgress(parseVodChapterLabel(epubToc[index]?.label)); }
+  if (index >= 0) { epubTocIndex = index; const chapter = parseVodChapterLabel(epubToc[index]?.label); recordVodChapterProgress(chapter); syncVodMusicForChapter(chapter); }
   const toc = $('#epubReader [data-epub-toc]');
   if (toc && epubToc[epubTocIndex]) toc.value = epubToc[epubTocIndex].id;
   $('#epubReader [data-epub-location]').textContent = (epubTocIndex + 1) + ' / ' + Math.max(1, epubToc.length);
