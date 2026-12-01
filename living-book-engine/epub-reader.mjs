@@ -159,6 +159,10 @@ function createReader() {
   view.querySelector('[data-epub-font-down]').addEventListener('click', () => changeEpubFontSize(-1));
   view.querySelector('[data-epub-font-up]').addEventListener('click', () => changeEpubFontSize(1));
   view.querySelector('[data-epub-font-reset]').addEventListener('click', () => setEpubFontSize(18));
+  view.querySelector('[data-vod-music-prev]').addEventListener('click', () => changeVodMusicTrack(-1));
+  view.querySelector('[data-vod-music-next]').addEventListener('click', () => changeVodMusicTrack(1));
+  view.querySelector('[data-vod-music-play]').addEventListener('click', toggleVodSunoPlayer);
+  view.querySelector('[data-vod-suno-close]').addEventListener('click', () => stopVodSunoPlayer());
   view.querySelector('[data-epub-scroll-speed]').addEventListener('change', () => {
     if (autoScrollFrame !== null) startAutoScroll();
   });
@@ -785,6 +789,143 @@ function updateVodChapterProgressFromScroll() {
   const toc = $('#epubReader [data-epub-toc]');
   if (toc && entry) toc.value = entry.id;
   $('#epubReader [data-epub-location]').textContent = (epubTocIndex + 1) + ' / ' + Math.max(1, epubToc.length);
+}
+
+const VOD_MUSIC_TRACKS = {
+  t01: { id: '1CAS8IeC8aIbzCSqyx-_JC-w9MtFFAXNX', title: 'Track 01 · 逆風而行', unlock: 1 },
+  t02: { id: '1MGFrsxdbbilAB373q8_E5VEn2vbsdkgR', title: 'Track 02 · 天際之外', unlock: 2 },
+  t03: { id: '1lNVv6GRKkcMmdDufMrFEWX9HYnFm4f6h', title: 'Track 03 · 無畏的誓言', unlock: 5 },
+  t04: { id: '1XDc2OW-uvaqNYTU7nZVZfdC6n-dTZQMp', title: 'Track 04 · 與你同行', unlock: 7 },
+  t05: { id: '1DBjvzVFRg-gXWbnJH3vmNqbmN205HmL7', title: 'Track 05 · 星火不滅', unlock: 8 },
+  t06: { id: '1rNZalOtXpmocWjep7sTXNLBUfoJwumLr', title: 'Track 06 · 最後的約定', unlock: 9 },
+  t07: { id: '1wpWv0lExELPwK27r6ejl7ioh7TnOr5-p', title: 'Track 07 · 來不及告別', unlock: 10 },
+  finale: { id: '1T-WhjPbXKQTyqlTW0knyCLQ8Z6h68TFw', title: 'Act I Finale · 無聲的誓言', unlock: 11 },
+  opening: { id: '1gz3mVoUyTqQqUXiR6BPGYRVV-pOIcdS1', title: 'Act II Opening · 重披戰甲', unlock: 11 },
+  t08: { id: '1udFhsZYHPtkjO7qAk74FEqw-U7BUcmgB', title: 'Track 08 · 向苦而行', unlock: 12 },
+  t09: { id: '1Aj6jH0__St862-C3WrR3_7vjK8YAwn83', title: 'Track 09 · 同行之人', unlock: 13 },
+  t10: { id: '1yLPEkFwDbwZ_FUEZFXLp3N1VGzdKacI0', title: 'Track 10 · 世界依舊', unlock: 14 },
+  t11: { id: '1vcAvzVn6GxKoZJFqz2OAlrqejki9l5XH', title: 'Track 11 · 不屈之心', unlock: 15 },
+  t12: { id: '1FvEUVDwh1zfQtPEyusWil5KyKkQ0L1jy', title: 'Track 12 · 不戰而勝', unlock: 16 },
+  closing: { id: '1yx1s79EfrbMbXrt4DP1SKRBJHkWgNKwv', title: 'Act II Closing · 歸途', unlock: 16 }
+};
+const VOD_CHAPTER_MUSIC = {
+  act1: { 1:['t01'], 2:['t01','t02'], 3:['t02'], 4:['t02'], 5:['t03'], 6:['t03'], 7:['t04'], 8:['t05'], 9:['t06'], 10:['t07'] },
+  act2: { 11:['finale','opening'], 12:['t08'], 13:['t08','t09'], 14:['t10'], 15:['t11'], 16:['t12','closing'] }
+};
+let vodMusicChapter = 0;
+let vodMusicTracks = [];
+let vodMusicTrackIndex = 0;
+let vodMusicLoadEpoch = 0;
+
+function renderVodMusicBar() {
+  const track = vodMusicTracks[vodMusicTrackIndex];
+  const label = $('#epubReader [data-vod-music-label]');
+  const prev = $('#epubReader [data-vod-music-prev]');
+  const next = $('#epubReader [data-vod-music-next]');
+  const play = $('#epubReader [data-vod-music-play]');
+  if (!label || !prev || !next || !play) return;
+  if (!track) {
+    label.textContent = '♫ Tidak ada track untuk bagian ini';
+    prev.disabled = next.disabled = play.disabled = true;
+    return;
+  }
+  label.textContent = '♫ ' + track.title + (vodMusicTracks.length > 1 ? ' · ' + (vodMusicTrackIndex + 1) + '/' + vodMusicTracks.length : '');
+  prev.disabled = vodMusicTrackIndex <= 0;
+  next.disabled = vodMusicTrackIndex >= vodMusicTracks.length - 1;
+  play.disabled = false;
+  const isOpen = !$('#epubReader [data-vod-suno-panel]')?.hidden;
+  play.textContent = isOpen ? '■' : '▶';
+  play.setAttribute('aria-label', isOpen ? 'Tutup dan hentikan pemutar Suno' : 'Buka pemutar Suno');
+  play.title = isOpen ? 'Tutup dan hentikan pemutar Suno' : 'Buka pemutar Suno';
+}
+function stopVodSunoPlayer() {
+  vodMusicLoadEpoch++;
+  const panel = $('#epubReader [data-vod-suno-panel]');
+  const frame = $('#epubReader [data-vod-suno-embed]');
+  if (frame) frame.src = 'about:blank';
+  if (panel) panel.hidden = true;
+  renderVodMusicBar();
+}
+function syncVodMusicForChapter(chapter) {
+  const nextChapter = Number.isInteger(chapter) ? chapter : 0;
+  const keys = VOD_CHAPTER_MUSIC[activeBook.id]?.[nextChapter] || [];
+  if (nextChapter === vodMusicChapter && keys.length === vodMusicTracks.length && keys.every((key,index) => VOD_MUSIC_TRACKS[key]?.id === vodMusicTracks[index]?.id)) {
+    renderVodMusicBar();
+    return;
+  }
+  stopVodSunoPlayer();
+  vodMusicChapter = nextChapter;
+  const reached = (() => { try { return Number(localStorage.getItem('lhs.vod.music.chapterProgress.v1')) || 0; } catch { return 0; } })();
+  vodMusicTracks = keys.map(key => VOD_MUSIC_TRACKS[key]).filter(track => track && reached >= track.unlock);
+  vodMusicTrackIndex = 0;
+  renderVodMusicBar();
+}
+function changeVodMusicTrack(delta) {
+  const nextIndex = vodMusicTrackIndex + delta;
+  if (nextIndex < 0 || nextIndex >= vodMusicTracks.length) return;
+  const keepOpen = !$('#epubReader [data-vod-suno-panel]')?.hidden;
+  vodMusicTrackIndex = nextIndex;
+  renderVodMusicBar();
+  if (keepOpen) loadVodSunoTrack();
+}
+async function readSunoLinkFromDrive(track) {
+  const { token } = await auth.getAccessToken();
+  const headers = { Authorization: 'Bearer ' + token };
+  const params = new URLSearchParams({
+    q: "'" + track.id + "' in parents and trashed = false",
+    fields: 'files(id,name,mimeType)',
+    pageSize: '100',
+    supportsAllDrives: 'true',
+    includeItemsFromAllDrives: 'true'
+  });
+  const response = await fetch('https://www.googleapis.com/drive/v3/files?' + params.toString(), { headers, cache: 'no-store' });
+  if (!response.ok) {
+    const error = new Error(response.status === 401 || response.status === 403
+      ? 'Tidak bisa membaca folder musik di Google Drive. Periksa akun Drive LHS.'
+      : 'Gagal mencari tautan track di Google Drive (' + response.status + ').');
+    error.code = response.status === 401 || response.status === 403 ? 'AUTH_REQUIRED' : 'DRIVE_READ_FAILED';
+    throw error;
+  }
+  const payload = await response.json();
+  const file = (payload.files || []).find(item => /^suno\\.txt$/i.test(item.name));
+  if (!file) throw new Error('File suno.txt tidak ditemukan di folder ' + track.title + '.');
+  const textResponse = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(file.id) + '?alt=media&supportsAllDrives=true', { headers, cache: 'no-store' });
+  if (!textResponse.ok) throw new Error('Gagal membaca file suno.txt (' + textResponse.status + ').');
+  const text = await textResponse.text();
+  const match = text.match(/https?:\\/\\/(?:www\\.)?suno\\.com\\/(?:song|embed)\\/([a-f0-9-]{36})\\/?/i);
+  if (!match) throw new Error('suno.txt tidak berisi URL Suno lagu yang valid.');
+  return 'https://suno.com/embed/' + match[1];
+}
+async function loadVodSunoTrack() {
+  const track = vodMusicTracks[vodMusicTrackIndex];
+  if (!track) return;
+  const panel = $('#epubReader [data-vod-suno-panel]');
+  const frame = $('#epubReader [data-vod-suno-embed]');
+  const status = $('#epubReader [data-vod-suno-status]');
+  const title = $('#epubReader [data-vod-suno-title]');
+  if (!panel || !frame || !status || !title) return;
+  const epoch = ++vodMusicLoadEpoch;
+  panel.hidden = false;
+  title.textContent = track.title;
+  status.textContent = 'Membaca tautan lagu dari Drive…';
+  frame.removeAttribute('src');
+  try {
+    const src = await readSunoLinkFromDrive(track);
+    if (epoch !== vodMusicLoadEpoch || track !== vodMusicTracks[vodMusicTrackIndex]) return;
+    frame.src = src;
+    status.textContent = 'Player Suno siap. Tekan tombol ▶ pada player untuk mulai.';
+    renderVodMusicBar();
+  } catch (error) {
+    if (epoch !== vodMusicLoadEpoch) return;
+    status.textContent = error.code === 'AUTH_REQUIRED' ? error.message + ' Buka pengaturan LHS untuk menyambungkan Drive.' : error.message;
+    renderVodMusicBar();
+  }
+}
+async function toggleVodSunoPlayer() {
+  const panel = $('#epubReader [data-vod-suno-panel]');
+  if (!panel) return;
+  if (!panel.hidden) { stopVodSunoPlayer(); return; }
+  await loadVodSunoTrack();
 }
 
 function navigateEpub(target) {
