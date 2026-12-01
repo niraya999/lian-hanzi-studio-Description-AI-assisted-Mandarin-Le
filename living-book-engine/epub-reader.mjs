@@ -216,6 +216,8 @@ function stopAutoScroll() {
     autoScrollFrame = null;
   }
   autoScrollLastTimestamp = null;
+  const surface = epubFrame?.contentDocument?.getElementById('epub-scroll-surface');
+  if (surface) surface.style.transform = 'translate3d(0,0,0)';
   const button = $('#epubReader [data-epub-autoscroll]');
   if (button) {
     button.textContent = '▶';
@@ -241,8 +243,8 @@ function startAutoScroll() {
   doc.documentElement.style.setProperty('scroll-behavior', 'auto', 'important');
   if (doc.body) doc.body.style.setProperty('scroll-behavior', 'auto', 'important');
   autoScrollLastTimestamp = null;
-  autoScrollPosition = Math.round(frame.contentWindow.scrollY);
-  let lastCommandedTop = autoScrollPosition;
+  autoScrollPosition = frame.contentWindow.scrollY;
+  let lastNativeTop = frame.contentWindow.scrollY;
   const tick = timestamp => {
     const win = frame.contentWindow;
     const currentDoc = frame.contentDocument;
@@ -260,14 +262,19 @@ function startAutoScroll() {
       return;
     }
     const pixelsPerSecond = 400 * speed;
-    // Keep fractional travel accumulated across frames for genuinely slow,
-    // continuous motion. Rebase only when the reader is manually scrolled.
-    if (Math.abs(win.scrollY - lastCommandedTop) > 2) {
+    const surface = currentDoc.getElementById('epub-scroll-surface');
+    if (Math.abs(win.scrollY - lastNativeTop) > 2) {
       autoScrollPosition = win.scrollY;
     }
     autoScrollPosition = Math.min(maxTop, autoScrollPosition + pixelsPerSecond * elapsed);
-    lastCommandedTop = autoScrollPosition;
-    win.scrollTo(0, autoScrollPosition);
+    const nativeTop = Math.min(maxTop, Math.floor(autoScrollPosition));
+    if (nativeTop !== lastNativeTop) {
+      win.scrollTo(0, nativeTop);
+      lastNativeTop = nativeTop;
+    }
+    // Let the compositor render the subpixel remainder continuously instead
+    // of repeatedly snapping the document's text to whole CSS pixels.
+    if (surface) surface.style.transform = 'translate3d(0,' + (nativeTop - autoScrollPosition) + 'px,0)';
     if (autoScrollPosition >= maxTop - 1) {
       stopAutoScroll();
       return;
@@ -660,6 +667,11 @@ async function loadEpubHtml(bytes, onProgress) {
     for (const child of Array.from(page.doc.body?.childNodes || [])) section.append(child.cloneNode(true));
     body.append(section);
   }
+
+  const scrollSurface = content.createElement('div');
+  scrollSurface.id = 'epub-scroll-surface';
+  scrollSurface.append(...Array.from(body.childNodes));
+  body.append(scrollSurface);
 
   const head = content.querySelector('head') || content.documentElement.insertBefore(content.createElement('head'), body);
   for (const page of pages.slice(1)) {
