@@ -690,6 +690,50 @@ async function loadEpubHtml(bytes, onProgress) {
     title
   };
 }
+
+function parseVodChapterLabel(label) {
+  const arabic = String(label || '').match(/\\b(?:chapter|bab)\\s*0*(\\d{1,2})\\b/i);
+  if (arabic) return Number(arabic[1]);
+  const chinese = String(label || '').match(/第([一二三四五六七八九十]+)章/);
+  if (!chinese) return 0;
+  const digits = { 一:1, 二:2, 三:3, 四:4, 五:5, 六:6, 七:7, 八:8, 九:9 };
+  const raw = chinese[1];
+  const tenAt = raw.indexOf('十');
+  if (tenAt < 0) return digits[raw] || 0;
+  const tens = tenAt === 0 ? 1 : (digits[raw.slice(0, tenAt)] || 0);
+  const ones = raw.slice(tenAt + 1);
+  return tens * 10 + (ones ? (digits[ones] || 0) : 0);
+}
+function recordVodChapterProgress(chapter) {
+  if (!Number.isInteger(chapter) || chapter < 1 || chapter > 16) return;
+  const key = 'lhs.vod.music.chapterProgress.v1';
+  try {
+    const previous = Number(localStorage.getItem(key)) || 0;
+    if (chapter > previous) localStorage.setItem(key, String(chapter));
+  } catch {}
+}
+function updateVodChapterProgressFromScroll() {
+  const win = epubFrame?.contentWindow;
+  const doc = epubFrame?.contentDocument;
+  if (!win || !doc || !epubToc.length) return;
+  const marker = win.scrollY + Math.max(24, win.innerHeight * 0.18);
+  let currentIndex = -1, currentTop = -Infinity;
+  for (let index = 0; index < epubToc.length; index++) {
+    const node = doc.getElementById(epubToc[index].id);
+    if (!node) continue;
+    const top = node.getBoundingClientRect().top + win.scrollY;
+    if (top <= marker && top >= currentTop) { currentTop = top; currentIndex = index; }
+  }
+  if (currentIndex < 0) return;
+  epubTocIndex = currentIndex;
+  const entry = epubToc[currentIndex];
+  const chapter = parseVodChapterLabel(entry?.label);
+  if (chapter) recordVodChapterProgress(chapter);
+  const toc = $('#epubReader [data-epub-toc]');
+  if (toc && entry) toc.value = entry.id;
+  $('#epubReader [data-epub-location]').textContent = (epubTocIndex + 1) + ' / ' + Math.max(1, epubToc.length);
+}
+
 function navigateEpub(target) {
   if (!epubFrame?.contentDocument || !epubFrame.contentWindow) return;
   const doc = epubFrame.contentDocument;
@@ -714,7 +758,7 @@ function navigateEpub(target) {
   const top = Math.max(0, node.getBoundingClientRect().top + win.scrollY);
   win.scrollTo({ top, behavior: 'auto' });
   const index = epubToc.findIndex(item => item.id === node.id);
-  if (index >= 0) epubTocIndex = index;
+  if (index >= 0) { epubTocIndex = index; recordVodChapterProgress(parseVodChapterLabel(epubToc[index]?.label)); }
   const toc = $('#epubReader [data-epub-toc]');
   if (toc && epubToc[epubTocIndex]) toc.value = epubToc[epubTocIndex].id;
   $('#epubReader [data-epub-location]').textContent = (epubTocIndex + 1) + ' / ' + Math.max(1, epubToc.length);
@@ -795,8 +839,10 @@ async function openReader(book = EPUB_BOOKS.act1) {
     navigateEpub(target);
     if (saved?.top > 0 && target === saved.id) epubFrame.contentWindow.scrollTo(0, saved.top);
     epubFrame.contentWindow.addEventListener('scroll', () => {
+      updateVodChapterProgressFromScroll();
       try { localStorage.setItem(positionKey(), JSON.stringify({ id: epubToc[epubTocIndex]?.id || target, top: epubFrame.contentWindow.scrollY })); } catch {}
     }, { passive: true });
+    updateVodChapterProgressFromScroll();
     clearStatus();
     cardStatus.textContent = loaded.source === 'device' ? 'Opened from this device. Available offline.' : loaded.source === 'downloaded' ? 'Saved on this device for your next visit.' : 'Opened online. Local saving is unavailable on this device.';
     document.querySelector('#epubBookCard-' + activeBook.id + ' .resume-line').innerHTML = 'Open book <span aria-hidden="true">↗</span>';
