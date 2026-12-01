@@ -64,7 +64,12 @@ style.textContent = [
   '@media(max-width:600px){.epub-stage{padding:0}.epub-content{width:100%;box-shadow:none}.epub-controls button,.epub-toc-button{padding:0}.epub-location{min-width:38px;font-size:11px}}',
   '@media(prefers-reduced-motion:reduce){.epub-view *{scroll-behavior:auto!important}}',
   '.epub-scroll-speed{flex:0 0 48px;width:48px;height:42px;padding:0 2px;background:#263630;color:inherit;border:1px solid #4b5b52;border-radius:8px;text-align:center;font:11px system-ui,sans-serif}',
-  '@media(max-width:390px){.epub-controls{gap:2px;padding-left:4px;padding-right:4px}.epub-controls button,.epub-toc-button{flex-basis:34px;width:34px;height:38px;font-size:17px}.epub-location{flex-basis:32px;min-width:32px;font-size:10px}.epub-scroll-speed{flex-basis:39px;width:39px;height:38px;font-size:10px}}'
+  '.epub-font-toggle{flex:0 0 42px;width:42px;height:42px;padding:0!important;font:600 15px system-ui,sans-serif!important}',
+  '.epub-font-panel{position:absolute;right:max(10px,env(safe-area-inset-right));bottom:calc(62px + env(safe-area-inset-bottom));z-index:5;display:flex;align-items:center;gap:8px;padding:9px;background:#182522;border:1px solid #59675f;border-radius:10px;box-shadow:0 5px 22px #0008;font:13px system-ui,sans-serif}',
+  '.epub-font-panel[hidden]{display:none}',
+  '.epub-font-panel button{min-width:40px;height:38px;padding:0 8px;font:600 14px system-ui,sans-serif}',
+  '.epub-font-value{min-width:44px;text-align:center;color:#eadfca;font:12px system-ui,sans-serif}',
+  '@media(max-width:390px){.epub-controls{gap:2px;padding-left:4px;padding-right:4px}.epub-controls button,.epub-toc-button{flex-basis:34px;width:34px;height:38px;font-size:17px}.epub-font-toggle{font-size:13px!important}.epub-location{flex-basis:32px;min-width:32px;font-size:10px}.epub-scroll-speed{flex-basis:39px;width:39px;height:38px;font-size:10px}.epub-font-panel{bottom:calc(54px + env(safe-area-inset-bottom))}}'
 ].join('\n');
 document.head.append(style);
 
@@ -133,11 +138,15 @@ function createReader() {
   view.id = 'epubReader';
   view.className = 'epub-view';
   view.hidden = true;
-  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content><iframe class="epub-frame" data-epub-frame title="Voice of Dawn book pages" sandbox="allow-same-origin"></iframe></div><div class="epub-fullscreen-message" data-epub-fullscreen-message role="status" hidden></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Kembali ke rak buku" title="Kembali ke rak buku">⌂</button><button type="button" data-epub-prev aria-label="Bab sebelumnya" title="Bab sebelumnya">←</button><label class="epub-toc-button" title="Daftar isi"><span aria-hidden="true">☰</span><select class="epub-toc" data-epub-toc aria-label="Daftar isi" disabled><option>Contents</option></select></label><span class="epub-location" data-epub-location aria-label="Posisi bab">—</span><button type="button" data-epub-autoscroll aria-label="Mulai scroll otomatis" title="Mulai scroll otomatis" aria-pressed="false">▶</button><select class="epub-scroll-speed" data-epub-scroll-speed aria-label="Kecepatan scroll otomatis" title="Kecepatan scroll otomatis"><option value="0.025">0.025×</option><option value="0.05" selected>0.05×</option><option value="0.075">0.075×</option><option value="0.1">0.1×</option><option value="0.125">0.125×</option><option value="0.15">0.15×</option><option value="0.175">0.175×</option><option value="0.2">0.2×</option><option value="0.225">0.225×</option><option value="0.25">0.25×</option></select><button type="button" data-epub-next aria-label="Bab berikutnya" title="Bab berikutnya">→</button><button type="button" data-epub-fullscreen aria-label="Layar penuh" title="Layar penuh" aria-pressed="false">⛶</button></nav>';
+  view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content><iframe class="epub-frame" data-epub-frame title="Voice of Dawn book pages" sandbox="allow-same-origin"></iframe></div><div class="epub-fullscreen-message" data-epub-fullscreen-message role="status" hidden></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Kembali ke rak buku" title="Kembali ke rak buku">⌂</button><button type="button" data-epub-prev aria-label="Bab sebelumnya" title="Bab sebelumnya">←</button><label class="epub-toc-button" title="Daftar isi"><span aria-hidden="true">☰</span><select class="epub-toc" data-epub-toc aria-label="Daftar isi" disabled><option>Contents</option></select></label><button type="button" class="epub-font-toggle" data-epub-font-toggle aria-label="Atur ukuran huruf" title="Atur ukuran huruf" aria-expanded="false">Aa</button><span class="epub-location" data-epub-location aria-label="Posisi bab">—</span><button type="button" data-epub-autoscroll aria-label="Mulai scroll otomatis" title="Mulai scroll otomatis" aria-pressed="false">▶</button><select class="epub-scroll-speed" data-epub-scroll-speed aria-label="Kecepatan scroll otomatis" title="Kecepatan scroll otomatis"><option value="0.025">0.025×</option><option value="0.05" selected>0.05×</option><option value="0.075">0.075×</option><option value="0.1">0.1×</option><option value="0.125">0.125×</option><option value="0.15">0.15×</option><option value="0.175">0.175×</option><option value="0.2">0.2×</option><option value="0.225">0.225×</option><option value="0.25">0.25×</option></select><button type="button" data-epub-next aria-label="Bab berikutnya" title="Bab berikutnya">→</button><button type="button" data-epub-fullscreen aria-label="Layar penuh" title="Layar penuh" aria-pressed="false">⛶</button></nav><div class="epub-font-panel" data-epub-font-panel hidden role="group" aria-label="Ukuran huruf"><button type="button" data-epub-font-down aria-label="Kecilkan huruf" title="Kecilkan huruf">A−</button><button type="button" class="epub-font-value" data-epub-font-reset aria-label="Kembalikan ukuran huruf ke 18 piksel" title="Kembalikan ke 18 piksel">18 px</button><button type="button" data-epub-font-up aria-label="Besarkan huruf" title="Besarkan huruf">A+</button></div>';
   document.body.append(view);
   view.querySelector('[data-epub-back]').addEventListener('click', closeReader);
   view.querySelector('[data-epub-fullscreen]').addEventListener('click', toggleEpubFullscreen);
   view.querySelector('[data-epub-autoscroll]').addEventListener('click', toggleAutoScroll);
+  view.querySelector('[data-epub-font-toggle]').addEventListener('click', () => { const panel = view.querySelector('[data-epub-font-panel]'); panel.hidden = !panel.hidden; view.querySelector('[data-epub-font-toggle]').setAttribute('aria-expanded', String(!panel.hidden)); });
+  view.querySelector('[data-epub-font-down]').addEventListener('click', () => changeEpubFontSize(-1));
+  view.querySelector('[data-epub-font-up]').addEventListener('click', () => changeEpubFontSize(1));
+  view.querySelector('[data-epub-font-reset]').addEventListener('click', () => setEpubFontSize(18));
   view.querySelector('[data-epub-scroll-speed]').addEventListener('change', () => {
     if (autoScrollFrame !== null) startAutoScroll();
   });
@@ -162,6 +171,8 @@ let autoScrollPosition = 0;
 let epubObjectUrls = [];
 let epubToc = [];
 let epubTocIndex = 0;
+const EPUB_FONT_KEY = 'lhs.epub.fontSize.v1';
+let epubFontBaseSize = (() => { try { const value = Number(localStorage.getItem(EPUB_FONT_KEY)); return value >= 14 && value <= 30 ? value : 18; } catch { return 18; } })();
 let isLoading = false;
 const auth = createDriveAuthorization();
 
@@ -289,6 +300,25 @@ function toggleAutoScroll() {
   else startAutoScroll();
 }
 
+function setEpubFontSize(size) {
+  epubFontBaseSize = Math.max(14, Math.min(30, Math.round(size)));
+  try { localStorage.setItem(EPUB_FONT_KEY, String(epubFontBaseSize)); } catch {}
+  applyEpubFontSize();
+}
+function changeEpubFontSize(delta) { setEpubFontSize(epubFontBaseSize + delta); }
+function applyEpubFontSize() {
+  const doc = epubFrame?.contentDocument;
+  if (!doc?.documentElement) return;
+  const isReaderFullscreen = document.fullscreenElement === $('#epubReader');
+  const actualSize = epubFontBaseSize + (isReaderFullscreen ? 2 : 0);
+  doc.documentElement.style.setProperty('--epub-reader-font-size', actualSize + 'px');
+  const value = $('#epubReader [data-epub-font-reset]');
+  if (value) {
+    value.textContent = epubFontBaseSize + ' px';
+    value.setAttribute('aria-label', 'Kembalikan ukuran huruf ke 18 piksel; ukuran saat ini ' + epubFontBaseSize + ' piksel');
+  }
+}
+
 function syncEpubFullscreen() {
   const view = $('#epubReader');
   if (!view) return;
@@ -298,6 +328,7 @@ function syncEpubFullscreen() {
   button.setAttribute('aria-pressed', String(active));
   button.setAttribute('aria-label', active ? 'Keluar layar penuh' : 'Layar penuh');
   button.title = active ? 'Keluar layar penuh' : 'Layar penuh';
+  applyEpubFontSize();
 }
 
 async function toggleEpubFullscreen() {
@@ -678,7 +709,7 @@ async function loadEpubHtml(bytes, onProgress) {
     page.doc.querySelectorAll('head style').forEach(styleNode => head.append(styleNode.cloneNode(true)));
   }
   const style = content.createElement('style');
-  style.textContent = 'html,body{box-sizing:border-box;width:100%!important;max-width:100%!important;height:auto!important;min-height:100%;margin:0!important;overflow-x:hidden!important;overflow-y:auto!important;opacity:1!important;visibility:visible!important;background:#f4eddd!important;color:#211f1a!important}*,*:before,*:after{box-sizing:border-box!important;max-width:100%!important;page-break-before:auto!important;page-break-after:auto!important;break-before:auto!important;break-after:auto!important}body{padding:clamp(20px,5vw,64px)!important;font:18px/1.75 Georgia,"Times New Roman",serif!important}body>*{visibility:visible!important;opacity:1!important}p,h1,h2,h3,li{color:#211f1a!important}img,svg{display:block;max-width:100%!important;height:auto!important;object-fit:contain;margin:1.2em auto}a{color:inherit}#epub-contents{margin:0 0 2em;padding:0 0 1em;border-bottom:1px solid #aaa}#epub-contents ol{padding-left:1.5em}#epub-contents li{margin:.55em 0}';
+  style.textContent = 'html,body{box-sizing:border-box;width:100%!important;max-width:100%!important;height:auto!important;min-height:100%;margin:0!important;overflow-x:hidden!important;overflow-y:auto!important;opacity:1!important;visibility:visible!important;background:#f4eddd!important;color:#211f1a!important}*,*:before,*:after{box-sizing:border-box!important;max-width:100%!important;page-break-before:auto!important;page-break-after:auto!important;break-before:auto!important;break-after:auto!important}body{padding:clamp(20px,5vw,64px)!important;font:var(--epub-reader-font-size,18px)/1.75 Georgia,"Times New Roman",serif!important}body>*{visibility:visible!important;opacity:1!important}p,h1,h2,h3,li{color:#211f1a!important}img,svg{display:block;max-width:100%!important;height:auto!important;object-fit:contain;margin:1.2em auto}a{color:inherit}#epub-contents{margin:0 0 2em;padding:0 0 1em;border-bottom:1px solid #aaa}#epub-contents ol{padding-left:1.5em}#epub-contents li{margin:.55em 0}';
   head.append(style);
   const epubToc = [{ id: 'epub-contents', label: 'Daftar Isi' }, ...tocEntries];
   const title = content.querySelector('title')?.textContent.trim() || 'Voices of Dawn';
@@ -823,6 +854,7 @@ async function openReader(book = EPUB_BOOKS.act1) {
     });
     const textLength = (epubFrame.contentDocument?.body?.innerText || '').trim().length;
     if (!textLength) throw new Error('The EPUB loaded, but its text did not render. Please tap Try again.');
+    applyEpubFontSize();
     epubFrame.contentDocument.addEventListener('click', event => {
       const anchor = event.target?.closest?.('a[href^="#"]');
       if (!anchor) return;
