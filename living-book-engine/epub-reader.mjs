@@ -113,7 +113,8 @@ function addShelfCard() {
     }
     card = wrapper.querySelector('#' + CSS.escape(cardId));
     if (!card) continue;
-    card.querySelector('.card-author').textContent = book.edition;
+    const editionLabel = card.querySelector('.card-author');
+    if (editionLabel) editionLabel.textContent = book.edition;
     card.querySelector('.card-info strong').textContent = book.title;
     card.querySelector('.epub-card-status').id = cardId + '-status';
     if (!card.dataset.epubOpenBound) {
