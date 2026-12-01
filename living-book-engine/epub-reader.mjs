@@ -594,21 +594,34 @@ async function loadEpubHtml(bytes, onProgress) {
   };
 }
 function navigateEpub(target) {
-  if (!epubFrame?.contentDocument) return;
+  if (!epubFrame?.contentDocument || !epubFrame.contentWindow) return;
   const doc = epubFrame.contentDocument;
   const requested = typeof target === 'string' ? target : '';
   const entry = epubToc.find(item => item.id === requested || item.href === requested);
-  let id = entry?.id || requested.split('#').pop();
+  let id = entry?.id || requested.split('#').pop() || requested;
+  try { id = decodeURIComponent(id); } catch {}
   let node = id ? doc.getElementById(id) : null;
+  if (!node && id.includes('--')) {
+    const originalId = id.slice(id.indexOf('--') + 2);
+    node = Array.from(doc.querySelectorAll('[id]')).find(candidate =>
+      candidate.id === originalId || candidate.id.endsWith('--' + originalId)
+    ) || null;
+  }
   if (!node && !requested) node = doc.getElementById('title-page');
-  if (!node) node = doc.getElementById('title-page') || doc.body;
-  node.scrollIntoView({ block: 'start', behavior: 'auto' });
+  if (!node) {
+    console.warn('EPUB TOC target was not found:', requested);
+    setStatus('Bagian yang dipilih tidak ditemukan di EPUB. Posisi buku tidak diubah.');
+    return;
+  }
+  const win = epubFrame.contentWindow;
+  const top = Math.max(0, node.getBoundingClientRect().top + win.scrollY);
+  win.scrollTo({ top, behavior: 'auto' });
   const index = epubToc.findIndex(item => item.id === node.id);
   if (index >= 0) epubTocIndex = index;
   const toc = $('#epubReader [data-epub-toc]');
   if (toc && epubToc[epubTocIndex]) toc.value = epubToc[epubTocIndex].id;
   $('#epubReader [data-epub-location]').textContent = (epubTocIndex + 1) + ' / ' + Math.max(1, epubToc.length);
-  try { localStorage.setItem(positionKey(), JSON.stringify({ id: node.id, top: epubFrame.contentWindow.scrollY })); } catch {}
+  try { localStorage.setItem(positionKey(), JSON.stringify({ id: node.id, top: win.scrollY })); } catch {}
 }
 
 function navigateEpubStep(delta) {
@@ -669,6 +682,17 @@ async function openReader(book = EPUB_BOOKS.act1) {
     });
     const textLength = (epubFrame.contentDocument?.body?.innerText || '').trim().length;
     if (!textLength) throw new Error('The EPUB loaded, but its text did not render. Please tap Try again.');
+    epubFrame.contentDocument.addEventListener('click', event => {
+      const anchor = event.target?.closest?.('a[href^="#"]');
+      if (!anchor) return;
+      const rawId = anchor.getAttribute('href')?.slice(1) || '';
+      let id = rawId;
+      try { id = decodeURIComponent(id); } catch {}
+      const entry = epubToc.find(item => item.id === id);
+      if (!entry) return;
+      event.preventDefault();
+      navigateEpub(entry.id);
+    });
     const saved = (() => { try { return JSON.parse(localStorage.getItem(positionKey()) || 'null'); } catch { return null; } })();
     const target = saved?.id && epubFrame.contentDocument.getElementById(saved.id) ? saved.id : 'epub-contents';
     navigateEpub(target);
