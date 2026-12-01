@@ -3,13 +3,13 @@ import { createDriveAuthorization } from './drive-auth.mjs';
 const EPUB_BOOKS = {
   act1: {
     id: 'act1', fileId: '1XJvgYxgAeAGjScbHi24dBVHzLd3ovPxD',
-    bookKey: 'vod-act1-mobile-v1-8', title: 'Voices of Dawn — Act I',
+    bookKey: 'vod-act1-mobile-v1-8', cover: 'assets/act1-cover.jpg', title: 'Voices of Dawn — Act I',
     edition: 'ACT I · EPUB EDITION'
   },
   act2: {
     id: 'act2', fileId: '1iw-BuK8DxQkjVTZgSCIJ8DvhySLBVNqd',
     // Bump this key when replacing the Drive EPUB so stale IndexedDB bytes are ignored.
-    bookKey: 'vod-act2-mobile-v1-1', cacheKey: 'vod-act2-mobile-v1-4', title: 'Voices of Dawn — Act II',
+    bookKey: 'vod-act2-mobile-v1-1', cacheKey: 'vod-act2-mobile-v1-4', cover: 'assets/act2-cover.jpg', title: 'Voices of Dawn — Act II',
     edition: 'ACT II · EPUB EDITION'
   }
 };
@@ -20,7 +20,9 @@ const $ = (selector, root = document) => root.querySelector(selector);
 
 const style = document.createElement('style');
 style.textContent = [
-  '.epub-shelf-card .card-cover{background:linear-gradient(150deg,#192e3b,#52675c 58%,#d4b879);color:#fff8e8}',
+  '.epub-shelf-card .card-cover{background:#17243b;color:#fff8e8}',
+  '.epub-shelf-card .epub-cover-image{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover}',
+  '.epub-shelf-card .card-cover:after{z-index:1}',
   '.epub-shelf-card .card-cover:after{content:"";position:absolute;inset:9px;border:1px solid rgba(239,218,169,.55);pointer-events:none}',
   '.epub-shelf-card .card-info{align-self:center}',
   '.epub-card-wrap{width:100%;border-bottom:1px solid rgba(232,228,217,.12);min-width:0}',
@@ -81,7 +83,7 @@ function addShelfCard() {
         card.className = 'book-card epub-shelf-card';
         card.id = cardId;
         card.setAttribute('aria-describedby', cardId + '-status');
-        card.innerHTML = '<span class="card-cover" aria-hidden="true"><span class="card-title">破曉之聲<br>VOICES OF DAWN</span><span class="card-author"></span><span class="card-spine"></span></span><span class="card-info"><span class="card-tag">MOBILE READING EDITION</span><strong></strong><span class="epub-card-status"></span><span class="card-meta"><span>Google Drive</span><span>·</span><span>EPUB</span></span><span class="resume-line">Open book <span aria-hidden="true">↗</span></span></span>';
+        card.innerHTML = '<span class="card-cover" aria-hidden="true"><img class="epub-cover-image" src="./' + book.cover + '" alt=""><span class="card-spine"></span></span><span class="card-info"><span class="card-tag">MOBILE READING EDITION</span><strong></strong><span class="epub-card-status"></span><span class="card-meta"><span>Google Drive</span><span>·</span><span>EPUB</span></span><span class="resume-line">Open book <span aria-hidden="true">↗</span></span></span>';
       }
       wrapper.append(card);
       const clearButton = document.createElement('button');
