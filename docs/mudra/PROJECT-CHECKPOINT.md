@@ -1,8 +1,8 @@
-# Project checkpoint · LHS Vajra Mudra 3D
+# Project checkpoint · LHS Vajra Mudra 3D · realism revision
 
-- **Version:** v0.1 Prototype
+- **Version:** v0.2 realism revision (review branch)
 - **Route:** `https://lhs.installindonesia.org/mudra/` (production publishing is pending merge)
-- **Branch:** `feature/vajra-mudra-3d`
+- **Branch:** `feature/realistic-mudra-hands`
 - **Review PR:** [#140 — ready for review, open](https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le/pull/140)
 - **Review state:** Owner authorized merge and release; publication pending
 - **Production state:** unchanged until merge; no deployment has yet been confirmed
@@ -13,4 +13,4 @@
 - **Prototype storage:** local browser only; no cloud write from the module
 - **Automated checks:** Mudra PR Preview, LHS Build Preview, and Home Drive picker regression passed; see `TEST-REPORT.md`
 - **Next review items:** inspect anatomical style and GLB export; verify visible pose; identify reliable additional views for hidden contacts; approve attribution and lineage metadata
-- **Open limits:** no physical Android device test yet; contact warning is approximate; Three.js loads from public CDN; no owner-approved reference model exists yet
+- **Open limits:** no physical Android device test yet; contact warning is approximate; Three.js loads from public CDN; Di Mu pose remains unverified
