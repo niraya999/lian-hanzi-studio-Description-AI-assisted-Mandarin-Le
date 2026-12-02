@@ -9,7 +9,7 @@ let folder=null,files=[],urls=[],generation=0,mode='gallery',search='';
 const el=(tag,cls,txt)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt!==undefined)x.textContent=txt;return x};
 function clearUrls(){urls.forEach(x=>URL.revokeObjectURL(x));urls=[]}
 function button(label,fn){const b=el('button','dg-action',label);b.type='button';b.onclick=fn;return b}
-function top(title,back){const bar=el('div','dg-top');const h=el('h2','',title);bar.append(h);if(back)bar.append(button('← All deities',()=>showGallery()));bar.append(button('Studio editor',()=>{++generation;clearUrls();gallery.hidden=true;host.hidden=false;mode='editor'}));return bar}
+function top(title,back){const bar=el('div','dg-top');const h=el('h2','',title);bar.append(h);if(title==='Deity Library')bar.append(button('Mudra 3D',()=>{window.location.href='/mudra/'}));if(back)bar.append(button('← All deities',()=>showGallery()));bar.append(button('Studio editor',()=>{++generation;clearUrls();gallery.hidden=true;host.hidden=false;mode='editor'}));return bar}
 function status(message){gallery.replaceChildren(top('Deity Library'));gallery.append(el('p','',message));gallery.append(button('Connect / refresh Drive',()=>{if(!drive.connected())drive.connect();else showGallery()}))}
 async function findArtwork(id,depth=0,visited=new Set()){
   if(visited.has(id))return null;

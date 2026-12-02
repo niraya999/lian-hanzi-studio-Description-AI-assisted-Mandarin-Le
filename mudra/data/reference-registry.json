@@ -1,0 +1,24 @@
+{
+  "mudraId": "DI_MU_MUDRA_DRAFT_V0.1",
+  "references": [
+    {
+      "id": "vvbs-dimu-original-2014",
+      "url": "https://blog.shenlun.org/2014/10/mudra-bodhisattva-di-mu/",
+      "published": "2014-10-13",
+      "imageUrl": "https://www.shenlun.org/more/mudra/mudra_dimu.jpg",
+      "imageDownloaded": false,
+      "credit": "VVBS and SBS Corner · Vihara Vajra Bhumi Sriwijaya",
+      "usage": "Visual reference only; source remains hosted by publisher.",
+      "verification": "Single-view line drawing; hidden finger contacts are unknown."
+    },
+    {
+      "id": "vvbs-mudra-download-catalog",
+      "url": "https://www.shenlun.org/lainnya/download/mudra/",
+      "published": null,
+      "imageUrl": null,
+      "imageDownloaded": false,
+      "credit": "Vihara Vajra Bhumi Sriwijaya",
+      "usage": "Catalog entry verifies the mudra title and publisher context."
+    }
+  ]
+}

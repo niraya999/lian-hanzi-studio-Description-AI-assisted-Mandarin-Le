@@ -1,0 +1,57 @@
+name: LHS Mudra PR Preview
+on:
+  pull_request:
+    paths:
+      - 'mudra/**'
+      - 'bcs/deity-gallery.js'
+      - 'docs/mudra/**'
+      - 'scripts/mudra-browser-smoke.cjs'
+      - '.github/workflows/mudra-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate-preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate mudra JSON and source syntax
+        run: |
+          node --test mudra/tests/*.test.cjs
+          node --check scripts/mudra-browser-smoke.cjs
+          node --input-type=module --check < mudra/app.js
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for p in Path('mudra/data').glob('*.json'):
+              json.loads(p.read_text())
+          html=Path('mudra/index.html').read_text()
+          assert 'DI_MU_MUDRA_DRAFT_V0.1' in html
+          assert 'OWNER REVIEW REQUIRED' in html
+          assert 'Mudra Library' in html and 'Mudra Viewer' in html and 'Mudra Studio' in html
+          deity_gallery=Path('bcs/deity-gallery.js').read_text()
+          assert "button('Mudra 3D'" in deity_gallery and "'/mudra/'" in deity_gallery
+          print('Mudra prototype sources and reference data validated')
+          PY
+      - name: Install browser smoke test dependencies
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Exercise desktop and mobile browser workflows
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/lhs-mudra-http.log 2>&1 &
+          node scripts/mudra-browser-smoke.cjs
+      - name: Upload review-only prototype, report, and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lhs-vajra-mudra-v0.1-review-${{ github.sha }}
+          path: |
+            mudra/
+            docs/mudra/
+            /tmp/mudra-desktop.png
+            /tmp/mudra-mobile.png
+          if-no-files-found: warn
