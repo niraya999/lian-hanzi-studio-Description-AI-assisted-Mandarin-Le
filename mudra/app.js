@@ -57,7 +57,7 @@ function init3d(){
 async function loadMasterHandAsset(){
   const response=await fetch(new URL('./assets/hand-posable.glb.b64',import.meta.url));
   if(!response.ok)throw new Error('Master hand asset request failed: '+response.status);
-  const encoded=(await response.text()).replace(/\\s+/g,'');
+  const encoded=(await response.text()).replace(/\s+/g,'');
   const binary=atob(encoded),bytes=new Uint8Array(binary.length);
   for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
   return await new Promise((resolve,reject)=>new GLTFLoader().parse(bytes.buffer,'',resolve,reject));
