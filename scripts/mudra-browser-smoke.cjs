@@ -14,7 +14,7 @@ const assert = require('node:assert/strict');
     await desktop.locator('#scene canvas').waitFor({timeout:45000});
     assert.equal(await desktop.locator('#sceneError').isVisible(),false,'WebGL renderer initializes');
     await desktop.waitForFunction(()=>window.__mudraTest?.rigSummary?.().hands===2,{timeout:60000});
-    assert.deepEqual(await desktop.evaluate(()=>window.__mudraTest.rigSummary()),{hands:2,bones:32,fingers:10},'two anatomical hands and all finger joints load');
+    assert.deepEqual(await desktop.evaluate(()=>window.__mudraTest.rigSummary()),{hands:2,bones:32,fingers:10,skinnedMeshes:2},'two anatomical hands and all finger joints load');
     const indexJointBefore=await desktop.evaluate(()=>window.__mudraTest.jointRotation('right','index',0));
     await desktop.getByRole('button',{name:'Mudra Studio'}).click();
     await desktop.locator('#handSelect').selectOption('right');
