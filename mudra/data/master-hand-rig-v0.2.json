@@ -1,0 +1,28 @@
+{
+  "modelId": "lhs-master-hand-rig-v0.2",
+  "format": "CC0 skinned anatomical GLB, locally bundled as base64 and decoded to GLB by the viewer",
+  "assetPath": "../assets/hand-posable.glb.b64",
+  "sourceAsset": "Innerscene Posable anatomical right hand, derived from MakeHuman/MPFB CC0 assets",
+  "sourceUrl": "https://www.innerscene.com/tools/library/3d-parts/posable-anatomical-right-hand-f6098b4f",
+  "license": "CC0 public domain per source asset page; see ../../docs/mudra/ASSET-LICENSES.md",
+  "hands": ["left", "right"],
+  "digitsPerHand": ["thumb", "index", "middle", "ring", "little"],
+  "sourceBoneHierarchy": {
+    "wrist": "hand_r",
+    "thumb": ["thumb_01_r", "thumb_02_r", "thumb_03_r"],
+    "index": ["index_01_r", "index_02_r", "index_03_r"],
+    "middle": ["middle_01_r", "middle_02_r", "middle_03_r"],
+    "ring": ["ring_01_r", "ring_02_r", "ring_03_r"],
+    "little": ["pinky_01_r", "pinky_02_r", "pinky_03_r"]
+  },
+  "articulation": {
+    "fingerSpread": "Base bone local X rotation added to bind pose",
+    "fingerBend": "Per-joint local Z rotation added to bind pose",
+    "wrist": "XYZ Euler degrees on independent hand root",
+    "position": "XYZ scene units on independent hand root"
+  },
+  "poseStorage": "Separate JSON pose files; no pose is baked into the master geometry.",
+  "leftHand": "Mirrored from the anatomical right-hand master",
+  "quality": "Skin-textured anatomical visualization model; not a clinical or canonical mudra reference.",
+  "collision": "Bounding-envelope proximity warning; does not claim exact mesh-intersection detection."
+}
