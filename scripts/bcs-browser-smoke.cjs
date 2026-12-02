@@ -38,7 +38,8 @@ const assert = require('node:assert/strict');
     assert.equal(await page.locator('#bcsRoot [data-field="rawImage"]').inputValue(), 'https://example.com/image');
     for (const tab of ['library', 'learn', 'settings', 'bcs']) {
       await page.locator('nav [data-tab="' + tab + '"]').click();
-      assert.equal(await page.locator('#' + tab).isVisible(), true, tab + ' must be visible');
+      const visiblePanel = tab === 'bcs' ? '#bcsGallery' : '#' + tab;
+      assert.equal(await page.locator(visiblePanel).isVisible(), true, tab + ' must be visible');
     }
     assert.deepEqual(errors, [], 'Unexpected browser errors');
     await page.screenshot({ path: '/tmp/lhs-bcs-mobile.png', fullPage: true });
