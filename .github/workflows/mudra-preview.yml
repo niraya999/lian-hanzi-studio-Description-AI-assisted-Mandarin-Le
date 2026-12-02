@@ -32,6 +32,9 @@ jobs:
           assert 'DI_MU_MUDRA_DRAFT_V0.1' in html
           assert 'OWNER REVIEW REQUIRED' in html
           assert 'Mudra Library' in html and 'Mudra Viewer' in html and 'Mudra Studio' in html
+          rig=json.loads(Path('mudra/data/master-hand-rig-v0.2.json').read_text())
+          assert len(rig['sourceBoneHierarchy']['little'])==3
+          assert Path('mudra/assets/hand-posable.glb.b64').stat().st_size > 400000
           deity_gallery=Path('bcs/deity-gallery.js').read_text()
           assert "button('Mudra 3D'" in deity_gallery and "'/mudra/'" in deity_gallery
           print('Mudra prototype sources and reference data validated')
