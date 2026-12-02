@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { clone as cloneSkinnedScene } from 'three/addons/utils/SkeletonUtils.js';
 
 const $ = (s) => document.querySelector(s);
 const sceneHost = $('#scene'), labelHost = $('#jointLabels');
 const fingers = ['thumb','index','middle','ring','little'];
 const labels = {thumb:'Thumb',index:'Index',middle:'Middle',ring:'Ring',little:'Little'};
 const colors = {skin:0xd2aa82, joint:0xd8b18a, nail:0xf0d6be, gold:0xd2ad72};
-let scene, camera, renderer, orbit, modelRoot, rigs={}, resizeObserver, autoRotate=false, skeletonVisible=false, labelsVisible=false;
+let scene, camera, renderer, orbit, modelRoot, rigs={}, resizeObserver, autoRotate=false, skeletonVisible=false, labelsVisible=false, modelReady=Promise.resolve(false), masterHandAsset=null;
 let activeHand='left', activeFinger='thumb', undoStack=[], redoStack=[], pointerEdit=false;
 
 const defaultPose = () => ({
@@ -26,60 +27,82 @@ function init3d(){
     camera=new THREE.PerspectiveCamera(35,1,.05,100); camera.position.set(0,.05,4.7);
     renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});
     renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.7)); renderer.outputColorSpace=THREE.SRGBColorSpace;
-    renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.25;
+    renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.15;
     sceneHost.appendChild(renderer.domElement);
     orbit=new OrbitControls(camera,renderer.domElement); orbit.target.set(0,.05,0); orbit.enableDamping=true; orbit.dampingFactor=.08; orbit.screenSpacePanning=true; orbit.minDistance=2.1; orbit.maxDistance=8;
     scene.add(new THREE.HemisphereLight(0xf0e7d5,0x36302b,2.0));
     const key=new THREE.DirectionalLight(0xffdfb3,3.1); key.position.set(-2.5,3.5,4); scene.add(key);
     const fill=new THREE.DirectionalLight(0xc6d6ff,1.1); fill.position.set(3,-1,2); scene.add(fill);
     const rim=new THREE.DirectionalLight(0xc69b5c,2); rim.position.set(0,2,-3); scene.add(rim);
-    const floor=new THREE.Mesh(new THREE.CircleGeometry(2.4,48),new THREE.MeshStandardMaterial({color:0x242323,roughness:.9})); floor.rotation.x=-Math.PI/2; floor.position.y=-1.08; scene.add(floor);
-    modelRoot=new THREE.Group(); modelRoot.name='LHS Master Hand Rig · procedural v0.1'; scene.add(modelRoot);
-    rigs.left=buildHand('left'); rigs.right=buildHand('right');
-    applyPose(pose); attachControls(); resizeObserver=new ResizeObserver(resize); resizeObserver.observe(sceneHost); resize();
-    $('#sceneLoader').hidden=true; requestAnimationFrame(animate);
+    const floor=new THREE.Mesh(new THREE.CircleGeometry(2.4,48),new THREE.MeshStandardMaterial({color:0x242323,roughness:.9})); floor.rotation.x=-Math.PI/2; floor.position.y=-.78; scene.add(floor);
+    modelRoot=new THREE.Group(); modelRoot.name='LHS Anatomical Master Hand Rig · CC0'; scene.add(modelRoot);
+    attachControls(); resizeObserver=new ResizeObserver(resize); resizeObserver.observe(sceneHost); resize();
     if(window.matchMedia('(prefers-reduced-motion: reduce)').matches) $('#reduceMotion').checked=true;
+    modelReady=loadMasterHandAsset().then(asset=>{
+      masterHandAsset=asset;
+      rigs.left=buildAnatomicalHand('left',asset.scene);
+      rigs.right=buildAnatomicalHand('right',asset.scene);
+      applyPose(pose); updateControls(); $('#sceneLoader').hidden=true;
+      return true;
+    }).catch(err=>{
+      console.error(err); $('#sceneLoader').hidden=true; $('#sceneError').hidden=false;
+      $('#sceneError').textContent='The anatomical hand model could not be loaded. Reload the page to retry.';
+      return false;
+    });
+    if(window.__mudraTest)window.__mudraTest.modelReady=modelReady;
+    requestAnimationFrame(animate);
   }catch(err){ console.error(err); $('#sceneLoader').hidden=true; $('#sceneError').hidden=false; }
 }
 
-function buildHand(side){
-  const mirror=side==='left'?1:-1, root=new THREE.Group(); root.name=`${side} hand wrist`; modelRoot.add(root);
-  const skin=new THREE.MeshStandardMaterial({color:colors.skin,roughness:.48,metalness:0});
-  const jointMat=new THREE.MeshStandardMaterial({color:colors.joint,roughness:.44});
-  const markerMat=new THREE.MeshStandardMaterial({color:colors.gold,roughness:.34,metalness:.18});
-  const palmShape=new THREE.Shape();
-  palmShape.moveTo(-.22,-.49); palmShape.quadraticCurveTo(-.29,-.31,-.32,-.10); palmShape.quadraticCurveTo(-.38,.04,-.36,.20); palmShape.quadraticCurveTo(-.34,.35,-.25,.39); palmShape.quadraticCurveTo(-.17,.42,-.13,.30); palmShape.quadraticCurveTo(0,.36,.12,.30); palmShape.quadraticCurveTo(.25,.40,.32,.30); palmShape.quadraticCurveTo(.40,.22,.35,.07); palmShape.quadraticCurveTo(.31,-.16,.29,-.31); palmShape.quadraticCurveTo(.27,-.44,.21,-.49); palmShape.closePath();
-  const palmGeo=new THREE.ExtrudeGeometry(palmShape,{depth:.16,bevelEnabled:true,bevelSegments:3,steps:1,bevelSize:.035,bevelThickness:.035,curveSegments:8}); palmGeo.translate(0,0,-.08);
-  const palm=new THREE.Mesh(palmGeo,skin); palm.name=`${side} palm`; palm.castShadow=true; palm.receiveShadow=true; root.add(palm);
-  const nailMat=new THREE.MeshStandardMaterial({color:colors.nail,roughness:.38});
-  const digitRoots={}, boneNodes=[], markers=[], segmentLengths={thumb:[.20,.16,.13],index:[.25,.19,.15],middle:[.28,.21,.16],ring:[.26,.19,.15],little:[.21,.16,.13]};
-  const bases={thumb:[-.34,-.16],index:[-.235,.27],middle:[-.08,.32],ring:[.09,.30],little:[.245,.25]};
+async function loadMasterHandAsset(){
+  const response=await fetch(new URL('./assets/hand-posable.glb.b64',import.meta.url));
+  if(!response.ok)throw new Error('Master hand asset request failed: '+response.status);
+  const encoded=(await response.text()).replace(/\\s+/g,'');
+  const binary=atob(encoded),bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  return await new Promise((resolve,reject)=>new GLTFLoader().parse(bytes.buffer,'',resolve,reject));
+}
+
+function buildAnatomicalHand(side,sourceScene){
+  const mirror=side==='left'?-1:1,root=new THREE.Group(); root.name=side+' anatomical hand wrist'; modelRoot.add(root);
+  const asset=cloneSkinnedScene(sourceScene); asset.updateMatrixWorld(true);
+  const bounds=new THREE.Box3().setFromObject(asset),size=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());
+  if(bounds.isEmpty()||size.y<.01)throw new Error('The master hand has invalid dimensions.');
+  asset.position.sub(center);
+  const fit=new THREE.Group(); fit.name=side+' anatomical hand asset'; fit.scale.set(mirror*1.42/size.y,1.42/size.y,1.42/size.y); fit.add(asset); root.add(fit);
+  const wrist=asset.getObjectByName('hand_r');
+  const boneNodes=wrist?[wrist]:[];
+  const digitRoots={},fingerBones={},restRotations={};
   for(const finger of fingers){
-    const [bx,by]=bases[finger], base=new THREE.Bone(); base.name=`${side}_${finger}_MCP`; base.position.set(bx*mirror,by,.01); root.add(base);
-    const lens=segmentLengths[finger], radius=finger==='thumb'?.076:(finger==='little'?.048:.058);
-    let current=base;
-    for(let i=0;i<lens.length;i++){
-      const bone=i===0?base:new THREE.Bone(); if(i>0){bone.name=`${side}_${finger}_${['MCP','PIP','DIP'][i]}`;bone.position.y=lens[i-1];current.add(bone);current=bone;}
-      else current=bone;
-      boneNodes.push(bone);
-      const bead=new THREE.Mesh(new THREE.SphereGeometry(radius*.74,12,10),jointMat); bead.name=`${side}_${finger}_joint_${i}`; bone.add(bead); markers.push(bead);
-      const capsule=new THREE.Mesh(new THREE.CapsuleGeometry(radius,lens[i],3,10),skin); capsule.name=`${side}_${finger}_phalanx_${i+1}`; capsule.position.y=lens[i]/2; capsule.castShadow=true; bone.add(capsule);
-      if(i===lens.length-1){const nail=new THREE.Mesh(new THREE.SphereGeometry(radius*.52,12,8),nailMat);nail.scale.set(.8,.42,.16);nail.position.set(0,lens[i]*.73,.049);bone.add(nail);}
-    }
-    digitRoots[finger]=base;
+    const anatomicalName=finger==='little'?'pinky':finger;
+    const bones=[1,2,3].map(i=>asset.getObjectByName(anatomicalName+'_0'+i+'_r'));
+    if(bones.some(b=>!b))throw new Error('Missing '+anatomicalName+' articulation bones in the master hand.');
+    digitRoots[finger]=bones[0]; fingerBones[finger]=bones;
+    restRotations[finger]=bones.map(b=>b.quaternion.clone());
+    boneNodes.push(...bones);
   }
-  const markerGroup=new THREE.Group(); markerGroup.name=`${side} skeleton marker overlay`; root.add(markerGroup);
-  for(const bone of boneNodes){const dot=new THREE.Mesh(new THREE.SphereGeometry(.018,8,6),markerMat);dot.name=`joint marker ${bone.name}`;dot.visible=false;bone.add(dot);markers.push(dot);}
-  return {side,root,digitRoots,boneNodes,markers,mirror};
+  const markers=[];
+  for(const bone of boneNodes){
+    const marker=new THREE.Mesh(new THREE.SphereGeometry(.0024,8,6),new THREE.MeshStandardMaterial({color:colors.gold,roughness:.35,metalness:.1}));
+    marker.name='joint marker '+bone.name; marker.visible=false; bone.add(marker); markers.push(marker);
+  }
+  return {side,root,asset,fit,digitRoots,fingerBones,restRotations,boneNodes,markers,mirror};
 }
 
 function applyPose(next){
   pose=structuredClone(next);
   for(const side of ['left','right']){
-    const r=rigs[side],d=pose[`${side}Hand`]; if(!r||!d)continue;
+    const r=rigs[side],d=pose[side+'Hand']; if(!r||!d)continue;
     r.root.position.set(d.position?.x??(side==='left'?-0.52:.52),d.position?.y??0,d.position?.z??0);
     r.root.rotation.set(THREE.MathUtils.degToRad(d.rotation?.x||0),THREE.MathUtils.degToRad(d.rotation?.y||0),THREE.MathUtils.degToRad(d.rotation?.z||0));
-    for(const f of fingers){const fp=d.fingers?.[f]||{};const base=r.digitRoots[f];base.rotation.set(0,0,THREE.MathUtils.degToRad((fp.spread||0)*r.mirror));let bone=base;const flex=fp.flex||[0,0,0];for(let i=0;i<3&&bone;i++){bone.rotation.x=THREE.MathUtils.degToRad(flex[i]||0);bone=bone.children.find(x=>x.isBone)||null;}}
+    for(const f of fingers){
+      const fp=d.fingers?.[f]||{},bones=r.fingerBones[f],flex=fp.flex||[0,0,0];
+      bones.forEach((bone,i)=>{
+        const spread=i===0?new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),THREE.MathUtils.degToRad((fp.spread||0)*r.mirror)):new THREE.Quaternion();
+        const bend=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),THREE.MathUtils.degToRad(flex[i]||0));
+        bone.quaternion.copy(r.restRotations[f][i]).multiply(spread).multiply(bend);
+      });
+    }
     r.markers.forEach(m=>m.visible=skeletonVisible);
   }
   refreshLabels(); updateCollision();
@@ -118,7 +141,7 @@ function resize(){if(!renderer||!sceneHost)return;const w=sceneHost.clientWidth,
 function animate(){if(!renderer)return;requestAnimationFrame(animate);orbit.update();renderer.render(scene,camera);if(labelsVisible)positionLabels()}
 function refreshLabels(){if(!labelHost)return;labelHost.innerHTML='';if(!labelsVisible)return;Object.entries(rigs).forEach(([side,r])=>{r.boneNodes.forEach((bone,i)=>{const l=document.createElement('span');l.className='joint-label';l.textContent=`${side[0].toUpperCase()} · ${bone.name.split('_')[1]} ${i%3+1}`;l.dataset.bone=bone.name;labelHost.appendChild(l)})});positionLabels()}
 function positionLabels(){const w=sceneHost.clientWidth,h=sceneHost.clientHeight;labelHost.querySelectorAll('.joint-label').forEach(el=>{const entry=Object.values(rigs).flatMap(r=>r.boneNodes).find(b=>b.name===el.dataset.bone);if(!entry)return;const p=entry.getWorldPosition(new THREE.Vector3()).project(camera);el.style.left=`${(p.x*.5+.5)*w}px`;el.style.top=`${(-p.y*.5+.5)*h}px`;el.style.display=p.z>1?'none':'block'})}
-function updateCollision(){const boxA=new THREE.Box3().setFromObject(rigs.left.root),boxB=new THREE.Box3().setFromObject(rigs.right.root);const a=boxA.getCenter(new THREE.Vector3()),b=boxB.getCenter(new THREE.Vector3());const close=a.distanceTo(b)<.88;$('#collisionNotice').hidden=!($('#contactWarnings').checked&&close)}
+function updateCollision(){if(!rigs.left||!rigs.right)return;const boxA=new THREE.Box3().setFromObject(rigs.left.root),boxB=new THREE.Box3().setFromObject(rigs.right.root);const a=boxA.getCenter(new THREE.Vector3()),b=boxB.getCenter(new THREE.Vector3());const close=a.distanceTo(b)<.88;$('#collisionNotice').hidden=!($('#contactWarnings').checked&&close)}
 function savePose(){pose.savedAt=new Date().toISOString();try{localStorage.setItem('lhs-vajra-mudra-pose-v1',JSON.stringify(pose));$('#saveStatus').textContent='Saved locally on this device · '+new Date().toLocaleString();}catch(e){$('#saveStatus').textContent='Could not save in this browser.'}}
 function download(name,data,type='application/json'){const blob=new Blob([data],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function exportJson(){download(`${pose.mudraId}.json`,JSON.stringify(pose,null,2))}
@@ -130,6 +153,6 @@ document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>open
 document.querySelectorAll('[data-open]').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.open)));
 function openPanel(name){document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.panel===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===name));if(renderer)requestAnimationFrame(resize);history.replaceState(null,'',`#${name}`)}
 const stored=localStorage.getItem('lhs-vajra-mudra-pose-v1');if(stored){try{pose=JSON.parse(stored)}catch{}}
-window.__mudraTest={defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose};
+window.__mudraTest={defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0)})};
 init3d();
 if(location.hash&&document.querySelector(`.tab[data-panel="${location.hash.slice(1)}"]`))openPanel(location.hash.slice(1));
