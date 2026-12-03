@@ -1,6 +1,6 @@
 # LHS Vajra Mudra 3D · v0.1 Prototype
 
-Standalone module route: `/mudra/`. The static module is isolated under this folder so it does not alter LHS Music, Mandarin, Buddhist Content Studio, or the Living Book Engine.
+Standalone module route: `/mudra/`. The v0.2 realism revision loads a locally bundled CC0 skin-textured hand master with a named 16-bone rig; the left hand is mirrored from the same source asset. This revision is prepared on `feature/realistic-mudra-hands`; production remains on v0.1 until owner review.
 
 ## Local preview
 
@@ -8,7 +8,7 @@ From the repository root, run `python3 -m http.server 8765` and open `http://loc
 
 The custom procedural rig draws two hands with five articulated digits each. Pose transforms are saved separately as JSON. Use **Export master GLB** to create a reusable geometry/bone-node scene; **Load GLB** accepts an external GLTF/GLB reference. Studio saves are browser-local.
 
-The Di Mu record deliberately has `pose: null` for both hands. The source provides one line drawing, not enough views to verify hidden contacts or exact depth. The 3D viewport begins in a neutral editor pose and labels it as a workspace pose, not the Di Mu mudra.
+The Di Mu record deliberately has `pose: null` for both hands. The source provides one line drawing, not enough views to verify hidden contacts or exact depth. The anatomical rig's bind pose is only a workspace pose, not the Di Mu mudra. License and provenance: `docs/mudra/ASSET-LICENSES.md`.
 
 ## Limits of this prototype
 

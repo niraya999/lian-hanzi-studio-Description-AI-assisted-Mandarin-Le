@@ -8,13 +8,13 @@
 
 - Three.js 0.180.0 via jsDelivr ES module import map.
 - WebGL renderer with capped device pixel ratio, ACES tonemapping, directional/hemisphere lighting, and OrbitControls for mouse and touch orbit, pan, and zoom.
-- Two mirrored procedural hand rigs use named `THREE.Bone` hierarchies and attached segment meshes. Each digit exposes base spread and three flexion controls. Wrist rotation and root position are independent per hand.
+- The viewer loads a locally bundled CC0 skinned anatomical GLB master. SkeletonUtils clones it for left/right hands; the left clone mirrors the same right-hand source. Named `hand_r`, `thumb_01_r` … `pinky_03_r` bones drive independent digit controls. The GLB bytes are stored as base64 text and decoded locally before GLTFLoader parses them. Pose and wrist transforms remain separate JSON values.
 - GLTFLoader accepts a user-selected `.gltf` or `.glb`; GLTFExporter downloads the current master rig as GLB. Pose data is not baked into the reference record.
 - Pose persistence is localStorage on the current browser/device. JSON import/export is file-based.
 
 ## Pose document separation
 
-`data/pose-schema.json` describes editable numeric transforms. `data/DI_MU_MUDRA_DRAFT_V0.1.json` records the reference and approval state; its left/right transforms remain null pending review. Workspace neutral values are generated in code and are not used to fill unknown Di Mu values.
+`data/pose-schema.json` describes editable numeric transforms. `data/DI_MU_MUDRA_DRAFT_V0.1.json` records the reference and approval state; its left/right transforms remain null pending review. The anatomical master rig is cataloged in `data/master-hand-rig-v0.2.json`. Its softly flexed bind pose is a neutral workspace pose and is not used to fill unknown Di Mu values.
 
 ## Interaction and limits
 
