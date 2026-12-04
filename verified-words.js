@@ -179,5 +179,68 @@ window.lhsVerifiedWords=[
     "trackId": "1PdLtcXD8NwRPuMODyLt3x7GU-z820ECh",
     "title": "Track 01 - 借身",
     "url": ""
+  },
+  {
+    "word": "漫長",
+    "pinyin": "màn cháng",
+    "meaning": "panjang; terasa lama",
+    "line": "以為歲月還很漫長",
+    "trackId": "1PdLtcXD8NwRPuMODyLt3x7GU-z820ECh",
+    "title": "Track 01 - 借身",
+    "url": ""
+  },
+  {
+    "word": "後來",
+    "pinyin": "hòu lái",
+    "meaning": "kemudian; belakangan",
+    "line": "後來我披上了夢想",
+    "trackId": "1PdLtcXD8NwRPuMODyLt3x7GU-z820ECh",
+    "title": "Track 01 - 借身",
+    "url": ""
+  },
+  {
+    "word": "忽略",
+    "pinyin": "hū lüè",
+    "meaning": "mengabaikan; luput memperhatikan",
+    "line": "卻忽略了眼前的清晨",
+    "trackId": "1PdLtcXD8NwRPuMODyLt3x7GU-z820ECh",
+    "title": "Track 01 - 借身",
+    "url": ""
+  },
+  {
+    "word": "尋找",
+    "pinyin": "xún zhǎo",
+    "meaning": "mencari",
+    "line": "曾用雙眼尋找遠方",
+    "trackId": "1PdLtcXD8NwRPuMODyLt3x7GU-z820ECh",
+    "title": "Track 01 - 借身",
+    "url": ""
+  },
+  {
+    "word": "學會",
+    "pinyin": "xué huì",
+    "meaning": "belajar hingga bisa",
+    "line": "借此一生　學會成全",
+    "trackId": "1PdLtcXD8NwRPuMODyLt3x7GU-z820ECh",
+    "title": "Track 01 - 借身",
+    "url": ""
+  },
+  {
+    "word": "此刻",
+    "pinyin": "cǐ kè",
+    "meaning": "saat ini; pada saat ini",
+    "line": "只要此刻還能呼吸",
+    "trackId": "1PdLtcXD8NwRPuMODyLt3x7GU-z820ECh",
+    "title": "Track 01 - 借身",
+    "url": ""
+  },
+  {
+    "word": "身旁",
+    "pinyin": "shēn páng",
+    "meaning": "di sisi; di samping seseorang",
+    "line": "卻忘了擁抱身旁的人",
+    "trackId": "1PdLtcXD8NwRPuMODyLt3x7GU-z820ECh",
+    "title": "Track 01 - 借身",
+    "url": ""
   }
 ];
