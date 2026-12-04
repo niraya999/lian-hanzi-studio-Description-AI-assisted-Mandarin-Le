@@ -42,7 +42,7 @@ class AudioRecordingIntegration(unittest.TestCase):
         self.assertIn('id="livingBookFrame"', HTML)
         self.assertIn('window.lhsDriveBroker=', HTML)
         self.assertIn("connect(false,force?'select_account':'')", HTML)
-        self.assertIn("function connect(auto=false,prompt='')", HTML)
+        self.assertIn("function connect(auto=false,prompt='',readOnly=false)", HTML)
         self.assertIn('client.requestAccessToken({prompt})', HTML)
         self.assertIn('id="livingBook"', HTML)
         self.assertIn("window.showTab('living-book')", HTML)
@@ -50,7 +50,9 @@ class AudioRecordingIntegration(unittest.TestCase):
         LBE_HTML = (ROOT / 'living-book-engine' / 'index.html').read_text(encoding='utf-8')
         self.assertIn('broker.requestAccessToken({ force })', LBE)
         self.assertNotIn('accounts.google.com/gsi/client', LBE_HTML)
-        self.assertIn("function bootReconnect(){if(!el('rememberDrive').checked||getPref(linked)!=='1')return;status('Menyambungkan kembali ke Google Drive…');connect(true,'')}", HTML)
+        self.assertIn("if(restoreSession()){", HTML)
+        self.assertIn("el('lhsDriveSignIn').onclick=", HTML)
+        self.assertNotIn("function bootReconnect()", HTML)
 
     def test_google_drive_logout_is_available_in_settings_and_clears_lbe_session(self):
         self.assertIn('id="logoutGoogleDrive"', HTML)
