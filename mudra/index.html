@@ -33,7 +33,7 @@
         </div>
         <div class="studio-editor" aria-label="Pose editor">
           <h3>Pose controls</h3>
-          <p class="muted pose-tip">Choose a hand and finger, then move a slider. The preview updates as you edit.</p>
+          <p class="muted pose-tip">Left and right refer to the person making the gesture. Choose a finger and move a slider to edit live.</p>
           <div class="editor-actions"><label class="field-inline">Hand<select id="handSelect"><option value="left">Left Hand</option><option value="right">Right Hand</option></select></label><label class="field-inline">Finger<select id="fingerSelect"><option value="thumb">Thumb</option><option value="index">Index</option><option value="middle">Middle</option><option value="ring">Ring</option><option value="little">Little</option></select></label></div>
       <div class="control-grid"><fieldset><legend>Selected finger</legend><div id="fingerControls"></div></fieldset><fieldset><legend>Wrist rotation · degrees</legend><div id="wristControls"></div></fieldset><fieldset><legend>Hand position</legend><div id="positionControls"></div></fieldset></div>
       <div class="action-bar"><button id="resetFinger">Reset selected finger</button><button id="resetHand">Reset selected hand</button><button id="resetAll">Reset to Añjali</button><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button><button id="mirror">Mirror pose</button></div>
@@ -47,6 +47,6 @@
     <section class="panel" id="settings"><div class="section-head"><div><p class="eyebrow">PREFERENCES</p><h2>Settings</h2></div></div><label class="setting-row"><span>Reduce motion</span><input id="reduceMotion" type="checkbox"></label><label class="setting-row"><span>Show contact warning</span><input id="contactWarnings" type="checkbox" checked></label><p class="notice">No account, paid API, or server storage is used in this prototype. Saved poses remain in local browser storage.</p><p class="muted">Three.js 0.180.0 · CDN dependency. A working internet connection is required to load the renderer.</p></section>
   </main>
   <footer><span>Lian Hanzi Studio</span><span>v0.1 · local preview · no production edit access</span></footer>
-  <script type="module" src="./app.js?v=anjali-1"></script>
+  <script type="module" src="./app.js?v=anjali-2"></script>
 </body>
 </html>

@@ -17,7 +17,8 @@ const defaultCamera='three-quarter';
 const cameraDirections={front:[0,.03,1],back:[0,.03,-1],left:[-1,.03,0],right:[1,.03,0],top:[0,1,.001],bottom:[0,-1,.001],'three-quarter':[.50,.04,.866]};
 const anjaliJoints={thumb:[40,16],index:[6,2],middle:[-8,1],ring:[-18,0],little:[-35,7]};
 function anjaliHand(mirror){
-  return {position:{x:mirror*.245,y:0,z:0},rotation:{x:80.93,y:mirror*11.46,z:mirror*93.45},
+  // From the front, the maker's right hand is on the viewer's left; thumbs point back toward the maker.
+  return {position:{x:-mirror*.245,y:0,z:0},rotation:{x:99.07,y:-mirror*11.46,z:-mirror*86.55},
     fingers:Object.fromEntries(fingers.map(f=>{const [spread,flex]=anjaliJoints[f];return [f,{spread:mirror*spread,flex:[flex,0,0]}]}))};
 }
 const defaultPose = () => ({
@@ -123,7 +124,7 @@ function redo(){if(!redoStack.length)return;undoStack.push(snapshot());applyPose
 function attachControls(){
   $('#handSelect').addEventListener('change',e=>{activeHand=e.target.value;updateControls()});$('#fingerSelect').addEventListener('change',e=>{activeFinger=e.target.value;updateControls()});
   renderSliderGroup('#fingerControls',[{key:'spread',label:'Spread',min:-45,max:45,axis:'°'},...([0,1,2].map(i=>({key:`flex${i}`,label:`Joint ${i+1}`,min:0,max:i===0?110:95,axis:'°'})))]);
-  renderSliderGroup('#wristControls',['x','y','z'].map(k=>({key:`w${k}`,label:`Rotate ${k.toUpperCase()}`,min:k==='z'?-180:-90,max:k==='z'?180:90,axis:'°'})));
+  renderSliderGroup('#wristControls',['x','y','z'].map(k=>({key:`w${k}`,label:`Rotate ${k.toUpperCase()}`,min:k==='y'?-90:-180,max:k==='y'?90:180,axis:'°'})));
   renderSliderGroup('#positionControls',['x','y','z'].map(k=>({key:`p${k}`,label:`Position ${k.toUpperCase()}`,min:-1.5,max:1.5,step:.01,axis:''})));
   document.querySelectorAll('.range-row input').forEach(el=>{el.addEventListener('pointerdown',()=>{if(!pointerEdit){pushUndo();pointerEdit=true}});el.addEventListener('input',()=>{applyControl(el);updateCollision()});el.addEventListener('change',()=>{pointerEdit=false})});
   $('#resetFinger').onclick=()=>mutate(()=>{pose[`${activeHand}Hand`].fingers[activeFinger]={spread:0,flex:[0,0,0]};applyPose(pose);updateControls()});
@@ -162,7 +163,7 @@ document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>open
 document.querySelectorAll('[data-open]').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.open)));
 function openPanel(name){if(name==='viewer')name='studio';document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.panel===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===name));if(renderer)requestAnimationFrame(resize);history.replaceState(null,'',`#${name}`)}
 try{const stored=JSON.parse(localStorage.getItem('lhs-vajra-mudra-pose-v1'));if(stored?.leftHand&&stored?.rightHand){pose=stored;}}catch{}
-window.__mudraTest={defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
+window.__mudraTest={defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
 init3d();
 const initialPanel=location.hash.slice(1);
 if(initialPanel==='viewer'||Array.from(document.querySelectorAll('.tab')).some(t=>t.dataset.panel===initialPanel))openPanel(initialPanel);

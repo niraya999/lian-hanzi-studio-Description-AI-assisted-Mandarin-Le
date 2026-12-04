@@ -27,6 +27,13 @@ const assert = require('node:assert/strict');
     assert.equal(anjali.leftHand.rotation.z,-anjali.rightHand.rotation.z);
     assert.equal(anjali.leftHand.fingers.thumb.spread,-anjali.rightHand.fingers.thumb.spread);
     assert.match(await desktop.locator('#poseName').textContent(),/Añjali Mudra/);
+    assert.ok(anjali.rightHand.position.x<0 && anjali.leftHand.position.x>0,'anatomical right hand is at screen left in Front view');
+    const landmarks=await desktop.evaluate(()=>Object.fromEntries(['left','right'].map(side=>[side,Object.fromEntries(['thumb','index','middle','little'].map(f=>[f,window.__mudraTest.jointPosition(side,f,2)]))])));
+    for(const hand of Object.values(landmarks)){
+      assert.ok(hand.thumb[2]+.3<hand.little[2],'thumb points back toward the gesture maker');
+      assert.ok(hand.middle[1]>hand.thumb[1],'fingertips point upward');
+    }
+    assert.ok(landmarks.right.middle[0]<landmarks.left.middle[0] && landmarks.left.middle[0]-landmarks.right.middle[0]<.24,'matching fingertips come together without swapping sides');
     const indexJointBefore=await desktop.evaluate(()=>window.__mudraTest.jointRotation('right','index',0));
     const canvas=desktop.locator('#scene canvas');
     const [view,editor]=await Promise.all([canvas.boundingBox(),desktop.locator('.studio-editor').boundingBox()]);
