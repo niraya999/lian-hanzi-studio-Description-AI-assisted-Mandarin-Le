@@ -19,7 +19,7 @@ const assert = require('node:assert/strict');
     await page.locator('nav [data-tab="bcs"]').click();
     await page.locator('#bcsGallery').waitFor();
     assert.equal(await page.locator('#bcsGallery').isVisible(), true);
-    await page.locator('#bcsGallery').getByRole('button', { name: 'Studio editor' }).click();
+    await page.locator('#deityWorkspace').getByRole('button', { name: 'Projects', exact: true }).click();
     await page.locator('#bcsRoot [data-view="Studio"]').waitFor();
     for (const section of ['Studio', 'Calendar', 'Asset library', 'Sources', 'Connected accounts']) {
       await page.locator('#bcsRoot [data-view="' + section + '"]').click();
@@ -34,7 +34,7 @@ const assert = require('node:assert/strict');
     await page.locator('#bcsRoot [data-action="save"]').click();
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('nav [data-tab="bcs"]').click();
-    await page.locator('#bcsGallery').getByRole('button', { name: 'Studio editor' }).click();
+    await page.locator('#deityWorkspace').getByRole('button', { name: 'Projects', exact: true }).click();
     await page.locator('#bcsRoot [data-project]').filter({ hasText: 'Smoke Test Project' }).click();
     assert.equal(await page.locator('#bcsRoot [data-field="rawImage"]').inputValue(), 'https://example.com/image');
     for (const tab of ['library', 'learn', 'settings', 'bcs']) {
