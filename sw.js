@@ -1,4 +1,4 @@
-const C='lhs-shell-v193';
+const C='lhs-shell-v194';
 const VENDOR='lhs-vendor-v1';
 const VENDOR_URLS=[
   'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
@@ -39,6 +39,8 @@ self.addEventListener('fetch',event=>{
     return;
   }
   if(url.origin!==self.location.origin) return;
+  // Eduverse will serve teacher-only content; never store those responses in the PWA cache.
+  if(/^\/(?:api\/)?eduverse(?:\/|$)/.test(url.pathname)) return;
   event.respondWith((async()=>{
     const cache=await caches.open(C);
     if(request.mode==='navigate'){
