@@ -152,8 +152,9 @@ function importGlb(e){const file=e.target.files?.[0];if(!file)return;const url=U
 document.querySelector('.mudra-art img')?.addEventListener('error',e=>{e.currentTarget.hidden=true;const fallback=document.querySelector('.image-fallback');if(fallback)fallback.hidden=false});
 document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.panel)));
 document.querySelectorAll('[data-open]').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.open)));
-function openPanel(name){document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.panel===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===name));if(renderer)requestAnimationFrame(resize);history.replaceState(null,'',`#${name}`)}
+function openPanel(name){if(name==='viewer')name='studio';document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.panel===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===name));if(renderer)requestAnimationFrame(resize);history.replaceState(null,'',`#${name}`)}
 const stored=localStorage.getItem('lhs-vajra-mudra-pose-v1');if(stored){try{pose=JSON.parse(stored)}catch{}}
 window.__mudraTest={defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
 init3d();
-if(location.hash&&document.querySelector(`.tab[data-panel="${location.hash.slice(1)}"]`))openPanel(location.hash.slice(1));
+const initialPanel=location.hash.slice(1);
+if(initialPanel==='viewer'||Array.from(document.querySelectorAll('.tab')).some(t=>t.dataset.panel===initialPanel))openPanel(initialPanel);
