@@ -12,12 +12,19 @@ const colors = {skin:0xd2aa82, joint:0xd8b18a, nail:0xf0d6be, gold:0xd2ad72};
 let scene, camera, renderer, orbit, modelRoot, rigs={}, resizeObserver, autoRotate=false, skeletonVisible=false, labelsVisible=false, modelReady=Promise.resolve(false), masterHandAsset=null;
 let activeHand='left', activeFinger='thumb', undoStack=[], redoStack=[], pointerEdit=false;
 
+// Built-in editing preset, separate from the unverified Di Mu reference.
+const defaultCamera='three-quarter';
+const cameraDirections={front:[0,.03,1],back:[0,.03,-1],left:[-1,.03,0],right:[1,.03,0],top:[0,1,.001],bottom:[0,-1,.001],'three-quarter':[.50,.04,.866]};
+const anjaliJoints={thumb:[40,16],index:[6,2],middle:[-8,1],ring:[-18,0],little:[-35,7]};
+function anjaliHand(mirror){
+  return {position:{x:mirror*.245,y:0,z:0},rotation:{x:80.93,y:mirror*11.46,z:mirror*93.45},
+    fingers:Object.fromEntries(fingers.map(f=>{const [spread,flex]=anjaliJoints[f];return [f,{spread:mirror*spread,flex:[flex,0,0]}]}))};
+}
 const defaultPose = () => ({
-  schemaVersion:'lhs-mudra-pose/1.0', mudraId:'DI_MU_MUDRA_DRAFT_V0.1', name:'Di Mu Bodhisattva · workspace rig',
-  status:'OWNER REVIEW REQUIRED', verified:false, savedAt:null,
-  leftHand:{position:{x:-0.52,y:0,z:0},rotation:{x:0,y:0,z:0},fingers:Object.fromEntries(fingers.map(f=>[f,{spread:0,flex:[0,0,0]}]))},
-  rightHand:{position:{x:0.52,y:0,z:0},rotation:{x:0,y:0,z:0},fingers:Object.fromEntries(fingers.map(f=>[f,{spread:0,flex:[0,0,0]}]))},
-  cameraPreset:'front', animationKeyframes:[]
+  schemaVersion:'lhs-mudra-pose/1.0', mudraId:'ANJALI_STUDIO_PRESET_V1', name:'Añjali Mudra · studio preset',
+  status:'STUDIO PRESET', verified:false, savedAt:null,
+  leftHand:anjaliHand(-1),rightHand:anjaliHand(1),
+  cameraPreset:defaultCamera, animationKeyframes:[]
 });
 let pose=defaultPose();
 
@@ -30,6 +37,7 @@ function init3d(){
     renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.15;
     sceneHost.appendChild(renderer.domElement);
     orbit=new OrbitControls(camera,renderer.domElement); orbit.target.set(0,.05,0); orbit.enableDamping=true; orbit.dampingFactor=.08; orbit.screenSpacePanning=true; orbit.minDistance=2.1; orbit.maxDistance=8;
+    setView(pose.cameraPreset);
     scene.add(new THREE.HemisphereLight(0xf0e7d5,0x36302b,2.0));
     const key=new THREE.DirectionalLight(0xffdfb3,3.1); key.position.set(-2.5,3.5,4); scene.add(key);
     const fill=new THREE.DirectionalLight(0xc6d6ff,1.1); fill.position.set(3,-1,2); scene.add(fill);
@@ -115,15 +123,15 @@ function redo(){if(!redoStack.length)return;undoStack.push(snapshot());applyPose
 function attachControls(){
   $('#handSelect').addEventListener('change',e=>{activeHand=e.target.value;updateControls()});$('#fingerSelect').addEventListener('change',e=>{activeFinger=e.target.value;updateControls()});
   renderSliderGroup('#fingerControls',[{key:'spread',label:'Spread',min:-45,max:45,axis:'°'},...([0,1,2].map(i=>({key:`flex${i}`,label:`Joint ${i+1}`,min:0,max:i===0?110:95,axis:'°'})))]);
-  renderSliderGroup('#wristControls',['x','y','z'].map(k=>({key:`w${k}`,label:`Rotate ${k.toUpperCase()}`,min:-90,max:90,axis:'°'})));
+  renderSliderGroup('#wristControls',['x','y','z'].map(k=>({key:`w${k}`,label:`Rotate ${k.toUpperCase()}`,min:k==='z'?-180:-90,max:k==='z'?180:90,axis:'°'})));
   renderSliderGroup('#positionControls',['x','y','z'].map(k=>({key:`p${k}`,label:`Position ${k.toUpperCase()}`,min:-1.5,max:1.5,step:.01,axis:''})));
   document.querySelectorAll('.range-row input').forEach(el=>{el.addEventListener('pointerdown',()=>{if(!pointerEdit){pushUndo();pointerEdit=true}});el.addEventListener('input',()=>{applyControl(el);updateCollision()});el.addEventListener('change',()=>{pointerEdit=false})});
   $('#resetFinger').onclick=()=>mutate(()=>{pose[`${activeHand}Hand`].fingers[activeFinger]={spread:0,flex:[0,0,0]};applyPose(pose);updateControls()});
   $('#resetHand').onclick=()=>mutate(()=>{pose[`${activeHand}Hand`]=defaultPose()[`${activeHand}Hand`];applyPose(pose);updateControls()});
-  $('#resetAll').onclick=()=>mutate(()=>{applyPose(defaultPose());updateControls()});$('#undo').onclick=undo;$('#redo').onclick=redo;
-  $('#mirror').onclick=()=>mutate(()=>{const src=pose[`${activeHand}Hand`],dest=pose[`${activeHand==='left'?'right':'left'}Hand`];dest.position={x:-src.position.x,y:src.position.y,z:src.position.z};dest.rotation={x:src.rotation.x,y:-src.rotation.y,z:-src.rotation.z};dest.fingers=structuredClone(src.fingers);applyPose(pose)});
+  $('#resetAll').onclick=()=>mutate(()=>{applyPose(defaultPose());setView(defaultCamera);updateControls()});$('#undo').onclick=undo;$('#redo').onclick=redo;
+  $('#mirror').onclick=()=>mutate(()=>{const src=pose[`${activeHand}Hand`],dest=pose[`${activeHand==='left'?'right':'left'}Hand`];dest.position={x:-src.position.x,y:src.position.y,z:src.position.z};dest.rotation={x:src.rotation.x,y:-src.rotation.y,z:-src.rotation.z};dest.fingers=Object.fromEntries(fingers.map(f=>[f,{spread:-src.fingers[f].spread,flex:[...src.fingers[f].flex]}]));applyPose(pose)});
   $('#savePose').onclick=savePose;$('#exportJson').onclick=exportJson;$('#importJson').onchange=importJson;$('#exportGlb').onclick=exportGlb;$('#importGlb').onchange=importGlb;
-  $('#resetCamera').onclick=()=>setView('front');$('#autoRotate').onclick=()=>{autoRotate=!autoRotate;orbit.autoRotate=autoRotate;orbit.autoRotateSpeed=.55;$('#autoRotate').setAttribute('aria-pressed',String(autoRotate));$('#autoRotate span').textContent=autoRotate?'On':'Off'};
+  $('#resetCamera').onclick=()=>setView(defaultCamera);$('#autoRotate').onclick=()=>{autoRotate=!autoRotate;orbit.autoRotate=autoRotate;orbit.autoRotateSpeed=.55;$('#autoRotate').setAttribute('aria-pressed',String(autoRotate));$('#autoRotate span').textContent=autoRotate?'On':'Off'};
   $('#toggleSkeleton').onclick=()=>{skeletonVisible=!skeletonVisible;Object.values(rigs).forEach(r=>r.markers.forEach(m=>m.visible=skeletonVisible));$('#toggleSkeleton').setAttribute('aria-pressed',String(skeletonVisible));$('#toggleSkeleton').textContent=skeletonVisible?'Hide skeleton':'Show skeleton'};
   $('#toggleLabels').onclick=()=>{labelsVisible=!labelsVisible;labelHost.hidden=!labelsVisible;$('#toggleLabels').setAttribute('aria-pressed',String(labelsVisible));$('#toggleLabels').textContent=labelsVisible?'Hide joint labels':'Show joint labels';refreshLabels()};
   $('#fullscreen').onclick=async()=>{if(!document.fullscreenElement)await $('.scene-wrap').requestFullscreen?.();else await document.exitFullscreen?.()};
@@ -134,9 +142,9 @@ function attachControls(){
 }
 function renderSliderGroup(container,items){const el=$(container);el.innerHTML=items.map(c=>`<label class="range-row"><span>${c.label}</span><input type="range" data-control="${c.key}" min="${c.min}" max="${c.max}" step="${c.step||1}"><output></output></label>`).join('')}
 function applyControl(el){const key=el.dataset.control,val=Number(el.value),d=pose[`${activeHand}Hand`];if(key==='spread')d.fingers[activeFinger].spread=val;else if(key.startsWith('flex'))d.fingers[activeFinger].flex[Number(key.slice(4))]=val;else if(key.startsWith('w'))d.rotation[key[1]]=val;else if(key.startsWith('p'))d.position[key[1]]=val;applyPose(pose);el.nextElementSibling.value=key.startsWith('p')?val.toFixed(2):`${Math.round(val)}°`}
-function updateControls(){const d=pose[`${activeHand}Hand`],f=d.fingers[activeFinger];document.querySelectorAll('[data-control]').forEach(el=>{const k=el.dataset.control;let v=k==='spread'?f.spread:k.startsWith('flex')?f.flex[Number(k.slice(4))]:k.startsWith('w')?d.rotation[k[1]]:d.position[k[1]];el.value=v;el.nextElementSibling.value=k.startsWith('p')?Number(v).toFixed(2):`${Math.round(v)}°`})}
+function updateControls(){$('#poseName').textContent=pose.name||'Custom pose';const d=pose[`${activeHand}Hand`],f=d.fingers[activeFinger];document.querySelectorAll('[data-control]').forEach(el=>{const k=el.dataset.control;let v=k==='spread'?f.spread:k.startsWith('flex')?f.flex[Number(k.slice(4))]:k.startsWith('w')?d.rotation[k[1]]:d.position[k[1]];el.value=v;el.nextElementSibling.value=k.startsWith('p')?Number(v).toFixed(2):`${Math.round(v)}°`})}
 function mutate(fn){pushUndo();fn();updateHistoryButtons()}
-function setView(view){const target=new THREE.Vector3(0,.05,0),dist=camera.position.distanceTo(orbit.target);const dirs={front:[0,.03,1],back:[0,.03,-1],left:[-1,.03,0],right:[1,.03,0],top:[0,1,.001],bottom:[0,-1,.001]};camera.position.copy(target).add(new THREE.Vector3(...dirs[view]).normalize().multiplyScalar(dist));camera.up.set(0,1,0);if(view==='top'||view==='bottom')camera.up.set(0,0,-1);camera.lookAt(target);orbit.target.copy(target);orbit.update();pose.cameraPreset=view}
+function setView(view){const target=new THREE.Vector3(0,.05,0),dist=camera.position.distanceTo(orbit.target);if(!Object.hasOwn(cameraDirections,view))view=defaultCamera;camera.position.copy(target).add(new THREE.Vector3(...cameraDirections[view]).normalize().multiplyScalar(dist));camera.up.set(0,1,0);if(view==='top'||view==='bottom')camera.up.set(0,0,-1);camera.lookAt(target);orbit.target.copy(target);orbit.update();pose.cameraPreset=view}
 function resize(){if(!renderer||!sceneHost)return;const w=sceneHost.clientWidth,h=sceneHost.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
 function animate(){if(!renderer)return;requestAnimationFrame(animate);orbit.update();renderer.render(scene,camera);if(labelsVisible)positionLabels()}
 function refreshLabels(){if(!labelHost)return;labelHost.innerHTML='';if(!labelsVisible)return;Object.entries(rigs).forEach(([side,r])=>{r.boneNodes.forEach((bone,i)=>{const l=document.createElement('span');l.className='joint-label';l.textContent=`${side[0].toUpperCase()} · ${bone.name.split('_')[1]} ${i%3+1}`;l.dataset.bone=bone.name;labelHost.appendChild(l)})});positionLabels()}
@@ -153,7 +161,7 @@ document.querySelector('.mudra-art img')?.addEventListener('error',e=>{e.current
 document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.panel)));
 document.querySelectorAll('[data-open]').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.open)));
 function openPanel(name){if(name==='viewer')name='studio';document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.panel===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===name));if(renderer)requestAnimationFrame(resize);history.replaceState(null,'',`#${name}`)}
-const stored=localStorage.getItem('lhs-vajra-mudra-pose-v1');if(stored){try{pose=JSON.parse(stored)}catch{}}
+try{const stored=JSON.parse(localStorage.getItem('lhs-vajra-mudra-pose-v1'));if(stored?.leftHand&&stored?.rightHand){pose=stored;}}catch{}
 window.__mudraTest={defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
 init3d();
 const initialPanel=location.hash.slice(1);
