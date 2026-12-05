@@ -1,35 +1,28 @@
-#lhsKuraLauncher{--kura-nav-h:66px;--kura-keyboard:0px;--kura-icon:54px;position:fixed;z-index:60;right:max(12px,calc(env(safe-area-inset-right) + 8px));bottom:calc(var(--kura-nav-h) + var(--kura-keyboard) + 9px);width:var(--kura-icon);height:var(--kura-icon);pointer-events:none;color:#e9edef}
+#lhsKuraLauncher{--kura-nav-h:66px;--kura-keyboard:0px;--kura-icon:60px;position:fixed;z-index:60;right:max(12px,calc(env(safe-area-inset-right) + 8px));bottom:calc(var(--kura-nav-h) + var(--kura-keyboard) + 9px);width:var(--kura-icon);height:var(--kura-icon);pointer-events:none;color:#e9edef}
 #lhsKuraLauncher [hidden]{display:none!important}
 #lhsKuraLauncher button,#lhsKuraLauncher summary{pointer-events:auto;font:inherit;cursor:pointer}
 #lhsKuraLauncher :focus-visible{outline:2px solid #8cecc6;outline-offset:2px}
 #lhsKuraLauncher #lhsKuraToggle{margin:0;padding:0;display:grid;place-items:center;width:100%;height:100%;border-radius:50%;border:2px solid #89e6b6;overflow:hidden;background:#163e2c;box-shadow:0 4px 14px #0008}
 #lhsKuraLauncher #lhsKuraToggle img,#lhsKuraLauncher #lhsKuraExpand img{display:block;width:100%;height:100%;object-fit:cover}
 #lhsKuraLauncher #lhsKuraPanel{pointer-events:auto;position:absolute;bottom:calc(100% + 9px);right:0;width:min(400px,calc(100vw - 24px));max-height:min(550px,calc(100dvh - var(--kura-nav-h) - var(--kura-keyboard) - 79px));display:flex;flex-direction:column;margin:0;padding:0;border:1px solid #3d5c57;border-radius:17px;overflow:auto;color:#e9edef;background:#0b1b18;box-shadow:0 12px 34px #000a;scrollbar-width:thin}
-#lhsKuraLauncher .lhsKuraTop{flex:0 0 auto;background:#183f36;display:grid;grid-template-columns:43px minmax(0,1fr) auto auto;gap:9px;align-items:center;padding:8px 9px;min-height:59px}
+#lhsKuraLauncher .lhsKuraTop{flex:0 0 auto;background:#183f36;display:grid;grid-template-columns:49px minmax(0,1fr) auto;gap:9px;align-items:center;padding:8px 9px;min-height:59px}
 #lhsKuraLauncher .lhsKuraTop h2{font-size:1rem;color:#f2fbf6;margin:0;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #lhsKuraLauncher .kuraTag{font-size:.73rem;color:#b8d9ca;margin:3px 0 0;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #lhsKuraLauncher .lhsKuraTop button{margin:0;min-height:38px;color:#e9fff5;border:0;background:#2a5044;border-radius:10px;padding:4px 8px;white-space:nowrap}
-#lhsKuraLauncher #lhsKuraExpand{border:1px solid #6b9b82;border-radius:50%;padding:0;width:43px;height:43px;overflow:hidden;position:relative}
-#lhsKuraLauncher #lhsKuraNoNo{border:1px solid #80ac94;color:#e4ffee;font-size:.78rem;font-weight:750}
+#lhsKuraLauncher #lhsKuraExpand{border:1px solid #6b9b82;border-radius:50%;padding:0;width:49px;height:49px;overflow:hidden;position:relative}
 #lhsKuraLauncher #lhsKuraClose{min-width:37px;background:transparent}
-#lhsKuraLauncher .lhsKuraSurface{position:absolute;top:9px;left:10px;width:41px;height:41px;border-radius:50%;overflow:hidden;pointer-events:none;opacity:0}
-#lhsKuraLauncher #lhsKuraPanel[data-ready="true"] .lhsKuraSurface{opacity:1}
-#lhsKuraLauncher #lhsKuraPanel[data-expanded="true"] .lhsKuraSurface{flex:0 0 auto;position:relative;inset:auto;width:auto;height:clamp(162px,26dvh,216px);border-radius:0;margin:0;background:#d4e9dc;pointer-events:auto;opacity:1}
-#lhsKuraLauncher iframe{display:block;width:100%;height:100%;border:0;background:#c9e0d0}
 #lhsKuraLauncher .kuraChat{display:flex;min-height:0;flex-direction:column}
 #lhsKuraLauncher .kuraLog{min-height:108px;max-height:190px;height:clamp(108px,22dvh,183px);overflow:auto;padding:14px 12px 12px;background:radial-gradient(ellipse at 10px 10px,#224139 0 1px,transparent 2px) 0 0/23px 23px,#0f241e}
-#lhsKuraLauncher #lhsKuraPanel[data-expanded="true"] .kuraLog{height:85px;min-height:66px}
 #lhsKuraLauncher .kuraBubble{position:relative;box-sizing:border-box;margin:0 8px 10px 0;border-radius:3px 12px 12px 12px;padding:8px 9px 5px;background:#243832;color:#ecf6f1;width:fit-content;max-width:90%;font-size:.875rem;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 2px 3px #0004}
 #lhsKuraLauncher .kuraBubble.isUser{margin:0 0 10px auto;border-radius:12px 3px 12px 12px;background:#075443}
 #lhsKuraLauncher .kuraBubble time{display:block;font-size:.68rem;text-align:right;line-height:1.2;margin-top:3px;color:#a8c9bb}
 #lhsKuraLauncher .kuraTools{background:#162824;padding:4px 11px;position:relative;display:flex;justify-content:space-between;align-items:center;gap:6px;min-height:30px}
 #lhsKuraLauncher .kuraHint{margin:0;font-size:.72rem;color:#c0d1c9}
-#lhsKuraLauncher .kuraReactions summary{font-size:.74rem;color:#b3e5ca;white-space:nowrap}
-#lhsKuraLauncher .kuraTest{position:absolute;bottom:calc(100% + 4px);right:8px;border:1px solid #446454;padding:5px;border-radius:11px;background:#163c2f;display:flex;gap:4px;z-index:2;box-shadow:0 5px 12px #0005}
-#lhsKuraLauncher .kuraTest button{background:#284b3c;color:#fff;border:0;border-radius:8px;min-height:33px;font-size:.75rem;margin:0;padding:5px 6px}
-#lhsKuraLauncher .kuraTest button[aria-pressed=true]{background:#b3eecb;color:#143929}
 #lhsKuraLauncher .kuraSendRow{background:#182e27;display:flex;gap:7px;margin:0;padding:7px 9px 8px}
 #lhsKuraLauncher .kuraSendRow input{margin:0;flex:1;min-width:0;height:42px;padding:6px 12px;border-radius:22px;border:1px solid #38534a;background:#263f36;color:#f4fff9;font:inherit}
 #lhsKuraLauncher .kuraSendRow button{display:grid;place-items:center;border-radius:50%;border:0;width:42px;height:42px;margin:0;padding:0;background:#27c88c;color:#0d2a21}
 #lhsKuraLauncher button:disabled,#lhsKuraLauncher input:disabled{opacity:.55;cursor:default}
-#lhsKuraLauncher .kuraReactions summary{display:flex;align-items:center;min-width:62px;min-height:34px}
+#lhsKuraLauncher .kuraPortrait{display:block;width:100%;height:100%;position:relative;background-size:400% 400%;background-repeat:no-repeat}
+#lhsKuraLauncher .kuraPortrait img{display:block;object-fit:contain;width:100%;height:100%}
+#lhsKuraLauncher .kuraPortrait[data-animated="yes"] img{visibility:hidden}
+#lhsKuraLauncher #lhsKuraToggle,#lhsKuraLauncher #lhsKuraExpand{background:#1b4635}
