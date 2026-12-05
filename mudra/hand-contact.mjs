@@ -73,6 +73,20 @@ export function buildContactGate(left,right){
       intersectsTriangles:crosses
     });
   }
+  function contactPairs(pose,thumbOnly=false){
+    refit(l,pose.leftHand);refit(r,pose.rightHand);
+    const pairs={};if(!l.box.intersectsBox(r.box))return pairs;
+    l.tree.bvhcast(r.tree,identity,{intersectsTriangles:(a,b,i,j)=>{
+      const left=l.labels[l.tree.resolveTriangleIndex(i)]||'palm';
+      const right=r.labels[r.tree.resolveTriangleIndex(j)]||'palm';
+      if((!thumbOnly||left==='thumb'||right==='thumb')&&crosses(a,b)){
+        const k=left+':'+right;
+        pairs[k]=(pairs[k]||0)+1;
+      }
+      return false;
+    }});
+    return pairs;
+  }
   function profile(pose){
     refit(l,pose.leftHand);refit(r,pose.rightHand);
     const counts={leftHand:{},rightHand:{}};
@@ -198,5 +212,5 @@ export function buildContactGate(left,right){
       return Number.isFinite(min)?Math.sqrt(min):null;
     });
   }
-  return {measure,intersectsOffset,profile,witnesses,anchorPositions,projectedGap,digitGap};
+  return {contactPairs,measure,intersectsOffset,profile,witnesses,anchorPositions,projectedGap,digitGap};
 }

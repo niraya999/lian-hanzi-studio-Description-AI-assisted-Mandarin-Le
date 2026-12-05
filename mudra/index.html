@@ -38,8 +38,8 @@
           <div class="editor-actions"><label class="field-inline">Hand<select id="handSelect"><option value="left">Left Hand</option><option value="right">Right Hand</option></select></label><label class="field-inline">Finger<select id="fingerSelect"><option value="thumb">Thumb</option><option value="index">Index</option><option value="middle">Middle</option><option value="ring">Ring</option><option value="little">Little</option></select></label></div>
       <div class="control-grid"><fieldset><legend>Selected finger</legend><div id="fingerControls"></div></fieldset><fieldset><legend>Wrist rotation · degrees</legend><div id="wristControls"></div></fieldset><fieldset><legend>Hand position</legend><div id="positionControls"></div></fieldset></div>
       <div class="action-bar"><button id="resetFinger">Reset selected finger</button><button id="resetHand">Reset selected hand</button><button id="resetAll">Reset to Añjali</button><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button><button id="mirror">Mirror pose</button></div>
-      <div class="action-bar"><button class="primary" id="savePose">Save pose</button><button id="addToDeity">Add to Deity</button><button id="exportJson">Export JSON</button><label class="file-button">Import JSON<input type="file" id="importJson"></label><button type="button" id="fixOverlap">Fix Overlap</button><button id="exportGlb">Export master GLB</button><label class="file-button">Load GLB<input type="file" id="importGlb" accept=".glb,.gltf,model/gltf-binary,model/gltf+json"></label></div>
-      <section id="repairPanel" class="repair-panel" aria-label="Fix Overlap status" hidden>
+      <div class="action-bar"><button class="primary" id="savePose">Save pose</button><button id="addToDeity">Add to Deity</button><button id="exportJson">Export JSON</button><label class="file-button">Import JSON<input type="file" id="importJson"></label><button type="button" id="fixOverlap">Fix Overlap</button><button type="button" id="fixThumbs">Fix Thumbs</button><button id="exportGlb">Export master GLB</button><label class="file-button">Load GLB<input type="file" id="importGlb" accept=".glb,.gltf,model/gltf-binary,model/gltf+json"></label></div>
+      <section id="repairPanel" class="repair-panel" aria-label="Contact repair status" hidden>
         <div class="repair-copy" role="status" aria-live="polite" aria-atomic="true"><strong id="repairTitle"></strong><p id="repairDetail"></p></div>
         <progress id="repairProgress" aria-label="Overlap repair is in progress" hidden></progress>
         <button id="cancelOverlap" type="button" hidden>Cancel</button>
@@ -54,6 +54,6 @@
   </main>
   <footer><span>Lian Hanzi Studio</span><span>v0.1 · local preview · no production edit access</span></footer>
   <script src="./deity-drafts.js?v=1"></script>
-  <script type="module" src="./app.js?v=contact-fit-2"></script>
+  <script type="module" src="./app.js?v=thumb-contact-1"></script>
 </body>
 </html>

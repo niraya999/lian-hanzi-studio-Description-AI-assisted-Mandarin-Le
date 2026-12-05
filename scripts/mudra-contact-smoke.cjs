@@ -147,6 +147,26 @@ try{
      assert.equal((await state()).hits,0);
    }
    console.log('Sakyamuni: no widened result applied; cancellation and exact source preservation verified.');
+   await page.locator('#importJson').setInputFiles(process.env.MUDRA_SAKYAMUNI_FIXTURE);
+   await page.getByText(/Pose imported/).waitFor();
+   const oldPairs=await page.evaluate(()=>window.__mudraTest.contactPairs());
+   assert.ok(oldPairs['thumb:thumb']>0);
+   await page.getByRole('button',{name:'Fix Thumbs',exact:true}).click();
+   await page.getByText('Thumbs fixed · other overlaps remain',{exact:true}).waitFor({timeout:17000});
+   const [corrected,newPairs]=await page.evaluate(()=>{
+     const t=window.__mudraTest;return [t.exportShape(),t.contactPairs()];
+   });
+   for(const [k,n] of Object.entries(newPairs)){
+     assert.ok(!k.includes('thumb')&&n<=oldPairs[k],'no thumb crossings or added unrelated crossings');
+   }
+   for(const h of ['leftHand','rightHand']){
+     assert.deepEqual(corrected[h].position,original[h].position);
+     assert.deepEqual(corrected[h].rotation,original[h].rotation);
+     for(const f of ['index','middle','ring','little'])assert.deepEqual(corrected[h].fingers[f],original[h].fingers[f]);
+   }
+   await page.getByRole('button',{name:'Undo',exact:true}).click();
+   assert.deepEqual(await pose(),original);
+   console.log('Sakyamuni: thumb-only repair is mesh-checked; wrists, other fingers and Undo preserved.');
  }
  await page.locator('#resetAll').click();
  assert.equal((await state()).hits,0,'reset provides a safe escape');
