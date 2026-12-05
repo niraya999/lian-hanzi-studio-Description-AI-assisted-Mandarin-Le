@@ -1,4 +1,4 @@
-import { appearanceKey, normalizeAppearance, captureAppearance, applyHandAppearance } from './hand-appearance.mjs?v=1';
+import { appearanceKey, skinToneKey, normalizeAppearance, normalizeSkinTone, captureAppearance, applyHandAppearance, applySkinTone } from './hand-appearance.mjs?v=2';
 import { drawSplitTitles, splitPanels } from './dual-preview.mjs?v=1';
 import { startVideo, supportsVideoExport, videoName } from './video-export.mjs?v=2';
 import { chooseClearance, motionProgress, sameGesture, transitionFrame } from './transition.mjs?v=1';
@@ -23,8 +23,11 @@ const colors = {skin:0xd2aa82, joint:0xd8b18a, nail:0xf0d6be, gold:0xd2ad72};
 let scene, camera, renderer, orbit, modelRoot, rigs={}, resizeObserver, autoRotate=false, skeletonVisible=false, labelsVisible=false, modelReady=Promise.resolve(false), masterHandAsset=null;
 let contacts=null,contactHits=0,contactBlocked=false,contactFailed=false;
 let repairJob=null,importSerial=0,transition=null,videoSerial=0,videoUrl=null,anjaliEdit=null;
-let splitView=false,singleQuickView=null,handAppearance='male';
-try{handAppearance=normalizeAppearance(localStorage.getItem(appearanceKey));}catch{}
+let splitView=false,singleQuickView=null,handAppearance='male',skinTone='warm';
+try{
+  handAppearance=normalizeAppearance(localStorage.getItem(appearanceKey));
+  skinTone=normalizeSkinTone(localStorage.getItem(skinToneKey));
+}catch{}
 const splitCameras=[],viewportSize=new THREE.Vector2();
 const anjaliStartKey='lhs-vajra-mudra-anjali-start-v1';
 let activeHand='left', activeFinger='thumb', undoStack=[], redoStack=[], pointerEdit=false;
@@ -123,7 +126,10 @@ function init3d(){
       masterHandAsset=asset;
       rigs.left=buildAnatomicalHand('left',asset.scene);
       rigs.right=buildAnatomicalHand('right',asset.scene);
-      for(const rig of Object.values(rigs))applyHandAppearance(rig,handAppearance);
+      for(const rig of Object.values(rigs)){
+        applyHandAppearance(rig,handAppearance);
+        applySkinTone(rig,skinTone);
+      }
       applyPose(pose); updateControls();
       try{
         const {buildContactGate}=await import('./hand-contact.mjs?v=10');
@@ -233,9 +239,25 @@ function changeAppearance(value){
     $('#appearanceStatus').textContent='Hand appearance changed for this session.';
   }
 }
+function changeSkinTone(value){
+  const chooser=$('#skinTone');
+  if(repairJob||transition){chooser.value=skinTone;return;}
+  const next=normalizeSkinTone(value);
+  if(next===skinTone)return;
+  skinTone=next;
+  for(const rig of Object.values(rigs))applySkinTone(rig,next);
+  try{
+    localStorage.setItem(skinToneKey,next);
+    $('#appearanceStatus').textContent='Skin tone saved on this device.';
+  }catch{
+    $('#appearanceStatus').textContent='Skin tone changed for this session.';
+  }
+}
 function attachControls(){
   $('#handAppearance').value=handAppearance;
   $('#handAppearance').onchange=event=>changeAppearance(event.target.value);
+  $('#skinTone').value=skinTone;
+  $('#skinTone').onchange=event=>changeSkinTone(event.target.value);
   $('#handSelect').addEventListener('change',e=>{activeHand=e.target.value;updateControls()});$('#fingerSelect').addEventListener('change',e=>{activeFinger=e.target.value;updateControls()});
   renderSliderGroup('#fingerControls',[{key:'spread',label:'Spread',...spreadLimit},...limitsFor(activeFinger).map((limit,i)=>({key:`flex${i}`,...limit}))]);
   renderSliderGroup('#wristControls',['x','y','z'].map(k=>({key:`w${k}`,label:`Rotate ${k.toUpperCase()}`,min:k==='y'?-90:-180,max:k==='y'?90:180,axis:'°'})));
@@ -1392,7 +1414,7 @@ function testJointDirection(side,digit,index){
   const axis=child?.position.clone()??b.position.clone().applyQuaternion(r.restRotations[digit][index].clone().invert());
   return b.localToWorld(axis).sub(b.getWorldPosition(new THREE.Vector3())).normalize().toArray();
 }
-window.__mudraTest={appearance:()=>handAppearance,appearanceScale:side=>rigs[side].fit.scale.toArray(),contactReport:()=>contactReport(pose),contactPairs:()=>contacts?.contactPairs(pose),digitAlignment:f=>digitAlignment(pose,f),compactFit:q=>{const p=snapshot();applyPose(q,true);const g=compactFitGuard(q,contacts.profile(q));applyPose(p,true);return g?{original:g.original,actual:g.sample(),pass:g.accept()}:null},contactProfile:()=>contacts?.profile(pose),contactWitnesses:()=>contacts?.witnesses(pose),contactAnchors:w=>contacts?.anchorPositions(w),contactState:()=>({ready:Boolean(contacts),hits:contactHits,blocked:contactBlocked,failed:contactFailed}),editWithContact,jointDirection:testJointDirection,defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigReflection:side=>rigs[side]?.fit.scale.x, sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
+window.__mudraTest={appearance:()=>handAppearance,skinTone:()=>skinTone,skinColor:side=>rigs[side].appearance.materials[0].material.color.toArray(),appearanceScale:side=>rigs[side].fit.scale.toArray(),contactReport:()=>contactReport(pose),contactPairs:()=>contacts?.contactPairs(pose),digitAlignment:f=>digitAlignment(pose,f),compactFit:q=>{const p=snapshot();applyPose(q,true);const g=compactFitGuard(q,contacts.profile(q));applyPose(p,true);return g?{original:g.original,actual:g.sample(),pass:g.accept()}:null},contactProfile:()=>contacts?.profile(pose),contactWitnesses:()=>contacts?.witnesses(pose),contactAnchors:w=>contacts?.anchorPositions(w),contactState:()=>({ready:Boolean(contacts),hits:contactHits,blocked:contactBlocked,failed:contactFailed}),editWithContact,jointDirection:testJointDirection,defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigReflection:side=>rigs[side]?.fit.scale.x, sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
 init3d();
 const initialPanel=location.hash.slice(1);
 if(initialPanel==='viewer'||Array.from(document.querySelectorAll('.tab')).some(t=>t.dataset.panel===initialPanel))openPanel(initialPanel);

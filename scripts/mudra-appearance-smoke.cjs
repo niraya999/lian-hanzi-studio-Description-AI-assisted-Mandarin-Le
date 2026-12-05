@@ -47,7 +47,7 @@ assert.equal(defaultFemale.pose.mudraId,defaultMale.pose.mudraId);
 await page.locator('.scene-wrap').screenshot({path:'/tmp/mudra-female-anjali.png'});
 assert.equal(await page.evaluate(()=>localStorage.getItem('lhs-vajra-mudra-pose-v1')),null);
 assert.deepEqual(errors,[]);
-console.log('PASS: Male/Female, real skinned dimensions, rose finish in preview and export, stable pose, cache and appearance persistence');
+console.log('PASS: Male/Female, real skinned dimensions, natural finish in preview and export, stable pose, cache and appearance persistence');
 console.log('Built-in Añjali crossing hits',defaultMale.contacts,defaultFemale.contacts);
 }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exit(1);});

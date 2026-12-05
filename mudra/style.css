@@ -64,3 +64,5 @@
 .appearance-setting small{display:block;color:var(--muted);margin-top:3px;font-size:12px}
 .appearance-setting select{min-height:44px;padding:5px 8px}
 #appearanceStatus:empty{display:none}
+
+.appearance-setting select{min-width:94px}
