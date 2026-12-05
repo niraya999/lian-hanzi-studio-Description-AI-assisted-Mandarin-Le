@@ -52,3 +52,10 @@
 .anjali-edit-panel{border:1px solid #927747;border-radius:12px;background:#302a23;padding:10px 12px;margin:0 0 10px}
 .anjali-edit-panel p{margin:4px 0 8px;font-size:12px}
 .anjali-edit-panel .action-bar{margin:0}
+
+.quick-views #splitView{min-height:44px}
+.split-camera-labels:not([hidden]){position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;pointer-events:none}
+.split-camera-labels>div{padding:7px 8px}
+.split-camera-labels>div+div{border-left:1px solid #8e7751}
+.split-camera-labels span{display:inline-block;padding:3px 7px;background:#161719;color:#ead8b4;font-size:12px;font-weight:600}
+.scene-wrap.is-dual .scene-corner,.scene-wrap.is-dual #jointLabels{display:none}

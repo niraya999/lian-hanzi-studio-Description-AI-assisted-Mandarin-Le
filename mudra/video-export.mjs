@@ -21,12 +21,15 @@ export function supportsVideoExport(){
 }
 
 // Only local pixels from the 3D canvas: no screen share, audio, or uploads.
-export function startVideo(source){
+export function startVideo(source,overlay=null){
   const canvas=document.createElement('canvas');
   Object.assign(canvas,videoSize(source.width,source.height));
   const ctx=canvas.getContext('2d',{alpha:false});
   if(!ctx)throw new Error('Video canvas unavailable.');
-  const draw=()=>ctx.drawImage(source,0,0,canvas.width,canvas.height);
+  const draw=()=>{
+    ctx.drawImage(source,0,0,canvas.width,canvas.height);
+    overlay?.(ctx,canvas.width,canvas.height);
+  };
   draw();
   const stream=canvas.captureStream(30);
   const closeTracks=()=>stream.getTracks().forEach(track=>track.stop());

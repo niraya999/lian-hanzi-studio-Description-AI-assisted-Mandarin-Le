@@ -1,4 +1,5 @@
-import { startVideo, supportsVideoExport, videoName } from './video-export.mjs?v=1';
+import { drawSplitTitles, splitPanels } from './dual-preview.mjs?v=1';
+import { startVideo, supportsVideoExport, videoName } from './video-export.mjs?v=2';
 import { chooseClearance, motionProgress, sameGesture, transitionFrame } from './transition.mjs?v=1';
 import { counts, total, hands, eligibleControls, localAcceptance, jointTrials, weaveTrials } from './local-contact-repair.mjs?v=2';
 import { acceptsThumbRepair, isThumbPair, thumbCandidates } from './thumb-repair.mjs?v=2';
@@ -21,6 +22,8 @@ const colors = {skin:0xd2aa82, joint:0xd8b18a, nail:0xf0d6be, gold:0xd2ad72};
 let scene, camera, renderer, orbit, modelRoot, rigs={}, resizeObserver, autoRotate=false, skeletonVisible=false, labelsVisible=false, modelReady=Promise.resolve(false), masterHandAsset=null;
 let contacts=null,contactHits=0,contactBlocked=false,contactFailed=false;
 let repairJob=null,importSerial=0,transition=null,videoSerial=0,videoUrl=null,anjaliEdit=null;
+let splitView=false,singleQuickView=null;
+const splitCameras=[],viewportSize=new THREE.Vector2();
 const anjaliStartKey='lhs-vajra-mudra-anjali-start-v1';
 let activeHand='left', activeFinger='thumb', undoStack=[], redoStack=[], pointerEdit=false;
 
@@ -85,6 +88,13 @@ function init3d(){
   try{
     scene=new THREE.Scene(); scene.background=new THREE.Color(0x17181a);
     camera=new THREE.PerspectiveCamera(35,1,.05,100); camera.position.set(0,.05,4.7);
+    const splitTarget=new THREE.Vector3(0,.05,0);
+    for(const key of ['front','left']){
+      const view=new THREE.PerspectiveCamera(35,1,.05,100);
+      view.position.copy(splitTarget).add(new THREE.Vector3(...cameraDirections[key]).normalize().multiplyScalar(4.95));
+      view.lookAt(splitTarget);
+      splitCameras.push(view);
+    }
     renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});
     renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.7)); renderer.outputColorSpace=THREE.SRGBColorSpace;
     renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.15;
@@ -110,7 +120,7 @@ function init3d(){
         contacts=buildContactGate(rigs.left,rigs.right);
         contactHits=contacts.measure(pose,true);
       }catch(err){contacts=null;contactFailed=true;console.warn('Hand collision check unavailable',err);}
-      $('#sceneLoader').hidden=true; $('#playTransition').disabled=false; $('#exportTransition').disabled=false; $('#editAnjaliStart').disabled=false; updateCollision();
+      $('#sceneLoader').hidden=true; $('#playTransition').disabled=false; $('#exportTransition').disabled=false; $('#editAnjaliStart').disabled=false; $('#splitView').disabled=false; updateCollision();
       return true;
     }).catch(err=>{
       console.error(err); $('#sceneLoader').hidden=true; $('#sceneError').hidden=false;
@@ -214,13 +224,14 @@ function attachControls(){
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&transition)endTransition(transition.recording?'Video export cancelled.':'Preview stopped.');});
   $('#cancelOverlap').onclick=()=>{if(repairJob)repairJob.cancelled=true;};
   $('#savePose').onclick=savePose;$('#exportJson').onclick=exportJson;$('#importJson').onchange=importJson;$('#exportGlb').onclick=exportGlb;$('#importGlb').onchange=importGlb;
-  $('#resetCamera').onclick=()=>setView(defaultCamera);$('#autoRotate').onclick=()=>{autoRotate=!autoRotate;orbit.autoRotate=autoRotate;orbit.autoRotateSpeed=.55;$('#autoRotate').setAttribute('aria-pressed',String(autoRotate));$('#autoRotate span').textContent=autoRotate?'On':'Off'};
+  $('#resetCamera').onclick=()=>{setSplitView(false);setView(defaultCamera);};$('#autoRotate').onclick=()=>{autoRotate=!autoRotate;orbit.autoRotate=autoRotate;orbit.autoRotateSpeed=.55;$('#autoRotate').setAttribute('aria-pressed',String(autoRotate));$('#autoRotate span').textContent=autoRotate?'On':'Off'};
   $('#toggleSkeleton').onclick=()=>{skeletonVisible=!skeletonVisible;Object.values(rigs).forEach(r=>r.markers.forEach(m=>m.visible=skeletonVisible));$('#toggleSkeleton').setAttribute('aria-pressed',String(skeletonVisible));$('#toggleSkeleton').textContent=skeletonVisible?'Hide skeleton':'Show skeleton'};
   $('#toggleLabels').onclick=()=>{labelsVisible=!labelsVisible;labelHost.hidden=!labelsVisible;$('#toggleLabels').setAttribute('aria-pressed',String(labelsVisible));$('#toggleLabels').textContent=labelsVisible?'Hide joint labels':'Show joint labels';refreshLabels()};
   $('#fullscreen').onclick=async()=>{if(!document.fullscreenElement)await $('.scene-wrap').requestFullscreen?.();else await document.exitFullscreen?.()};
   document.addEventListener('fullscreenchange',()=>{document.body.classList.toggle('is-fullscreen',!!document.fullscreenElement);resize()});
   $('#reduceMotion').onchange=e=>{orbit.autoRotate=autoRotate&&!e.target.checked};$('#contactWarnings').onchange=updateCollision;
-  document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
+  $('#splitView').onclick=()=>setSplitView(!splitView);
+  document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{setSplitView(false);setView(b.dataset.view);});
   updateControls();
 }
 function renderSliderGroup(container,items){const el=$(container);el.innerHTML=items.map(c=>`<label class="range-row"><span>${c.label}</span><input type="range" data-control="${c.key}" min="${c.min}" max="${c.max}" step="${c.step||1}"><output></output></label>`).join('')}
@@ -231,7 +242,38 @@ function updateControls(){$('#poseName').textContent=pose.name||'Custom pose';co
   el.setAttribute('aria-label',limit.label);
 }let v=k==='spread'?f.spread:k.startsWith('flex')?f.flex[Number(k.slice(4))]:k.startsWith('w')?d.rotation[k[1]]:d.position[k[1]];el.value=v;el.nextElementSibling.value=k.startsWith('p')?Number(v).toFixed(2):`${Math.round(v)}°`})}
 function mutate(fn){pushUndo();fn();updateHistoryButtons()}
-function reflectQuickView(view){document.querySelectorAll('.quick-views [data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)))}
+function reflectQuickView(view){
+  singleQuickView=view;
+  document.querySelectorAll('.quick-views [data-view]').forEach(b=>b.setAttribute('aria-pressed',String(!splitView&&b.dataset.view===view)));
+}
+function setSplitView(value){
+  if(!orbit||transition?.recording||repairJob||splitView===value)return;
+  splitView=value;
+  orbit.enabled=!value;
+  $('#splitView').setAttribute('aria-pressed',String(value));
+  $('#splitCameraLabels').hidden=!value;
+  $('.studio-preview .scene-wrap').classList.toggle('is-dual',value);
+  reflectQuickView(singleQuickView);
+}
+function renderViewport(){
+  if(!splitView){renderer.render(scene,camera);return;}
+  renderer.getSize(viewportSize);
+  const w=viewportSize.x,h=viewportSize.y;
+  if(w<2||h<1)return;
+  renderer.setScissorTest(true);
+  try{
+    splitPanels(w,h).forEach((p,index)=>{
+      const lens=splitCameras[index],aspect=p.width/p.height;
+      if(lens.aspect!==aspect){lens.aspect=aspect;lens.updateProjectionMatrix();}
+      renderer.setViewport(p.x,p.y,p.width,p.height);
+      renderer.setScissor(p.x,p.y,p.width,p.height);
+      renderer.render(scene,lens);
+    });
+  }finally{
+    renderer.setScissorTest(false);
+    renderer.setViewport(0,0,w,h);
+  }
+}
 function setView(view){const target=new THREE.Vector3(0,.05,0),dist=camera.position.distanceTo(orbit.target);if(!Object.hasOwn(cameraDirections,view))view=defaultCamera;camera.position.copy(target).add(new THREE.Vector3(...cameraDirections[view]).normalize().multiplyScalar(dist));camera.up.set(0,1,0);if(view==='top'||view==='bottom')camera.up.set(0,0,-1);camera.lookAt(target);orbit.target.copy(target);orbit.update();pose.cameraPreset=view;reflectQuickView(view)}
 function resize(){if(!renderer||!sceneHost||transition?.recording)return;const w=sceneHost.clientWidth,h=sceneHost.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
 function animate(now){
@@ -241,7 +283,15 @@ function animate(now){
   let exportReady=false;
   if(active){
     active.startedAt??=now;
-    const delta=now-active.startedAt,progress=motionProgress(delta);
+    let delta=now-active.startedAt;
+    if(active.recording&&splitView){
+      // Slow the recorded motion on devices that cannot draw both cameras at
+      // full speed, rather than skipping large portions of the transition.
+      active.recordTime=(active.recordTime??0)+Math.min(60,Math.max(0,now-(active.previousFrame??now)));
+      active.previousFrame=now;
+      delta=active.recordTime;
+    }
+    const progress=motionProgress(delta);
     if(progress>=1&&!active.recording)endTransition('Current pose reached.');
     else renderPoseFrame(transitionFrame(active.start,active.end,progress,active.clearance));
     if(active.recording&&progress>=1){
@@ -249,7 +299,9 @@ function animate(now){
       exportReady=now-active.firstEndAt>=550;
     }
   }
-  orbit.update();renderer.render(scene,camera);if(labelsVisible)positionLabels();
+  if(!splitView)orbit.update();
+  renderViewport();
+  if(labelsVisible&&!splitView)positionLabels();
   if(active?.recording){
     try{
       active.recording.draw();
@@ -293,15 +345,15 @@ function playTransition(wantsVideo){
     try{
       job.orbit={enabled:orbit.enabled,autoRotate:orbit.autoRotate};
       orbit.enabled=false;orbit.autoRotate=false;
-      renderer.render(scene,camera);
-      job.recording=startVideo(renderer.domElement);
+      renderViewport();
+      job.recording=startVideo(renderer.domElement,splitView?drawSplitTitles:null);
     }catch{
       if(job.orbit)Object.assign(orbit,job.orbit);
       renderPoseFrame(pose);
       status.textContent='Video export could not start. Try in Chrome or Edge.';
       return;
     }
-    job.cameraButtons=[...document.querySelectorAll('.studio-preview [data-view]')].filter(b=>!b.disabled);
+    job.cameraButtons=[...document.querySelectorAll('.studio-preview [data-view], #splitView')].filter(b=>!b.disabled);
     job.cameraButtons.forEach(b=>b.disabled=true);
     job.recording.done.then(result=>{
       if(serial!==videoSerial||job.cancelled)return;
@@ -354,7 +406,7 @@ function beginAnjaliEdit(){
   if(anjaliEdit||transition||repairJob||!rigs.left||!rigs.right)return;
   const disabled=['#savePose','#addToDeity','#exportJson','#exportGlb','#importGlb','#playTransition','#exportTransition','#editAnjaliStart']
     .map($).filter(el=>!el.disabled);
-  const view= document.querySelector('.quick-views [data-view][aria-pressed="true"]')?.dataset.view??null;
+  const view=singleQuickView;
   anjaliEdit={end:snapshot(),undoStack,redoStack,disabled,view,
     camera:{position:camera.position.clone(),up:camera.up.clone(),target:orbit.target.clone()},
     saveStatus:$('#saveStatus').textContent};
