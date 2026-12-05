@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#111214">
   <title>Vajra Mudra Studio · LHS</title>
-  <link rel="stylesheet" href="./style.css?v=anjali-view-1">
+  <link rel="stylesheet" href="./style.css?v=repair-progress-1">
   <script type="importmap">
     {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
   </script>
@@ -39,6 +39,11 @@
       <div class="control-grid"><fieldset><legend>Selected finger</legend><div id="fingerControls"></div></fieldset><fieldset><legend>Wrist rotation · degrees</legend><div id="wristControls"></div></fieldset><fieldset><legend>Hand position</legend><div id="positionControls"></div></fieldset></div>
       <div class="action-bar"><button id="resetFinger">Reset selected finger</button><button id="resetHand">Reset selected hand</button><button id="resetAll">Reset to Añjali</button><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button><button id="mirror">Mirror pose</button></div>
       <div class="action-bar"><button class="primary" id="savePose">Save pose</button><button id="addToDeity">Add to Deity</button><button id="exportJson">Export JSON</button><label class="file-button">Import JSON<input type="file" id="importJson"></label><button type="button" id="fixOverlap">Fix Overlap</button><button id="exportGlb">Export master GLB</button><label class="file-button">Load GLB<input type="file" id="importGlb" accept=".glb,.gltf,model/gltf-binary,model/gltf+json"></label></div>
+      <section id="repairPanel" class="repair-panel" aria-label="Fix Overlap status" hidden>
+        <div class="repair-copy" role="status" aria-live="polite" aria-atomic="true"><strong id="repairTitle"></strong><p id="repairDetail"></p></div>
+        <progress id="repairProgress" aria-label="Overlap repair is in progress" hidden></progress>
+        <button id="cancelOverlap" type="button" hidden>Cancel</button>
+      </section>
       <p class="notice" id="jointLimitStatus" role="status" hidden></p><p class="notice" id="saveStatus" role="status">Saved poses stay in this browser on this device.</p><p class="collision" id="collisionNotice" role="status" hidden></p>
           <details class="view-tools"><summary>Camera & view controls</summary><div class="camera-actions"><div class="view-grid"><button data-view="three-quarter">Front ¾</button><button data-view="back">Back</button><button data-view="left">Left</button><button data-view="right">Right</button><button data-view="top">Top</button><button data-view="bottom">Bottom</button></div><button class="wide" id="resetCamera">Reset camera</button><button class="wide" id="autoRotate" aria-pressed="false">Auto rotate <span>Off</span></button><button class="wide" id="toggleSkeleton" aria-pressed="false">Show skeleton</button><button class="wide" id="toggleLabels" aria-pressed="false">Show joint labels</button><button class="wide" id="fullscreen">Fullscreen</button></div></details>
         </div>
@@ -49,6 +54,6 @@
   </main>
   <footer><span>Lian Hanzi Studio</span><span>v0.1 · local preview · no production edit access</span></footer>
   <script src="./deity-drafts.js?v=1"></script>
-  <script type="module" src="./app.js?v=touch-safe-1"></script>
+  <script type="module" src="./app.js?v=repair-progress-1"></script>
 </body>
 </html>

@@ -81,12 +81,33 @@ try{
    await page.locator('#importJson').setInputFiles(process.env.MUDRA_SAKYAMUNI_FIXTURE);
    await page.getByText(/This draft already overlaps/).waitFor();
    const original=await pose();
+   // While a real, complex pose is being repaired, the browser can paint the
+   // progress panel, remain responsive, and restore the pose on cancellation.
+   await page.evaluate(()=>{
+     const panel=document.querySelector('#repairPanel'),title=document.querySelector('#repairTitle');
+     const observer=new MutationObserver(()=>{
+       if(title.textContent.includes('Step 2 of 3')){
+         observer.disconnect();
+         requestAnimationFrame(()=>{
+           window.__visibleRepairBar=!document.querySelector('#repairProgress').hidden;
+           document.querySelector('#cancelOverlap').click();
+         });
+       }
+     });
+     observer.observe(panel,{subtree:true,childList:true,attributes:true});
+   });
    await page.getByRole('button',{name:'Fix Overlap'}).click();
-   await page.getByText(/Overlap fixed and checked|Pose kept. Adjust the crossing/).waitFor();
+   await page.getByText('Cancelled · pose unchanged').waitFor();
+   assert.equal(await page.evaluate(()=>window.__visibleRepairBar),true);
+   assert.deepEqual(await pose(),original,'cancellation restores the exact imported geometry');
+   assert.equal(await page.locator('#repairProgress').isVisible(),false);
+   await page.getByRole('button',{name:'Fix Overlap'}).click();
+   await page.locator('#repairTitle').getByText(/Overlap fixed and checked|Pose unchanged/).waitFor();
    const after=await pose(),result=await state();
    if(result.hits){
      assert.deepEqual(after,original,'severe Sakyamuni overlap is never solved by silently pulling the hands far apart');
-     console.log('Sakyamuni: deep crossings reported without changing the pose.');
+     assert.match(await page.locator('#repairDetail').textContent(),/crossing areas:/);
+     console.log('Sakyamuni: progress and cancellation verified; final crossing areas shown with pose unchanged.');
    }else{
      for(const side of ['leftHand','rightHand']){
        const d=['x','y','z'].map(k=>after[side].position[k]-original[side].position[k]);

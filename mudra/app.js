@@ -1,4 +1,4 @@
-import { findOverlapRepair } from './overlap-fix.mjs?v=2';
+import { scanOverlapRepair } from './overlap-fix.mjs?v=3';
 import { matteSkin } from './skin-finish.mjs?v=1';
 import { digits as fingers, limitsFor, spreadLimit, enforceFingerLimits } from './joint-limits.mjs?v=1';
 import * as THREE from 'three';
@@ -13,6 +13,7 @@ const labels = {thumb:'Thumb',index:'Index',middle:'Middle',ring:'Ring',little:'
 const colors = {skin:0xd2aa82, joint:0xd8b18a, nail:0xf0d6be, gold:0xd2ad72};
 let scene, camera, renderer, orbit, modelRoot, rigs={}, resizeObserver, autoRotate=false, skeletonVisible=false, labelsVisible=false, modelReady=Promise.resolve(false), masterHandAsset=null;
 let contacts=null,contactHits=0,contactBlocked=false,contactFailed=false;
+let repairJob=null,importSerial=0;
 let activeHand='left', activeFinger='thumb', undoStack=[], redoStack=[], pointerEdit=false;
 
 // Built-in editing preset, separate from the unverified Di Mu reference.
@@ -166,8 +167,8 @@ function applyPose(next,probe=false){
 function snapshot(){return structuredClone(pose)}
 function pushUndo(){undoStack.push(snapshot()); if(undoStack.length>80)undoStack.shift();redoStack=[]; updateHistoryButtons()}
 function updateHistoryButtons(){$('#undo').disabled=!undoStack.length;$('#redo').disabled=!redoStack.length}
-function undo(){if(!undoStack.length)return;redoStack.push(snapshot());applyPose(undoStack.pop());$('#saveStatus').textContent='Previous pose restored.';updateControls();updateHistoryButtons()}
-function redo(){if(!redoStack.length)return;undoStack.push(snapshot());applyPose(redoStack.pop());$('#saveStatus').textContent='Redo applied.';updateControls();updateHistoryButtons()}
+function undo(){if(!undoStack.length||repairJob)return;$('#repairPanel').hidden=true;redoStack.push(snapshot());applyPose(undoStack.pop());$('#saveStatus').textContent='Previous pose restored.';updateControls();updateHistoryButtons()}
+function redo(){if(!redoStack.length||repairJob)return;$('#repairPanel').hidden=true;undoStack.push(snapshot());applyPose(redoStack.pop());$('#saveStatus').textContent='Redo applied.';updateControls();updateHistoryButtons()}
 function attachControls(){
   $('#handSelect').addEventListener('change',e=>{activeHand=e.target.value;updateControls()});$('#fingerSelect').addEventListener('change',e=>{activeFinger=e.target.value;updateControls()});
   renderSliderGroup('#fingerControls',[{key:'spread',label:'Spread',...spreadLimit},...limitsFor(activeFinger).map((limit,i)=>({key:`flex${i}`,...limit}))]);
@@ -176,9 +177,10 @@ function attachControls(){
   document.querySelectorAll('.range-row input').forEach(el=>{el.addEventListener('pointerdown',()=>{if(!pointerEdit){pushUndo();pointerEdit=true}});el.addEventListener('input',()=>applyControl(el));el.addEventListener('change',()=>{pointerEdit=false})});
   $('#resetFinger').onclick=()=>mutate(()=>{const next=snapshot();next[`${activeHand}Hand`].fingers[activeFinger]={spread:0,flex:[0,0,0]};editWithContact(next);updateControls()});
   $('#resetHand').onclick=()=>mutate(()=>{const next=snapshot();next[`${activeHand}Hand`]=defaultPose()[`${activeHand}Hand`];editWithContact(next);updateControls()});
-  $('#resetAll').onclick=()=>mutate(()=>{applyPose(defaultPose());setView(defaultCamera);updateControls()});$('#undo').onclick=undo;$('#redo').onclick=redo;
+  $('#resetAll').onclick=()=>mutate(()=>{$('#repairPanel').hidden=true;applyPose(defaultPose());setView(defaultCamera);updateControls()});$('#undo').onclick=undo;$('#redo').onclick=redo;
   $('#mirror').onclick=()=>mutate(()=>{const next=snapshot(),src=next[`${activeHand}Hand`],dest=next[`${activeHand==='left'?'right':'left'}Hand`];dest.position={x:-src.position.x,y:src.position.y,z:src.position.z};dest.rotation={x:src.rotation.x,y:-src.rotation.y,z:-src.rotation.z};dest.fingers=Object.fromEntries(fingers.map(f=>[f,{spread:-src.fingers[f].spread,flex:[...src.fingers[f].flex]}]));editWithContact(next);updateControls()});
   $('#fixOverlap').onclick=fixOverlap;
+  $('#cancelOverlap').onclick=()=>{if(repairJob)repairJob.cancelled=true;};
   $('#savePose').onclick=savePose;$('#exportJson').onclick=exportJson;$('#importJson').onchange=importJson;$('#exportGlb').onclick=exportGlb;$('#importGlb').onchange=importGlb;
   $('#resetCamera').onclick=()=>setView(defaultCamera);$('#autoRotate').onclick=()=>{autoRotate=!autoRotate;orbit.autoRotate=autoRotate;orbit.autoRotateSpeed=.55;$('#autoRotate').setAttribute('aria-pressed',String(autoRotate));$('#autoRotate span').textContent=autoRotate?'On':'Off'};
   $('#toggleSkeleton').onclick=()=>{skeletonVisible=!skeletonVisible;Object.values(rigs).forEach(r=>r.markers.forEach(m=>m.visible=skeletonVisible));$('#toggleSkeleton').setAttribute('aria-pressed',String(skeletonVisible));$('#toggleSkeleton').textContent=skeletonVisible?'Hide skeleton':'Show skeleton'};
@@ -212,7 +214,8 @@ function updateCollision(){
   notice.hidden=!message||(!contactFailed&&!$('#contactWarnings').checked);
 }
 function editWithContact(target){
-  if(!contacts)return;
+  if(!contacts||repairJob)return;
+  $('#repairPanel').hidden=true;
   const start=snapshot();
   let steps=1;
   const lerp=(a,b,t)=>a+(b-a)*t;
@@ -266,20 +269,21 @@ function penetrationLabels(profile){
     .slice(0,2)
     .map(digit=>(side==='leftHand'?'Left ':'Right ')+digit)).join(', ');
 }
-function localOverlapRepair(start,profile){
+function* localOverlapRepair(start,profile){
   const eligible=['leftHand','rightHand'].flatMap(side=>Object.keys(profile[side]||{})
     .filter(digit=>fingers.includes(digit))
     .sort((a,b)=>profile[side][b]-profile[side][a]).slice(0,2).map(digit=>[side,digit]));
-  const attempt=q=>{
+  function* attempt(q){
     applyPose(q,true);
     const exact=snapshot();
-    return findOverlapRepair(exact,delta=>contacts.intersectsOffset(exact,delta),.11);
-  };
-  let first=attempt(start);
+    return yield* scanOverlapRepair(exact,delta=>contacts.intersectsOffset(exact,delta),.11);
+  }
+  let first=yield* attempt(start);
   if(first.status!=='blocked')return first;
   let working=start,score=contacts.measure(pose,true),changed=false;
   if(!eligible.length)return first;
   for(let round=0;round<3;round++){
+    yield {detail:`Adjusting crossing fingers · pass ${round+1} of 3`};
     let best=null,bestScore=score;
     for(const [hand,digit] of eligible)for(const ch of ['spread',0,1,2]){
       const original=start[hand].fingers[digit],value=ch==='spread'?original.spread:original.flex[ch];
@@ -291,6 +295,7 @@ function localOverlapRepair(start,profile){
         const val=Math.max(limit.min,value-offset,Math.min(limit.max,value+offset,v+sign*offset));
         if(v===val)continue;
         if(ch==='spread')d.spread=val;else d.flex[ch]=val;
+        yield;
         applyPose(next,true);
         const count=contacts.measure(pose,true);
         if(count<bestScore){best=snapshot();bestScore=count;}
@@ -298,55 +303,106 @@ function localOverlapRepair(start,profile){
     }
     if(!best)break;
     working=best;score=bestScore;changed=true;
-    const result=attempt(working);
+    const result=yield* attempt(working);
     if(result.status!=='blocked')return {...result,status:'fixed',pose:result.pose||working,local:changed};
   }
   return first;
 }
+const nextRepairPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+function renderRepair(state,title,detail){
+  const panel=$('#repairPanel'),running=state==='running';
+  panel.hidden=false;panel.dataset.state=state;
+  $('#repairTitle').textContent=title;
+  $('#repairDetail').textContent=detail;
+  $('#repairProgress').hidden=!running;
+  $('#cancelOverlap').hidden=!running;
+}
+async function solveVisible(start,profile,job){
+  const search=localOverlapRepair(start,profile);
+  for(;;){
+    const frame=performance.now();
+    do{
+      if(job.cancelled)return {status:'cancelled'};
+      if(performance.now()>job.deadline)return {status:'timeout'};
+      const step=search.next();
+      if(step.done)return step.value;
+      if(step.value?.detail)renderRepair('running','Step 2 of 3 · Trying small adjustments',step.value.detail);
+    }while(performance.now()-frame<12);
+    const probe=snapshot();
+    applyPose(start,true); // Only the untouched model is shown between search frames.
+    await nextRepairPaint();
+    if(job.cancelled)return {status:'cancelled'};
+    if(performance.now()>job.deadline)return {status:'timeout'};
+    applyPose(probe,true);
+  }
+}
 async function fixOverlap(){
-  const button=$('#fixOverlap'),status=$('#saveStatus');
+  if(repairJob)return;
   if(!contacts){
-    status.textContent='Hand contact check is not available yet. Wait for the model, or reload this page.';
+    renderRepair('warning','Contact check unavailable','Wait for the hand model to finish loading, or reload Studio.');
     return;
   }
-  button.disabled=true;status.textContent='Checking and fixing overlap…';
-  let rollback=null,originalHits=0;
+  const start=snapshot(),originalHits=contactHits;
+  const job={cancelled:false,deadline:performance.now()+18000};repairJob=job;++importSerial;
+  const disabled=[...document.querySelectorAll('.studio-editor button, .studio-editor input, .studio-editor select, .studio-preview button')]
+    .filter(el=>el.id!=='cancelOverlap'&&!el.disabled);
+  disabled.forEach(el=>el.disabled=true);
+  const clearOriginal=()=>{
+    applyPose(start,true);
+    contactHits=originalHits;contactBlocked=false;
+    refreshLabels();updateControls();updateCollision();
+  };
+  const stop=()=>{
+    clearOriginal();
+    renderRepair('unchanged','Cancelled · pose unchanged','The original pose was kept.');
+  };
+  const showWorking=(title,detail)=>renderRepair('running',title,detail);
   try{
-    await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
-    const start=snapshot();
-    rollback=start;originalHits=contactHits;
+    showWorking('Step 1 of 3 · Checking contact','Looking for surfaces that cross. Touching fingers are allowed.');
+    const panel=$('#repairPanel');
+    if(panel.getBoundingClientRect().bottom>innerHeight-8)panel.scrollIntoView({block:'nearest'});
+    await nextRepairPaint();
+    if(job.cancelled){stop();return;}
     if(!contacts.measure(start)){
       contactBlocked=false;contactHits=0;updateCollision();
-      status.textContent='No penetration detected. Touching fingers are allowed; the pose is unchanged.';
+      renderRepair('unchanged','No penetration detected','Touching fingers are allowed; the pose is unchanged.');
       return;
     }
+    showWorking('Step 2 of 3 · Trying small adjustments','Testing nearby positions without pulling the hands apart.');
+    await nextRepairPaint();
+    if(job.cancelled){stop();return;}
     const profile=contacts.profile(start);
-    const result=localOverlapRepair(start,profile);
-    if(result.status==='blocked'){
-      applyPose(start);updateControls();
+    const result=await solveVisible(start,profile,job);
+    if(result.status==='cancelled'||job.cancelled){stop();return;}
+    clearOriginal();
+    if(result.status==='blocked'||result.status==='timeout'){
       const locations=penetrationLabels(profile);
-      status.textContent=locations?'Pose kept. Adjust the crossing areas: '+locations+'.':'Pose kept. Move the crossing areas slightly and check again.';
+      const reason=result.status==='timeout'?'The check reached its time limit.':'No safe small correction was found.';
+      renderRepair('warning','Pose unchanged',reason+(locations?' Adjust the crossing areas: '+locations+'.':' Move the crossing areas slightly and check again.'));
       return;
     }
-    applyPose(result.pose,true);
-    const remaining=contacts.measure(pose);
-    if(remaining){
-      applyPose(start);updateControls();
-      status.textContent='The adjusted pose did not pass the contact check. The original pose was restored.';
+    showWorking('Step 3 of 3 · Verifying','Checking the adjusted pose before applying it.');
+    await nextRepairPaint();
+    if(job.cancelled){stop();return;}
+    applyPose(result.pose||start,true);
+    if(contacts.measure(pose)){
+      clearOriginal();
+      renderRepair('warning','Pose unchanged','The adjustment did not pass the final contact check.');
       return;
     }
-    // Record the original only after verification, so Undo restores it exactly.
     undoStack.push(start);if(undoStack.length>80)undoStack.shift();redoStack=[];
-    contactHits=0;contactBlocked=false;rollback=null;
-    refreshLabels();updateControls();updateHistoryButtons();updateCollision();
-    status.textContent=result.local
-      ?'Overlap fixed and checked. Only crossing fingers and nearby hand positions were adjusted. Undo to restore the previous pose.'
-      :'Overlap fixed and checked. Finger angles were kept. Undo to restore the previous pose.';
+    contactHits=0;contactBlocked=false;
+    refreshLabels();updateControls();updateCollision();
+    renderRepair('success','Overlap fixed and checked',result.local
+      ?'Only crossing fingers and nearby hand positions were adjusted. Use Undo to restore the previous pose.'
+      :'Finger angles were kept. Use Undo to restore the previous pose.');
   }catch(error){
-    if(rollback){applyPose(rollback,true);contactHits=originalHits;refreshLabels();updateControls();updateCollision();}
-    status.textContent='Could not finish the overlap check. Reload Studio and try again.';
+    clearOriginal();
+    renderRepair('warning','Pose unchanged','The check could not finish. Reload Studio and try again.');
     console.warn('Overlap repair',error);
-  }finally{button.disabled=false;}
+  }finally{
+    repairJob=null;disabled.forEach(el=>el.disabled=false);updateHistoryButtons();
+  }
 }
 function validateImport(value){
   if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Choose a Mudra Studio pose JSON file.');
@@ -360,17 +416,21 @@ function savePose(){pose.savedAt=new Date().toISOString();try{localStorage.setIt
 function download(name,data,type='application/json'){const blob=new Blob([data],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function exportJson(){download(`${pose.mudraId}.json`,JSON.stringify(pose,null,2))}
 async function importJson(e){
-  const f=e.target.files?.[0];e.target.value='';if(!f)return;
+  const f=e.target.files?.[0];e.target.value='';if(!f||repairJob)return;
+  const serial=++importSerial;
   try{
     if(f.size>1024*1024)throw new Error('Choose a pose JSON file under 1 MB.');
     const imported=JSON.parse((await f.text()).replace(/^﻿/,''));
+    if(serial!==importSerial||repairJob)return;
     validateImport(imported);
+    $('#repairPanel').hidden=true;
     const legacy=imported.flexConvention!=='palm-v1';
     let adjusted;
     mutate(()=>adjusted=applyPose({...defaultPose(),...withAnatomicalLabels(imported)}));
     setView(pose.cameraPreset);updateControls();
     $('#saveStatus').textContent=adjusted?'Pose imported. Out-of-range angles were adjusted in Studio. Your original file is unchanged.':legacy?'Pose imported. Older files use the corrected inward bend now; review the gesture before saving.':'Pose imported. Save it locally or export JSON.';
   }catch(err){
+    if(serial!==importSerial||repairJob)return;
     $('#saveStatus').textContent=err instanceof SyntaxError?'Import failed: this file is not valid pose JSON.':'Import failed: '+err.message;
   }
 }

@@ -30,3 +30,11 @@
 .quick-views{display:flex;justify-content:center;gap:6px;padding:5px 0 0}
 .quick-views button{min-height:36px;padding:5px 12px;font-size:12px}
 .quick-views button[aria-pressed="true"]{border-color:#927747;color:var(--gold2);background:#3d3427}
+
+.repair-panel{margin:12px 0 8px;border:1px solid #6b573b;border-radius:10px;background:#22201b;color:#f7ebd7;padding:12px;scroll-margin-block:14px}
+.repair-panel[hidden],.repair-panel [hidden]{display:none!important}
+.repair-panel p{margin:4px 0 0;color:#cec2b0;font-size:.89rem;line-height:1.45}
+.repair-panel progress{display:block;width:100%;height:10px;margin:10px 0 8px;accent-color:#e4bb70}
+.repair-panel button{min-height:38px;padding:6px 13px}
+.repair-panel[data-state=success]{border-color:#698476;background:#1b2923}
+.repair-panel[data-state=warning]{border-color:#ac824f}
