@@ -1,0 +1,12 @@
+#lhsKuraLauncher{--kura-nav-h:66px;--kura-keyboard:0px;--kura-icon:54px;position:fixed;z-index:60;right:max(12px,calc(env(safe-area-inset-right) + 8px));bottom:calc(var(--kura-nav-h) + var(--kura-keyboard) + 9px);width:var(--kura-icon);height:var(--kura-icon);pointer-events:none}
+#lhsKuraLauncher button{pointer-events:auto;font:inherit;cursor:pointer}
+#lhsKuraLauncher button:focus-visible{outline:3px solid #baf0c5;outline-offset:3px}
+#lhsKuraLauncher #lhsKuraToggle{margin:0;padding:0;display:flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:50%;border:2px solid #b9efc6;overflow:hidden;color:#fff;background:#163e2c;box-shadow:0 4px 14px #0007}
+#lhsKuraLauncher #lhsKuraToggle img{display:block;width:100%;height:100%;object-fit:cover}
+#lhsKuraLauncher #lhsKuraPanel[hidden]{display:none!important}
+#lhsKuraLauncher #lhsKuraPanel{pointer-events:auto;position:absolute;bottom:calc(100% + 8px);right:0;width:min(380px,calc(100vw - 24px));margin:0;padding:0;overflow:hidden;border:1px solid #517d61;border-radius:16px;color:#f0fff3;background:#1d3229;box-shadow:0 9px 32px #0009}
+#lhsKuraLauncher .lhsKuraTop{display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:4px 8px 4px 13px}
+#lhsKuraLauncher .lhsKuraTop h2{font-size:1rem;color:inherit;margin:0}
+#lhsKuraLauncher #lhsKuraClose{margin:0;padding:2px 8px;min-width:36px;min-height:34px;border:1px solid #688b73;border-radius:9px;background:#294737;color:#fff}
+#lhsKuraLauncher .lhsKuraSurface{margin:0 5px 5px;border-radius:10px;overflow:hidden}
+#lhsKuraLauncher iframe{display:block;width:100%;height:clamp(225px,49dvh,370px);border:0;background:#ebf7ed}
