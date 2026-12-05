@@ -89,7 +89,7 @@ function init3d(){
       rigs.right=buildAnatomicalHand('right',asset.scene);
       applyPose(pose); updateControls();
       try{
-        const {buildContactGate}=await import('./hand-contact.mjs?v=4');
+        const {buildContactGate}=await import('./hand-contact.mjs?v=5');
         contacts=buildContactGate(rigs.left,rigs.right);
         contactHits=contacts.measure(pose,true);
       }catch(err){contacts=null;contactFailed=true;console.warn('Hand collision check unavailable',err);}
@@ -412,6 +412,100 @@ function* pairedOverlapRepair(start){
   applyPose(start,true);
   return {status:'blocked',nearby:working};
 }
+function* polishMeshFit(start,seed,landmarks,point){
+  const sides=['leftHand','rightHand'],axes=['x','y','z'];
+  const l=start.leftHand.position,r=start.rightHand.position;
+  const mid=axes.map(k=>(l[k]+r[k])*.5);
+  const axis=new THREE.Vector3(l.x-r.x,l.y-r.y,l.z-r.z);
+  if(axis.lengthSq()<1e-6)axis.set(1,0,0);
+  axis.normalize();
+  // Use the longitudinal axis of the gesture for the silhouette check. When
+  // the pose is upright leave the camera's height axis as the common frame.
+  const up=new THREE.Vector3(0,1,0);
+  const gestureUp=new THREE.Vector3();
+  applyPose(seed,true);
+  for(const h of ['left','right']){
+    const top=rigs[h].fingerBones.middle[2].getWorldPosition(new THREE.Vector3());
+    gestureUp.add(top.sub(new THREE.Vector3(...mid)));
+  }
+  if(gestureUp.lengthSq()>1e-6&&Math.abs(gestureUp.normalize().dot(up))<.78)up.copy(gestureUp);
+  up.addScaledVector(axis,-up.dot(axis)).normalize();
+  const bands=[[-.62,-.49],[-.49,-.34],[-.34,-.21]];
+  const refs=landmarks.map(point);
+  const span=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+  applyPose(start,true);
+  const original=landmarks.map(point);
+  const pairs=fingers.flatMap(f=>{
+    const l=landmarks.findIndex(([side,d])=>side==='leftHand'&&d===f);
+    const r=landmarks.findIndex(([side,d])=>side==='rightHand'&&d===f);
+    if(l<0||r<0)return [];
+    const target=span(original[l],original[r]);
+    return target<.20?[{l,r,target,f}]:[];
+  });
+  applyPose(seed,true);
+  const dir=axis.toArray(),longitudinal=up.toArray();
+  const gap=q=>contacts.projectedGap(q,dir,longitudinal,mid,bands);
+  const startGap=gap(seed);
+  if(startGap===null||startGap<.012)return {status:'fixed',pose:seed,repacked:true};
+  const shape=new Set(landmarks.map(([,f])=>f));
+  function score(q,hit){
+    const space=gap(q)??startGap;
+    const points=landmarks.map(point);
+    const deviation=points.reduce((sum,p,i)=>sum+p.reduce((n,x,k)=>n+(x-refs[i][k])**2,0),0);
+    const top=pairs.reduce((sum,p)=>sum+(p.f==='middle'?1.8:1)*Math.max(0,span(points[p.l],points[p.r])-p.target-.008),0);
+    return {gap:space,deviation,top,value:Math.sqrt(hit)*.7+space*5+deviation*5+top*1.5};
+  }
+  let best=seed,bestScore=score(seed,0),current=seed,currentScore=bestScore;
+  let state=1414;
+  const random=()=>((state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296);
+  const ensure=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
+  yield {detail:'Bringing the surfaces closer, checking the mesh at each step.',candidate:{status:'fixed',pose:best,repacked:true}};
+  for(let i=0;i<730;i++){
+    yield;
+    const next=structuredClone(current),cool=Math.max(.18,1-i/750),scale=random()<.14?2:1;
+    for(let k=0,n=random()<.76?1:3;k<n;k++){
+      const side=random()<.5?sides[0]:sides[1];
+      if(random()<.38){
+        const field=random()<.5?'position':'rotation',a=axes[Math.floor(random()*3)];
+        const delta=(2*random()-1)*(field==='position'?.035:12)*cool*scale;
+        for(const h of sides){
+          const baseline=seed[h][field][a],limit=field==='position'?(a==='x'?.115:.052):18;
+          const sign=h===side?1:field==='rotation'&&a==='x'?1:-1;
+          next[h][field][a]=ensure(next[h][field][a]+sign*delta,baseline-limit,baseline+limit);
+        }
+      }else{
+        const folded=fingers.filter(f=>!shape.has(f)),notFolded=fingers.filter(f=>shape.has(f));
+        const pick=random()<.69?folded:notFolded;
+        const order=pick.length?pick:fingers;
+        const f=order[Math.floor(random()*order.length)],j=Math.floor(random()*4)-1;
+        const delta=(2*random()-1)*19*cool;
+        for(const h of (random()<.45?[side]:sides)){
+          const d=next[h].fingers[f],ref=seed[h].fingers[f];
+          if(j===-1)d.spread=ensure(d.spread+delta*(h===side?1:-1),Math.max(-45,ref.spread-22),Math.min(45,ref.spread+22));
+          else d.flex[j]=ensure(d.flex[j]+delta,Math.max(0,ref.flex[j]-25),Math.min(limitsFor(f)[j].max,ref.flex[j]+25));
+        }
+      }
+    }
+    const move=Math.max(...sides.map(h=>Math.hypot(...axes.map(a=>next[h].position[a]-start[h].position[a]))));
+    if(move>maxCompactMove){
+      for(const h of sides)for(const a of axes)next[h].position[a]=start[h].position[a]+(next[h].position[a]-start[h].position[a])*maxCompactMove/move;
+    }
+    if(sides.some(h=>axes.some(a=>Math.abs(next[h].position[a])>1.5||Math.abs(next[h].rotation[a])>(a==='y'?90:180))))continue;
+    applyPose(next,true);
+    const hits=contacts.measure(pose,true);
+    const nextScore=score(pose,hits);
+    if(nextScore.value<currentScore.value||random()<Math.exp((currentScore.value-nextScore.value)/(.08*cool))){
+      current=snapshot();currentScore=nextScore;
+    }
+    if(!hits&&nextScore.value<bestScore.value){
+      best=snapshot();bestScore=nextScore;
+      yield {candidate:{status:'fixed',pose:best,repacked:true,closed:true}};
+      if(bestScore.gap<startGap*.38&&bestScore.top<.025&&i>105)break;
+    }
+    if(i%110===0){current=best;currentScore=bestScore;}
+  }
+  return {status:'fixed',pose:best,repacked:true,closed:best!==seed};
+}
 function* repackCrossingFolds(start,profile){
   const sides=['leftHand','rightHand'];
   const folded=Object.fromEntries(sides.map(side=>[side,Object.keys(profile[side]||{}).filter(d=>
@@ -496,7 +590,7 @@ function* repackCrossingFolds(start,profile){
       }
     }
   }
-  return {status:'fixed',pose:best,repacked:true};
+  return yield* polishMeshFit(start,best,landmarks,point);
 }
 function* localOverlapRepair(start,profile){
   const eligible=['leftHand','rightHand'].flatMap(side=>Object.keys(profile[side]||{})
@@ -632,7 +726,9 @@ async function fixOverlap(){
     undoStack.push(start);if(undoStack.length>80)undoStack.shift();redoStack=[];
     contactHits=0;contactBlocked=false;
     refreshLabels();updateControls();updateCollision();
-    renderRepair('success','Overlap fixed and checked',result.repacked
+    renderRepair('success','Overlap fixed and checked',result.closed
+      ?'Hands fitted closer and checked against the actual mesh. Touching is allowed. Undo restores the original.'
+      :result.repacked
       ?'Crossing fingers were tucked and verified without pulling the hands far apart. Review the gesture before saving. Undo restores the original.'
       :result.paired
       ?'Correction shared across the contact pair and checked against the joint limits. Use Undo to restore the previous pose.'

@@ -63,3 +63,7 @@ The contact checker locates skinned vertices inside an opposing surface and trac
 ### Crowded folded contacts
 
 A compact repair pass handles poses with several crossing regions and already curled fingers on both sides. It tries bounded tuck patterns only on the affected folds and keeps the hand midpoint fixed. The verified candidate is then refined to preserve the surrounding raised fingertips and gesture silhouette. Root drift is capped at 0.11 model units per hand, less than 8% of the normalized hand length. During refinement the search keeps the best checked candidate; a time budget cannot discard a valid candidate and report an unchanged pose. A final skin crossing check runs before any change is applied. This path does not use deity names, stored gesture snapshots, or any particular JSON file as a preset.
+
+### Mesh-only fit closer
+
+After a crowded pose is made non-crossing, a final fitting pass searches for a closer paired pose. It scores the actual skinned lower-hand silhouette gap and nearby finger alignment while trying small, balanced hand-position and independent joint changes. The projected gap is a preference, not a collision rule or a minimum separation. No finger is linked to its counterpart and no air gap is required. Every accepted candidate still passes the two full posed skin meshes' existing crossing check, and Undo still restores the original.

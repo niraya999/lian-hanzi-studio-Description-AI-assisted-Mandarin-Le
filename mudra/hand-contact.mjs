@@ -143,5 +143,24 @@ export function buildContactGate(left,right){
     }
     return witnesses.map(({a,b})=>[sample(a),sample(b)]);
   }
-  return {measure,intersectsOffset,profile,witnesses,anchorPositions};
+  // A fitting preference only: project the visible lower silhouettes toward
+  // the midplane. This never participates in collision classification.
+  function projectedGap(pose,axis,up,origin,bands){
+    refit(l,pose.leftHand);refit(r,pose.rightHand);
+    const left=bands.map(()=>Infinity),right=bands.map(()=>-Infinity);
+    for(const [body,extreme,isLeft] of [[l,left,true],[r,right,false]]){
+      const p=body.geometry.attributes.position,array=p.array;
+      for(let i=0;i<array.length;i+=3){
+        const x=array[i]-origin[0],y=array[i+1]-origin[1],z=array[i+2]-origin[2];
+        const h=x*up[0]+y*up[1]+z*up[2],w=x*axis[0]+y*axis[1]+z*axis[2];
+        for(let j=0;j<bands.length;j++){
+          if(h<bands[j][0]||h>=bands[j][1])continue;
+          extreme[j]=isLeft?Math.min(extreme[j],w):Math.max(extreme[j],w);
+        }
+      }
+    }
+    const gaps=left.map((x,i)=>x-right[i]).filter(Number.isFinite);
+    return gaps.length>=2?gaps.reduce((sum,g)=>sum+Math.max(g,0),0)/gaps.length:null;
+  }
+  return {measure,intersectsOffset,profile,witnesses,anchorPositions,projectedGap};
 }

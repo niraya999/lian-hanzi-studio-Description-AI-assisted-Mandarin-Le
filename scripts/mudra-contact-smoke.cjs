@@ -132,7 +132,12 @@ try{
    await page.getByText('Overlap fixed and checked').waitFor();
    const after=await pose(),result=await state();
    assert.equal(result.hits,0,'the original crowded Sakyamuni fixture passes the crossing validator');
-   assert.match(await page.locator('#repairDetail').textContent(),/Crossing fingers were tucked and verified/);
+   assert.match(await page.locator('#repairDetail').textContent(),/Hands fitted closer and checked against the actual mesh/);
+   const gap=await page.evaluate(()=>{
+     const t=window.__mudraTest,g=t.sampleContactGaps([[-.62,-.49],[-.49,-.34],[-.34,-.21]]);
+     return g.map(x=>Math.max(0,x)).reduce((a,b)=>a+b,0)/g.length;
+   });
+   assert.ok(gap<.075,'the visible lower gap should be tighter without intersections, actual '+gap);
    for(const side of ['leftHand','rightHand']){
      const d=['x','y','z'].map(k=>after[side].position[k]-original[side].position[k]);
      assert.ok(Math.hypot(...d)<=.111,'pose keeps the hands nearby');
