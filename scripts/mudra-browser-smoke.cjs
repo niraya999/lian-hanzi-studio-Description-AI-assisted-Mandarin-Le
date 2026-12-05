@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
   const pageErrors = [];
   const base = process.env.MUDRA_TEST_URL || 'http://127.0.0.1:8765/mudra/';
   async function localDependencies(page){
+    if(process.env.MUDRA_BVH_PATH)await page.route('https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.8/build/index.module.js',r=>r.fulfill({path:process.env.MUDRA_BVH_PATH,contentType:'text/javascript',headers:{'access-control-allow-origin':'*'}}));
     if(!process.env.MUDRA_THREE_DIR)return;
     await page.route('https://cdn.jsdelivr.net/npm/three@0.180.0/**',route=>route.fulfill({path:process.env.MUDRA_THREE_DIR+new URL(route.request().url()).pathname.split('@0.180.0')[1],contentType:'text/javascript',headers:{'access-control-allow-origin':'*'}}));
   }

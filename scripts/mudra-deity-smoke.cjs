@@ -16,6 +16,7 @@ const savedKey='lhs.mudra.deity-drafts.v1';
  };
  async function context(opts){
   const c=await browser.newContext({...opts,serviceWorkers:'block'});
+    if(process.env.MUDRA_BVH_PATH)await c.route('https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.8/build/index.module.js',r=>r.fulfill({path:process.env.MUDRA_BVH_PATH,contentType:'text/javascript',headers:{'access-control-allow-origin':'*'}}));
   if(three)await c.route('https://cdn.jsdelivr.net/npm/three@0.180.0/**',r=>r.fulfill({path:three+new URL(r.request().url()).pathname.split('@0.180.0')[1],contentType:'text/javascript',headers:{'access-control-allow-origin':'*'}}));
   return c;
  }

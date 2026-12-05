@@ -35,3 +35,11 @@ The module is delivered through `feature/vajra-mudra-3d` and a review PR. A PR w
 The editor uses separate inward-flexion caps for the three joints of each finger and for the thumb chain. These are conservative Studio controls, not medical measurements. Extension beyond the rig's rest pose is locked. The same limits govern sliders, imported JSON, already-saved poses, and linked Deity drafts through the pose-to-rig path. Out-of-range imports are adjusted and flagged; the original files and snapshots are not rewritten by preview. The former axis sign was confirmed to move toward the nail side. Older drafts are reinterpreted in memory and should be visually reviewed; newly saved/exported poses identify the corrected convention as palm-v1. These angular limits do not implement mesh collisions.
 
 Range references: [Ibrahim et al. (active finger movement)](https://pubmed.ncbi.nlm.nih.gov/39345665/) and [Lee & Jung (hand-function biomechanics)](https://pmc.ncbi.nlm.nih.gov/articles/PMC4372184/).
+
+### Hand contact and file picker
+
+The editor checks both posed skin meshes using a refitted BVH (pinned three-mesh-bvh); it samples the slider path and refines the first blocking contact. It prevents the palms and fingers of opposite hands from crossing during editing, without replacing the existing flexion limits. It does not model self-collision of digits on the same hand or soft-tissue deformation. Imported and saved snapshots already showing overlap open intact with a warning, not an automatic rewrite; users can move the hands apart or reset. A missing contact module is shown explicitly rather than letting unguarded slider edits resume. Mesh contact is an editor check, not a physical simulation.
+
+The JSON picker does not restrict the Android provider's type labels. The app instead validates a file's contents and both hand transforms before replacing the displayed pose. GLB selection remains separate. The bundled skin has a matte, vertex-tinted material with procedural grain; no personal images are used.
+
+Contact acceleration: [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh), MIT.

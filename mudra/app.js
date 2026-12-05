@@ -1,3 +1,4 @@
+import { matteSkin } from './skin-finish.mjs?v=1';
 import { digits as fingers, limitsFor, spreadLimit, enforceFingerLimits } from './joint-limits.mjs?v=1';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -10,6 +11,7 @@ const sceneHost = $('#scene'), labelHost = $('#jointLabels');
 const labels = {thumb:'Thumb',index:'Index',middle:'Middle',ring:'Ring',little:'Little'};
 const colors = {skin:0xd2aa82, joint:0xd8b18a, nail:0xf0d6be, gold:0xd2ad72};
 let scene, camera, renderer, orbit, modelRoot, rigs={}, resizeObserver, autoRotate=false, skeletonVisible=false, labelsVisible=false, modelReady=Promise.resolve(false), masterHandAsset=null;
+let contacts=null,contactHits=0,contactBlocked=false,contactFailed=false;
 let activeHand='left', activeFinger='thumb', undoStack=[], redoStack=[], pointerEdit=false;
 
 // Built-in editing preset, separate from the unverified Di Mu reference.
@@ -69,19 +71,25 @@ function init3d(){
     orbit=new OrbitControls(camera,renderer.domElement); orbit.target.set(0,.05,0); orbit.enableDamping=true; orbit.dampingFactor=.08; orbit.screenSpacePanning=true; orbit.minDistance=2.1; orbit.maxDistance=8;
     setView(pose.cameraPreset);
     orbit.addEventListener('start',()=>reflectQuickView(null));
-    scene.add(new THREE.HemisphereLight(0xf0e7d5,0x36302b,2.0));
-    const key=new THREE.DirectionalLight(0xffdfb3,3.1); key.position.set(-2.5,3.5,4); scene.add(key);
+    scene.add(new THREE.HemisphereLight(0xf6eee6,0x555966,2.12));
+    const key=new THREE.DirectionalLight(0xffece0,2.05); key.position.set(-2.5,3.5,4); scene.add(key);
     const fill=new THREE.DirectionalLight(0xc6d6ff,1.1); fill.position.set(3,-1,2); scene.add(fill);
-    const rim=new THREE.DirectionalLight(0xc69b5c,2); rim.position.set(0,2,-3); scene.add(rim);
+    const rim=new THREE.DirectionalLight(0xf3d8c6,.75); rim.position.set(0,2,-3); scene.add(rim);
     const floor=new THREE.Mesh(new THREE.CircleGeometry(2.4,48),new THREE.MeshStandardMaterial({color:0x242323,roughness:.9})); floor.rotation.x=-Math.PI/2; floor.position.y=-.78; scene.add(floor);
     modelRoot=new THREE.Group(); modelRoot.name='LHS Anatomical Master Hand Rig · CC0'; scene.add(modelRoot);
     attachControls(); resizeObserver=new ResizeObserver(resize); resizeObserver.observe(sceneHost); resize();
     if(window.matchMedia('(prefers-reduced-motion: reduce)').matches) $('#reduceMotion').checked=true;
-    modelReady=loadMasterHandAsset().then(asset=>{
+    modelReady=loadMasterHandAsset().then(async asset=>{
       masterHandAsset=asset;
       rigs.left=buildAnatomicalHand('left',asset.scene);
       rigs.right=buildAnatomicalHand('right',asset.scene);
-      applyPose(pose); updateControls(); $('#sceneLoader').hidden=true;
+      applyPose(pose); updateControls();
+      try{
+        const {buildContactGate}=await import('./hand-contact.mjs?v=1');
+        contacts=buildContactGate(rigs.left,rigs.right);
+        contactHits=contacts.measure(pose,true);
+      }catch(err){contacts=null;contactFailed=true;console.warn('Hand collision check unavailable',err);}
+      $('#sceneLoader').hidden=true; updateCollision();
       return true;
     }).catch(err=>{
       console.error(err); $('#sceneLoader').hidden=true; $('#sceneError').hidden=false;
@@ -107,6 +115,7 @@ function buildAnatomicalHand(side,sourceScene){
   const asset=cloneSkinnedScene(sourceScene); asset.updateMatrixWorld(true);
   const bounds=new THREE.Box3().setFromObject(asset),size=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());
   if(bounds.isEmpty()||size.y<.01)throw new Error('The master hand has invalid dimensions.');
+  asset.traverse(obj=>{if(obj.isSkinnedMesh)matteSkin(obj)});
   asset.position.sub(center);
   const fit=new THREE.Group(); fit.name=side+' anatomical hand asset'; fit.scale.set(mirror*1.42/size.y,1.42/size.y,1.42/size.y); fit.add(asset); root.add(fit);
   const wrist=asset.getObjectByName('hand_r');
@@ -128,7 +137,7 @@ function buildAnatomicalHand(side,sourceScene){
   return {side,root,asset,fit,digitRoots,fingerBones,restRotations,boneNodes,markers,mirror};
 }
 
-function applyPose(next){
+function applyPose(next,probe=false){
   const limited=structuredClone(next);
   const adjusted=enforceFingerLimits(limited);
   pose=limited;
@@ -147,7 +156,10 @@ function applyPose(next){
     }
     r.markers.forEach(m=>m.visible=skeletonVisible);
   }
-  refreshLabels(); updateCollision();
+  if(!probe){
+    contactBlocked=false;contactHits=contacts?.measure(pose,true)||0;
+    refreshLabels();updateCollision();
+  }
   return adjusted;
 }
 function snapshot(){return structuredClone(pose)}
@@ -160,11 +172,11 @@ function attachControls(){
   renderSliderGroup('#fingerControls',[{key:'spread',label:'Spread',...spreadLimit},...limitsFor(activeFinger).map((limit,i)=>({key:`flex${i}`,...limit}))]);
   renderSliderGroup('#wristControls',['x','y','z'].map(k=>({key:`w${k}`,label:`Rotate ${k.toUpperCase()}`,min:k==='y'?-90:-180,max:k==='y'?90:180,axis:'°'})));
   renderSliderGroup('#positionControls',['x','y','z'].map(k=>({key:`p${k}`,label:`Position ${k.toUpperCase()}`,min:-1.5,max:1.5,step:.01,axis:''})));
-  document.querySelectorAll('.range-row input').forEach(el=>{el.addEventListener('pointerdown',()=>{if(!pointerEdit){pushUndo();pointerEdit=true}});el.addEventListener('input',()=>{applyControl(el);updateCollision()});el.addEventListener('change',()=>{pointerEdit=false})});
-  $('#resetFinger').onclick=()=>mutate(()=>{pose[`${activeHand}Hand`].fingers[activeFinger]={spread:0,flex:[0,0,0]};applyPose(pose);updateControls()});
-  $('#resetHand').onclick=()=>mutate(()=>{pose[`${activeHand}Hand`]=defaultPose()[`${activeHand}Hand`];applyPose(pose);updateControls()});
+  document.querySelectorAll('.range-row input').forEach(el=>{el.addEventListener('pointerdown',()=>{if(!pointerEdit){pushUndo();pointerEdit=true}});el.addEventListener('input',()=>applyControl(el));el.addEventListener('change',()=>{pointerEdit=false})});
+  $('#resetFinger').onclick=()=>mutate(()=>{const next=snapshot();next[`${activeHand}Hand`].fingers[activeFinger]={spread:0,flex:[0,0,0]};editWithContact(next);updateControls()});
+  $('#resetHand').onclick=()=>mutate(()=>{const next=snapshot();next[`${activeHand}Hand`]=defaultPose()[`${activeHand}Hand`];editWithContact(next);updateControls()});
   $('#resetAll').onclick=()=>mutate(()=>{applyPose(defaultPose());setView(defaultCamera);updateControls()});$('#undo').onclick=undo;$('#redo').onclick=redo;
-  $('#mirror').onclick=()=>mutate(()=>{const src=pose[`${activeHand}Hand`],dest=pose[`${activeHand==='left'?'right':'left'}Hand`];dest.position={x:-src.position.x,y:src.position.y,z:src.position.z};dest.rotation={x:src.rotation.x,y:-src.rotation.y,z:-src.rotation.z};dest.fingers=Object.fromEntries(fingers.map(f=>[f,{spread:-src.fingers[f].spread,flex:[...src.fingers[f].flex]}]));applyPose(pose)});
+  $('#mirror').onclick=()=>mutate(()=>{const next=snapshot(),src=next[`${activeHand}Hand`],dest=next[`${activeHand==='left'?'right':'left'}Hand`];dest.position={x:-src.position.x,y:src.position.y,z:src.position.z};dest.rotation={x:src.rotation.x,y:-src.rotation.y,z:-src.rotation.z};dest.fingers=Object.fromEntries(fingers.map(f=>[f,{spread:-src.fingers[f].spread,flex:[...src.fingers[f].flex]}]));editWithContact(next);updateControls()});
   $('#savePose').onclick=savePose;$('#exportJson').onclick=exportJson;$('#importJson').onchange=importJson;$('#exportGlb').onclick=exportGlb;$('#importGlb').onchange=importGlb;
   $('#resetCamera').onclick=()=>setView(defaultCamera);$('#autoRotate').onclick=()=>{autoRotate=!autoRotate;orbit.autoRotate=autoRotate;orbit.autoRotateSpeed=.55;$('#autoRotate').setAttribute('aria-pressed',String(autoRotate));$('#autoRotate span').textContent=autoRotate?'On':'Off'};
   $('#toggleSkeleton').onclick=()=>{skeletonVisible=!skeletonVisible;Object.values(rigs).forEach(r=>r.markers.forEach(m=>m.visible=skeletonVisible));$('#toggleSkeleton').setAttribute('aria-pressed',String(skeletonVisible));$('#toggleSkeleton').textContent=skeletonVisible?'Hide skeleton':'Show skeleton'};
@@ -176,7 +188,7 @@ function attachControls(){
   updateControls();
 }
 function renderSliderGroup(container,items){const el=$(container);el.innerHTML=items.map(c=>`<label class="range-row"><span>${c.label}</span><input type="range" data-control="${c.key}" min="${c.min}" max="${c.max}" step="${c.step||1}"><output></output></label>`).join('')}
-function applyControl(el){const key=el.dataset.control,val=Number(el.value),d=pose[`${activeHand}Hand`];if(key==='spread')d.fingers[activeFinger].spread=val;else if(key.startsWith('flex'))d.fingers[activeFinger].flex[Number(key.slice(4))]=val;else if(key.startsWith('w'))d.rotation[key[1]]=val;else if(key.startsWith('p'))d.position[key[1]]=val;applyPose(pose);updateControls()}
+function applyControl(el){const key=el.dataset.control,val=Number(el.value),next=snapshot(),d=next[`${activeHand}Hand`];if(key==='spread')d.fingers[activeFinger].spread=val;else if(key.startsWith('flex'))d.fingers[activeFinger].flex[Number(key.slice(4))]=val;else if(key.startsWith('w'))d.rotation[key[1]]=val;else if(key.startsWith('p'))d.position[key[1]]=val;editWithContact(next);updateControls()}
 function updateControls(){$('#poseName').textContent=pose.name||'Custom pose';const d=pose[`${activeHand}Hand`],f=d.fingers[activeFinger];document.querySelectorAll('[data-control]').forEach(el=>{const k=el.dataset.control;if(k.startsWith('flex')){
   const limit=limitsFor(activeFinger)[Number(k.slice(4))];
   el.min=limit.min;el.max=limit.max;el.previousElementSibling.textContent=`${limit.label} · ${limit.min}–${limit.max}°`;
@@ -189,11 +201,88 @@ function resize(){if(!renderer||!sceneHost)return;const w=sceneHost.clientWidth,
 function animate(){if(!renderer)return;requestAnimationFrame(animate);orbit.update();renderer.render(scene,camera);if(labelsVisible)positionLabels()}
 function refreshLabels(){if(!labelHost)return;labelHost.innerHTML='';if(!labelsVisible)return;Object.entries(rigs).forEach(([side,r])=>{r.boneNodes.forEach((bone,i)=>{const l=document.createElement('span');l.className='joint-label';l.textContent=`${side[0].toUpperCase()} · ${bone.name.split('_')[1]} ${i%3+1}`;l.dataset.bone=bone.name;labelHost.appendChild(l)})});positionLabels()}
 function positionLabels(){const w=sceneHost.clientWidth,h=sceneHost.clientHeight;labelHost.querySelectorAll('.joint-label').forEach(el=>{const entry=Object.values(rigs).flatMap(r=>r.boneNodes).find(b=>b.name===el.dataset.bone);if(!entry)return;const p=entry.getWorldPosition(new THREE.Vector3()).project(camera);el.style.left=`${(p.x*.5+.5)*w}px`;el.style.top=`${(-p.y*.5+.5)*h}px`;el.style.display=p.z>1?'none':'block'})}
-function updateCollision(){if(!rigs.left||!rigs.right)return;const boxA=new THREE.Box3().setFromObject(rigs.left.root),boxB=new THREE.Box3().setFromObject(rigs.right.root);const a=boxA.getCenter(new THREE.Vector3()),b=boxB.getCenter(new THREE.Vector3());const close=a.distanceTo(b)<.88;$('#collisionNotice').hidden=!($('#contactWarnings').checked&&close)}
+function updateCollision(){
+  const notice=$('#collisionNotice');
+  const message=contactFailed?'Hand contact check unavailable. Reload before editing.'
+    :contactBlocked?'Hand contact: movement stopped at the other hand.'
+    :contactHits?'This draft already overlaps. Move the hands apart before continuing.':'';
+  notice.textContent=message;
+  notice.hidden=!message||(!contactFailed&&!$('#contactWarnings').checked);
+}
+function editWithContact(target){
+  if(!contacts)return;
+  const start=snapshot();
+  let steps=1;
+  const lerp=(a,b,t)=>a+(b-a)*t;
+  function ride(t){
+    const out=structuredClone(start);
+    const set=(dst,a,b,k,maxStep)=>{
+      steps=Math.max(steps,Math.ceil(Math.abs(a[k]-b[k])/maxStep));
+      dst[k]=lerp(a[k],b[k],t);
+    };
+    for(const hand of ['leftHand','rightHand']){
+      const a=start[hand],b=target[hand],d=out[hand];
+      for(const axis of ['x','y','z']){
+        set(d.position,a.position,b.position,axis,.06);
+        set(d.rotation,a.rotation,b.rotation,axis,7);
+      }
+      for(const f of fingers){
+        set(d.fingers[f],a.fingers[f],b.fingers[f],'spread',7);
+        for(let i=0;i<3;i++)set(d.fingers[f].flex,a.fingers[f].flex,b.fingers[f].flex,i,7);
+      }
+    }
+    return out;
+  }
+  ride(1);steps=Math.min(64,steps);
+  let safe=start,accepted=0,metric=contactHits;
+  for(let i=1;i<=steps;i++){
+    let t=i/steps;
+    const next=ride(t);
+    applyPose(next,true);
+    const hits=contacts.measure(pose,metric>0);
+    if(hits>metric){
+      // Refine the first point of contact; never jump across it to another safe pose.
+      let hi=t,lo=accepted;
+      for(let j=0;j<5;j++){
+        const m=(lo+hi)/2;applyPose(ride(m),true);
+        const h=contacts.measure(pose,metric>0);
+        if(h<=metric){lo=m;safe=snapshot();metric=h;}else hi=m;
+      }
+      break;
+    }
+    accepted=t;safe=snapshot();metric=hits;
+  }
+  applyPose(safe,true);
+  contactHits=contacts.measure(pose,true);
+  contactBlocked=accepted<1;
+  refreshLabels();updateCollision();
+}
+function validateImport(value){
+  if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Choose a Mudra Studio pose JSON file.');
+  for(const key of ['leftHand','rightHand'])for(const part of ['position','rotation']){
+    const axes=value[key]?.[part];
+    if(!axes||!['x','y','z'].every(k=>Number.isFinite(axes[k])))throw new Error('Choose a pose JSON with both hand transforms.');
+  }
+}
+
 function savePose(){pose.savedAt=new Date().toISOString();try{localStorage.setItem('lhs-vajra-mudra-pose-v1',JSON.stringify(pose));$('#saveStatus').textContent='Saved locally on this device · '+new Date().toLocaleString();}catch(e){$('#saveStatus').textContent='Could not save in this browser.'}}
 function download(name,data,type='application/json'){const blob=new Blob([data],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function exportJson(){download(`${pose.mudraId}.json`,JSON.stringify(pose,null,2))}
-function importJson(e){const f=e.target.files?.[0];if(!f)return;const reader=new FileReader();reader.onload=()=>{try{const imported=JSON.parse(reader.result);if(!imported.leftHand||!imported.rightHand)throw new Error('Missing hand transforms');const before=imported.flexConvention!=='palm-v1';let adjusted;mutate(()=>adjusted=applyPose({...defaultPose(),...withAnatomicalLabels(imported)}));updateControls();$('#saveStatus').textContent=adjusted?'Pose imported. Out-of-range angles were adjusted in Studio. Your original file is unchanged.':before?'Pose imported. Older files use the corrected inward bend now; review the gesture before saving.':'Pose imported. Save it locally or export JSON.'}catch(err){$('#saveStatus').textContent=`Import failed: ${err.message}`}};reader.readAsText(f);e.target.value=''}
+async function importJson(e){
+  const f=e.target.files?.[0];e.target.value='';if(!f)return;
+  try{
+    if(f.size>1024*1024)throw new Error('Choose a pose JSON file under 1 MB.');
+    const imported=JSON.parse((await f.text()).replace(/^﻿/,''));
+    validateImport(imported);
+    const legacy=imported.flexConvention!=='palm-v1';
+    let adjusted;
+    mutate(()=>adjusted=applyPose({...defaultPose(),...withAnatomicalLabels(imported)}));
+    setView(pose.cameraPreset);updateControls();
+    $('#saveStatus').textContent=adjusted?'Pose imported. Out-of-range angles were adjusted in Studio. Your original file is unchanged.':legacy?'Pose imported. Older files use the corrected inward bend now; review the gesture before saving.':'Pose imported. Save it locally or export JSON.';
+  }catch(err){
+    $('#saveStatus').textContent=err instanceof SyntaxError?'Import failed: this file is not valid pose JSON.':'Import failed: '+err.message;
+  }
+}
 function exportGlb(){new GLTFExporter().parse(modelRoot,data=>{download('lhs-master-hand-rig-v0.1.glb',data,'model/gltf-binary')},err=>{$('#saveStatus').textContent=`GLB export failed: ${err.message}`},{binary:true,onlyVisible:true});}
 function importGlb(e){const file=e.target.files?.[0];if(!file)return;const url=URL.createObjectURL(file);new GLTFLoader().load(url,gltf=>{scene.add(gltf.scene);gltf.scene.position.set(0,-.1,-.3);gltf.scene.scale.setScalar(.65);$('#saveStatus').textContent=`Loaded GLTF/GLB reference asset: ${file.name}`;URL.revokeObjectURL(url)},undefined,err=>{$('#saveStatus').textContent=`GLTF/GLB load failed: ${err.message}`;URL.revokeObjectURL(url)});e.target.value=''}
 
@@ -271,7 +360,7 @@ function testJointDirection(side,digit,index){
   const axis=child?.position.clone()??b.position.clone().applyQuaternion(r.restRotations[digit][index].clone().invert());
   return b.localToWorld(axis).sub(b.getWorldPosition(new THREE.Vector3())).normalize().toArray();
 }
-window.__mudraTest={jointDirection:testJointDirection,defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigReflection:side=>rigs[side]?.fit.scale.x, sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
+window.__mudraTest={contactState:()=>({ready:Boolean(contacts),hits:contactHits,blocked:contactBlocked,failed:contactFailed}),editWithContact,jointDirection:testJointDirection,defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigReflection:side=>rigs[side]?.fit.scale.x, sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
 init3d();
 const initialPanel=location.hash.slice(1);
 if(initialPanel==='viewer'||Array.from(document.querySelectorAll('.tab')).some(t=>t.dataset.panel===initialPanel))openPanel(initialPanel);
