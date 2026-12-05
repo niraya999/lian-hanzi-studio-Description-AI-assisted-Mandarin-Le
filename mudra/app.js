@@ -1,4 +1,4 @@
-import { findOverlapRepair } from './overlap-fix.mjs?v=1';
+import { findOverlapRepair } from './overlap-fix.mjs?v=2';
 import { matteSkin } from './skin-finish.mjs?v=1';
 import { digits as fingers, limitsFor, spreadLimit, enforceFingerLimits } from './joint-limits.mjs?v=1';
 import * as THREE from 'three';
@@ -86,7 +86,7 @@ function init3d(){
       rigs.right=buildAnatomicalHand('right',asset.scene);
       applyPose(pose); updateControls();
       try{
-        const {buildContactGate}=await import('./hand-contact.mjs?v=2');
+        const {buildContactGate}=await import('./hand-contact.mjs?v=3');
         contacts=buildContactGate(rigs.left,rigs.right);
         contactHits=contacts.measure(pose,true);
       }catch(err){contacts=null;contactFailed=true;console.warn('Hand collision check unavailable',err);}
@@ -207,7 +207,7 @@ function updateCollision(){
   const notice=$('#collisionNotice');
   const message=contactFailed?'Hand contact check unavailable. Reload before editing.'
     :contactBlocked?'Hand contact: movement stopped at the other hand.'
-    :contactHits?'This draft already overlaps. Use Fix Overlap or move the hands apart.':'';
+    :contactHits?'This draft already overlaps. Use Fix Overlap or adjust the crossing fingers.':'';
   notice.textContent=message;
   notice.hidden=!message||(!contactFailed&&!$('#contactWarnings').checked);
 }
@@ -259,6 +259,50 @@ function editWithContact(target){
   contactBlocked=accepted<1;
   refreshLabels();updateCollision();
 }
+function penetrationLabels(profile){
+  return ['leftHand','rightHand'].flatMap(side=>Object.keys(profile[side]||{})
+    .filter(digit=>profile[side][digit]>0)
+    .sort((a,b)=>profile[side][b]-profile[side][a])
+    .slice(0,2)
+    .map(digit=>(side==='leftHand'?'Left ':'Right ')+digit)).join(', ');
+}
+function localOverlapRepair(start,profile){
+  const eligible=['leftHand','rightHand'].flatMap(side=>Object.keys(profile[side]||{})
+    .filter(digit=>fingers.includes(digit))
+    .sort((a,b)=>profile[side][b]-profile[side][a]).slice(0,2).map(digit=>[side,digit]));
+  const attempt=q=>{
+    applyPose(q,true);
+    const exact=snapshot();
+    return findOverlapRepair(exact,delta=>contacts.intersectsOffset(exact,delta),.11);
+  };
+  let first=attempt(start);
+  if(first.status!=='blocked')return first;
+  let working=start,score=contacts.measure(pose,true),changed=false;
+  if(!eligible.length)return first;
+  for(let round=0;round<3;round++){
+    let best=null,bestScore=score;
+    for(const [hand,digit] of eligible)for(const ch of ['spread',0,1,2]){
+      const original=start[hand].fingers[digit],value=ch==='spread'?original.spread:original.flex[ch];
+      const limit=ch==='spread'?spreadLimit:limitsFor(digit)[ch];
+      const offset=ch==='spread'?10:15;
+      for(const sign of [-1,1]){
+        const next=structuredClone(working),d=next[hand].fingers[digit];
+        const v=ch==='spread'?d.spread:d.flex[ch];
+        const val=Math.max(limit.min,value-offset,Math.min(limit.max,value+offset,v+sign*offset));
+        if(v===val)continue;
+        if(ch==='spread')d.spread=val;else d.flex[ch]=val;
+        applyPose(next,true);
+        const count=contacts.measure(pose,true);
+        if(count<bestScore){best=snapshot();bestScore=count;}
+      }
+    }
+    if(!best)break;
+    working=best;score=bestScore;changed=true;
+    const result=attempt(working);
+    if(result.status!=='blocked')return {...result,status:'fixed',pose:result.pose||working,local:changed};
+  }
+  return first;
+}
 async function fixOverlap(){
   const button=$('#fixOverlap'),status=$('#saveStatus');
   if(!contacts){
@@ -270,17 +314,20 @@ async function fixOverlap(){
   try{
     await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
     const start=snapshot();
-    const result=findOverlapRepair(start,delta=>contacts.intersectsOffset(start,delta));
-    if(result.status==='clean'){
-      contactBlocked=false;contactHits=0;updateCollision();
-      status.textContent='No overlap detected. The pose is unchanged.';
-      return;
-    }
-    if(result.status==='blocked'){
-      status.textContent='No safe adjustment found within the Studio limits. The pose is unchanged.';
-      return;
-    }
     rollback=start;originalHits=contactHits;
+    if(!contacts.measure(start)){
+      contactBlocked=false;contactHits=0;updateCollision();
+      status.textContent='No penetration detected. Touching fingers are allowed; the pose is unchanged.';
+      return;
+    }
+    const profile=contacts.profile(start);
+    const result=localOverlapRepair(start,profile);
+    if(result.status==='blocked'){
+      applyPose(start);updateControls();
+      const locations=penetrationLabels(profile);
+      status.textContent=locations?'Pose kept. Adjust the crossing areas: '+locations+'.':'Pose kept. Move the crossing areas slightly and check again.';
+      return;
+    }
     applyPose(result.pose,true);
     const remaining=contacts.measure(pose);
     if(remaining){
@@ -292,8 +339,8 @@ async function fixOverlap(){
     undoStack.push(start);if(undoStack.length>80)undoStack.shift();redoStack=[];
     contactHits=0;contactBlocked=false;rollback=null;
     refreshLabels();updateControls();updateHistoryButtons();updateCollision();
-    status.textContent=result.maxMove>.12
-      ?'Overlap fixed and checked. The hands needed more space; review the gesture before saving. Undo to restore the previous pose.'
+    status.textContent=result.local
+      ?'Overlap fixed and checked. Only crossing fingers and nearby hand positions were adjusted. Undo to restore the previous pose.'
       :'Overlap fixed and checked. Finger angles were kept. Undo to restore the previous pose.';
   }catch(error){
     if(rollback){applyPose(rollback,true);contactHits=originalHits;refreshLabels();updateControls();updateCollision();}
@@ -404,7 +451,7 @@ function testJointDirection(side,digit,index){
   const axis=child?.position.clone()??b.position.clone().applyQuaternion(r.restRotations[digit][index].clone().invert());
   return b.localToWorld(axis).sub(b.getWorldPosition(new THREE.Vector3())).normalize().toArray();
 }
-window.__mudraTest={contactState:()=>({ready:Boolean(contacts),hits:contactHits,blocked:contactBlocked,failed:contactFailed}),editWithContact,jointDirection:testJointDirection,defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigReflection:side=>rigs[side]?.fit.scale.x, sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
+window.__mudraTest={contactProfile:()=>contacts?.profile(pose),contactState:()=>({ready:Boolean(contacts),hits:contactHits,blocked:contactBlocked,failed:contactFailed}),editWithContact,jointDirection:testJointDirection,defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigReflection:side=>rigs[side]?.fit.scale.x, sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
 init3d();
 const initialPanel=location.hash.slice(1);
 if(initialPanel==='viewer'||Array.from(document.querySelectorAll('.tab')).some(t=>t.dataset.panel===initialPanel))openPanel(initialPanel);

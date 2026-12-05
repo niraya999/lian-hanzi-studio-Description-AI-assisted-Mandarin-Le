@@ -21,7 +21,7 @@ function distribute(pose,relative){
   return [l,r];
 }
 
-export function findOverlapRepair(pose,intersects){
+export function findOverlapRepair(pose,intersects,maxMove=Infinity){
   if(!intersects([0,0,0]))return {status:'clean'};
   const a=pose.leftHand.position,b=pose.rightHand.position;
   const outward=unit(axes.map(k=>b[k]-a[k]))||[-1,0,0];
@@ -31,10 +31,13 @@ export function findOverlapRepair(pose,intersects){
   function candidate(d,cost){
     const rel=d.unit.map(x=>x*cost/d.ratio);
     const placement=distribute(pose,rel);
-    return placement&&!intersects(rel)?{placement,rel,cost}:null;
+    if(!placement)return null;
+    const moved=Math.max(Math.hypot(...axes.map(k=>placement[0][k]-a[k])),Math.hypot(...axes.map(k=>placement[1][k]-b[k])));
+    return moved<=maxMove&&!intersects(rel)?{placement,rel,cost}:null;
   }
   let prior=0;
   for(const cost of [.012,.024,.043,.069,.10,.14,.19,.25,.33,.43,.56,.72,.92,1.17,1.47,1.85,2.35,2.95,3.75]){
+    if(cost>maxMove*4)break;
     let best=null;
     for(const d of byCost){
       let found=candidate(d,cost);if(!found)continue;

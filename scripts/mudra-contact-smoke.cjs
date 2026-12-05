@@ -11,6 +11,19 @@ try{
  if(!await page.locator('#studio').isVisible())await page.getByRole('button',{name:'Open 3D Studio'}).click();
  const pose=()=>page.evaluate(()=>window.__mudraTest.exportShape());
  const state=()=>page.evaluate(()=>window.__mudraTest.contactState());
+ const classifications=await page.evaluate(async()=>{
+   const {Vector3}=await import('three');
+   const {ExtendedTriangle}=await import('https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.8/build/index.module.js');
+   const {crossingClassifier}=await import('./contact-kind.mjs?v=1');
+   const tri=(pts)=>new ExtendedTriangle(...pts.map(x=>new Vector3(...x)));
+   const surface=tri([[-1,-1,0],[1,-1,0],[0,1,0]]);
+   const touches=tri([[-.35,0,0],[.35,0,0],[0,.2,.5]]);
+   const nearlyTangential=tri([[-.35,0,-.0002],[.35,0,-.0002],[0,.2,.5]]);
+   const penetrates=tri([[-.35,0,-.2],[.35,0,-.2],[0,.2,.5]]);
+   const classify=crossingClassifier();
+   return [surface.intersectsTriangle(touches,null,true),classify(surface,touches),classify(surface,nearlyTangential),classify(surface,penetrates)];
+ });
+ assert.deepEqual(classifications,[true,false,false,true],'tangent/near-tangent contact is allowed; actual crossing is blocked');
  let baseline=await pose();
  assert.equal((await state()).hits,0,'fitted Añjali starts with no mesh intersections');
  assert.equal(await page.locator('#importJson').getAttribute('accept'),null,'Android picker is not filtered by MIME');
@@ -56,7 +69,7 @@ try{
  assert.notDeepEqual(fixed.leftHand.position,overlap.leftHand.position);
  assert.equal(await page.evaluate(()=>localStorage.getItem('lhs-vajra-mudra-pose-v1')),null,'repair does not save');
  await page.getByRole('button',{name:'Fix Overlap'}).click();
- await page.getByText('No overlap detected. The pose is unchanged.').waitFor();
+ await page.getByText(/Touching fingers are allowed/).waitFor();
  assert.deepEqual(await pose(),fixed);
  await page.getByRole('button',{name:'Undo',exact:true}).click();
  assert.deepEqual(await pose(),overlap);
@@ -69,14 +82,18 @@ try{
    await page.getByText(/This draft already overlaps/).waitFor();
    const original=await pose();
    await page.getByRole('button',{name:'Fix Overlap'}).click();
-   await page.getByText(/Overlap fixed and checked/).waitFor();
-   assert.equal((await state()).hits,0,'the original Sakyamuni download is also resolved');
-   const after=await pose();
-   for(const side of ['leftHand','rightHand']){
-     assert.deepEqual(after[side].fingers,original[side].fingers);
-     assert.deepEqual(after[side].rotation,original[side].rotation);
+   await page.getByText(/Overlap fixed and checked|Pose kept. Adjust the crossing/).waitFor();
+   const after=await pose(),result=await state();
+   if(result.hits){
+     assert.deepEqual(after,original,'severe Sakyamuni overlap is never solved by silently pulling the hands far apart');
+     console.log('Sakyamuni: deep crossings reported without changing the pose.');
+   }else{
+     for(const side of ['leftHand','rightHand']){
+       const d=['x','y','z'].map(k=>after[side].position[k]-original[side].position[k]);
+       assert.ok(Math.hypot(...d)<=.111,'pose keeps the hands nearby');
+     }
+     console.log('Sakyamuni: crossings cleared within nearby-adjustment limit.');
    }
-   console.log('Sakyamuni repaired:',after.leftHand.position,after.rightHand.position);
  }
  await page.locator('#resetAll').click();
  assert.equal((await state()).hits,0,'reset provides a safe escape');

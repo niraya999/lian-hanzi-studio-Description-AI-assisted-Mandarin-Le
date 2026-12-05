@@ -23,3 +23,10 @@ test('repair distribution respects workspace limits even at the edge',()=>{
  const r=findOverlapRepair(p,v=>v[0]>=-.15);
  assert.equal(r.status,'fixed');assert.equal(r.pose.leftHand.position.x,1.5);assert.ok(r.pose.rightHand.position.x<1.35);
 });
+
+test('close repair mode does not silently pull a gesture apart',()=>{
+ const p={leftHand:mk(.035,0,0),rightHand:mk(-.035,0,0)};
+ const apart=v=>Math.hypot(...v)<.52;
+ assert.equal(findOverlapRepair(p,apart).status,'fixed');
+ assert.deepEqual(findOverlapRepair(p,apart,.11),{status:'blocked'});
+});

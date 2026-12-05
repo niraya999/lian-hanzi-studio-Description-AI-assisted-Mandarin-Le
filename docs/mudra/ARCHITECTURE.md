@@ -45,3 +45,9 @@ The JSON picker does not restrict the Android provider's type labels. The app in
 Contact acceleration: [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh), MIT.
 
 **Fix Overlap** checks an imported pose and, when necessary, searches small relative translations using the posed skin BVHs. It favors keeping the hands at the same height, observes the editor's position bounds, and keeps existing finger angles and wrist orientations. The adjusted position is accepted only after a fresh contact check. Undo restores the previous pose; neither checking nor repairing writes the original file, a Deity snapshot, or the saved workspace. Export or Save explicitly to keep an adjustment.
+
+### Touch versus penetration
+
+A coincident edge, surface touch, or crossing below the editor's geometric tolerance is not a blocking collision. The contact gate counts triangle pairs only when both surfaces cross each other's planes beyond tolerance and the shared crossing segment is nontrivial. This check is applied consistently to slider edits and repair validation.
+
+Fix Overlap keeps already-valid contacts unchanged. A successful repair of a crossing may gently shift each hand or adjust only digits identified by the crossing triangles' original skin weights, within the existing joint limits. Automatic translation is capped at 0.11 model units per hand. If no nearby checked solution is found, the original pose stays in place and the editor reports the main crossing regions; it does not pull the entire gesture apart. This is not a soft-tissue solver or a guarantee that every stylized pose can be repaired automatically.
