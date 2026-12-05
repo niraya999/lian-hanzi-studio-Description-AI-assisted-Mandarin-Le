@@ -45,9 +45,42 @@ try{
  await page.getByText(/This draft already overlaps/).waitFor();
  assert.ok((await state()).hits>0);
  assert.deepEqual(await pose(),overlap,'legacy overlap is reported, not silently reshaped');
+ await page.getByRole('button',{name:'Fix Overlap'}).click();
+ await page.getByText(/Overlap fixed and checked/).waitFor();
+ const fixed=await pose();
+ assert.equal((await state()).hits,0,'fresh contact check passes after repair');
+ for(const h of ['leftHand','rightHand']){
+   assert.deepEqual(fixed[h].rotation,overlap[h].rotation);
+   assert.deepEqual(fixed[h].fingers,overlap[h].fingers);
+ }
+ assert.notDeepEqual(fixed.leftHand.position,overlap.leftHand.position);
+ assert.equal(await page.evaluate(()=>localStorage.getItem('lhs-vajra-mudra-pose-v1')),null,'repair does not save');
+ await page.getByRole('button',{name:'Fix Overlap'}).click();
+ await page.getByText('No overlap detected. The pose is unchanged.').waitFor();
+ assert.deepEqual(await pose(),fixed);
+ await page.getByRole('button',{name:'Undo',exact:true}).click();
+ assert.deepEqual(await pose(),overlap);
+ assert.ok((await state()).hits>0);
+ await page.getByRole('button',{name:'Redo',exact:true}).click();
+ assert.deepEqual(await pose(),fixed);
+ assert.equal((await state()).hits,0);
+ if(process.env.MUDRA_SAKYAMUNI_FIXTURE){
+   await page.locator('#importJson').setInputFiles(process.env.MUDRA_SAKYAMUNI_FIXTURE);
+   await page.getByText(/This draft already overlaps/).waitFor();
+   const original=await pose();
+   await page.getByRole('button',{name:'Fix Overlap'}).click();
+   await page.getByText(/Overlap fixed and checked/).waitFor();
+   assert.equal((await state()).hits,0,'the original Sakyamuni download is also resolved');
+   const after=await pose();
+   for(const side of ['leftHand','rightHand']){
+     assert.deepEqual(after[side].fingers,original[side].fingers);
+     assert.deepEqual(after[side].rotation,original[side].rotation);
+   }
+   console.log('Sakyamuni repaired:',after.leftHand.position,after.rightHand.position);
+ }
  await page.locator('#resetAll').click();
  assert.equal((await state()).hits,0,'reset provides a safe escape');
  assert.deepEqual(errors,[]);
  await page.locator('#scene canvas').screenshot({path:'/tmp/lhs-matte-skin.png'});
- console.log('PASS: Pixel 7 layout, unrestricted picker, generic MIME pose import, invalid files rejected, swept exact mesh contact, and correction of a legacy overlap.');
+ console.log('PASS: Pixel 7 layout, unrestricted picker, generic MIME pose import, invalid files rejected, swept exact mesh contact, Fix Overlap validation, unchanged clean pose, and exact Undo/Redo.');
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

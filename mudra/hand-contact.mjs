@@ -1,9 +1,9 @@
 // The acceleration tree tracks the actual skinned triangle surfaces, not hand centers.
-import { Box3, Matrix4 } from 'three';
+import { Box3, Matrix4, Vector3 } from 'three';
 import { MeshBVH, StaticGeometryGenerator } from 'https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.8/build/index.module.js';
 
 export function buildContactGate(left,right){
-  const identity=new Matrix4();
+  const identity=new Matrix4(),translation=new Matrix4(), shifted=new Box3(),delta=new Vector3();
   function track(rig){
     const meshes=[];
     rig.asset.traverse(obj=>{if(obj.isSkinnedMesh)meshes.push(obj)});
@@ -38,5 +38,13 @@ export function buildContactGate(left,right){
     }});
     return hits;
   }
-  return {measure};
+  function intersectsOffset(pose,[x,y,z]){
+    refit(l,pose.leftHand);refit(r,pose.rightHand);
+    delta.set(x,y,z);
+    if(!l.box.intersectsBox(shifted.copy(r.box).translate(delta)))return false;
+    return l.tree.bvhcast(r.tree,translation.makeTranslation(x,y,z),{
+      intersectsTriangles:(a,b)=>a.intersectsTriangle(b,null,true)
+    });
+  }
+  return {measure,intersectsOffset};
 }

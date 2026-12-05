@@ -1,3 +1,4 @@
+import { findOverlapRepair } from './overlap-fix.mjs?v=1';
 import { matteSkin } from './skin-finish.mjs?v=1';
 import { digits as fingers, limitsFor, spreadLimit, enforceFingerLimits } from './joint-limits.mjs?v=1';
 import * as THREE from 'three';
@@ -85,7 +86,7 @@ function init3d(){
       rigs.right=buildAnatomicalHand('right',asset.scene);
       applyPose(pose); updateControls();
       try{
-        const {buildContactGate}=await import('./hand-contact.mjs?v=1');
+        const {buildContactGate}=await import('./hand-contact.mjs?v=2');
         contacts=buildContactGate(rigs.left,rigs.right);
         contactHits=contacts.measure(pose,true);
       }catch(err){contacts=null;contactFailed=true;console.warn('Hand collision check unavailable',err);}
@@ -165,8 +166,8 @@ function applyPose(next,probe=false){
 function snapshot(){return structuredClone(pose)}
 function pushUndo(){undoStack.push(snapshot()); if(undoStack.length>80)undoStack.shift();redoStack=[]; updateHistoryButtons()}
 function updateHistoryButtons(){$('#undo').disabled=!undoStack.length;$('#redo').disabled=!redoStack.length}
-function undo(){if(!undoStack.length)return;redoStack.push(snapshot());applyPose(undoStack.pop());updateControls();updateHistoryButtons()}
-function redo(){if(!redoStack.length)return;undoStack.push(snapshot());applyPose(redoStack.pop());updateControls();updateHistoryButtons()}
+function undo(){if(!undoStack.length)return;redoStack.push(snapshot());applyPose(undoStack.pop());$('#saveStatus').textContent='Previous pose restored.';updateControls();updateHistoryButtons()}
+function redo(){if(!redoStack.length)return;undoStack.push(snapshot());applyPose(redoStack.pop());$('#saveStatus').textContent='Redo applied.';updateControls();updateHistoryButtons()}
 function attachControls(){
   $('#handSelect').addEventListener('change',e=>{activeHand=e.target.value;updateControls()});$('#fingerSelect').addEventListener('change',e=>{activeFinger=e.target.value;updateControls()});
   renderSliderGroup('#fingerControls',[{key:'spread',label:'Spread',...spreadLimit},...limitsFor(activeFinger).map((limit,i)=>({key:`flex${i}`,...limit}))]);
@@ -177,6 +178,7 @@ function attachControls(){
   $('#resetHand').onclick=()=>mutate(()=>{const next=snapshot();next[`${activeHand}Hand`]=defaultPose()[`${activeHand}Hand`];editWithContact(next);updateControls()});
   $('#resetAll').onclick=()=>mutate(()=>{applyPose(defaultPose());setView(defaultCamera);updateControls()});$('#undo').onclick=undo;$('#redo').onclick=redo;
   $('#mirror').onclick=()=>mutate(()=>{const next=snapshot(),src=next[`${activeHand}Hand`],dest=next[`${activeHand==='left'?'right':'left'}Hand`];dest.position={x:-src.position.x,y:src.position.y,z:src.position.z};dest.rotation={x:src.rotation.x,y:-src.rotation.y,z:-src.rotation.z};dest.fingers=Object.fromEntries(fingers.map(f=>[f,{spread:-src.fingers[f].spread,flex:[...src.fingers[f].flex]}]));editWithContact(next);updateControls()});
+  $('#fixOverlap').onclick=fixOverlap;
   $('#savePose').onclick=savePose;$('#exportJson').onclick=exportJson;$('#importJson').onchange=importJson;$('#exportGlb').onclick=exportGlb;$('#importGlb').onchange=importGlb;
   $('#resetCamera').onclick=()=>setView(defaultCamera);$('#autoRotate').onclick=()=>{autoRotate=!autoRotate;orbit.autoRotate=autoRotate;orbit.autoRotateSpeed=.55;$('#autoRotate').setAttribute('aria-pressed',String(autoRotate));$('#autoRotate span').textContent=autoRotate?'On':'Off'};
   $('#toggleSkeleton').onclick=()=>{skeletonVisible=!skeletonVisible;Object.values(rigs).forEach(r=>r.markers.forEach(m=>m.visible=skeletonVisible));$('#toggleSkeleton').setAttribute('aria-pressed',String(skeletonVisible));$('#toggleSkeleton').textContent=skeletonVisible?'Hide skeleton':'Show skeleton'};
@@ -205,7 +207,7 @@ function updateCollision(){
   const notice=$('#collisionNotice');
   const message=contactFailed?'Hand contact check unavailable. Reload before editing.'
     :contactBlocked?'Hand contact: movement stopped at the other hand.'
-    :contactHits?'This draft already overlaps. Move the hands apart before continuing.':'';
+    :contactHits?'This draft already overlaps. Use Fix Overlap or move the hands apart.':'';
   notice.textContent=message;
   notice.hidden=!message||(!contactFailed&&!$('#contactWarnings').checked);
 }
@@ -256,6 +258,48 @@ function editWithContact(target){
   contactHits=contacts.measure(pose,true);
   contactBlocked=accepted<1;
   refreshLabels();updateCollision();
+}
+async function fixOverlap(){
+  const button=$('#fixOverlap'),status=$('#saveStatus');
+  if(!contacts){
+    status.textContent='Hand contact check is not available yet. Wait for the model, or reload this page.';
+    return;
+  }
+  button.disabled=true;status.textContent='Checking and fixing overlap…';
+  let rollback=null,originalHits=0;
+  try{
+    await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+    const start=snapshot();
+    const result=findOverlapRepair(start,delta=>contacts.intersectsOffset(start,delta));
+    if(result.status==='clean'){
+      contactBlocked=false;contactHits=0;updateCollision();
+      status.textContent='No overlap detected. The pose is unchanged.';
+      return;
+    }
+    if(result.status==='blocked'){
+      status.textContent='No safe adjustment found within the Studio limits. The pose is unchanged.';
+      return;
+    }
+    rollback=start;originalHits=contactHits;
+    applyPose(result.pose,true);
+    const remaining=contacts.measure(pose);
+    if(remaining){
+      applyPose(start);updateControls();
+      status.textContent='The adjusted pose did not pass the contact check. The original pose was restored.';
+      return;
+    }
+    // Record the original only after verification, so Undo restores it exactly.
+    undoStack.push(start);if(undoStack.length>80)undoStack.shift();redoStack=[];
+    contactHits=0;contactBlocked=false;rollback=null;
+    refreshLabels();updateControls();updateHistoryButtons();updateCollision();
+    status.textContent=result.maxMove>.12
+      ?'Overlap fixed and checked. The hands needed more space; review the gesture before saving. Undo to restore the previous pose.'
+      :'Overlap fixed and checked. Finger angles were kept. Undo to restore the previous pose.';
+  }catch(error){
+    if(rollback){applyPose(rollback,true);contactHits=originalHits;refreshLabels();updateControls();updateCollision();}
+    status.textContent='Could not finish the overlap check. Reload Studio and try again.';
+    console.warn('Overlap repair',error);
+  }finally{button.disabled=false;}
 }
 function validateImport(value){
   if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Choose a Mudra Studio pose JSON file.');

@@ -43,3 +43,5 @@ The editor checks both posed skin meshes using a refitted BVH (pinned three-mesh
 The JSON picker does not restrict the Android provider's type labels. The app instead validates a file's contents and both hand transforms before replacing the displayed pose. GLB selection remains separate. The bundled skin has a matte, vertex-tinted material with procedural grain; no personal images are used.
 
 Contact acceleration: [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh), MIT.
+
+**Fix Overlap** checks an imported pose and, when necessary, searches small relative translations using the posed skin BVHs. It favors keeping the hands at the same height, observes the editor's position bounds, and keeps existing finger angles and wrist orientations. The adjusted position is accepted only after a fresh contact check. Undo restores the previous pose; neither checking nor repairing writes the original file, a Deity snapshot, or the saved workspace. Export or Save explicitly to keep an adjustment.
