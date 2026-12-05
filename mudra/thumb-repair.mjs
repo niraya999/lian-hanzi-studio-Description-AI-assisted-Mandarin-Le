@@ -5,7 +5,7 @@ const limit=(x,{min,max})=>Math.min(max,Math.max(min,x));
 
 // Explicit thumb-only repair. The caller validates each candidate on the
 // actual skinned meshes before committing. No wrist or other digit is edited.
-export function* thumbCandidates(start){
+export function* thumbCandidates(start,dense=false){
   const seen=new Set([JSON.stringify(hands.map(h=>start[h].fingers.thumb))]);
   function* propose(l,r,scale,bend=0){
     const q=structuredClone(start);
@@ -17,9 +17,10 @@ export function* thumbCandidates(start){
     const signature=JSON.stringify(hands.map(h=>q[h].fingers.thumb));
     if(!seen.has(signature)){seen.add(signature);yield q;}
   }
-  for(const degrees of [2,4,6,8,11,14,17,20,22,24,27,30]){
+  const spans=dense?[24,20,22,27,17,30,14,11,8,6,4,2]:[2,4,6,8,11,14,17,20,22,24,27,30];
+  for(const degrees of spans){
     for(const sign of [-1,1]){
-      for(const scale of [1,0])yield* propose(sign*degrees,-sign*degrees,scale);
+      for(const scale of (dense?[0,1]:[1,0]))yield* propose(sign*degrees,-sign*degrees,scale);
     }
   }
   for(const degrees of [4,8,12,16,20,24,28]){

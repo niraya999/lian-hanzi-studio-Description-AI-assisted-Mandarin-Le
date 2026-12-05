@@ -1,4 +1,5 @@
-import { acceptsThumbRepair, isThumbPair, thumbCandidates } from './thumb-repair.mjs?v=1';
+import { counts, total, hands, eligibleControls, localAcceptance, jointTrials, weaveTrials } from './local-contact-repair.mjs?v=1';
+import { acceptsThumbRepair, isThumbPair, thumbCandidates } from './thumb-repair.mjs?v=2';
 import { compactFitCheck } from './contact-fit.mjs?v=1';
 import { compactSeeds, maxCompactMove } from './compact-repair.mjs?v=1';
 import { splitContact, fitContactSteps } from './paired-repair.mjs?v=1';
@@ -91,7 +92,7 @@ function init3d(){
       rigs.right=buildAnatomicalHand('right',asset.scene);
       applyPose(pose); updateControls();
       try{
-        const {buildContactGate}=await import('./hand-contact.mjs?v=8');
+        const {buildContactGate}=await import('./hand-contact.mjs?v=9');
         contacts=buildContactGate(rigs.left,rigs.right);
         contactHits=contacts.measure(pose,true);
       }catch(err){contacts=null;contactFailed=true;console.warn('Hand collision check unavailable',err);}
@@ -184,7 +185,6 @@ function attachControls(){
   $('#resetAll').onclick=()=>mutate(()=>{$('#repairPanel').hidden=true;applyPose(defaultPose());setView(defaultCamera);updateControls()});$('#undo').onclick=undo;$('#redo').onclick=redo;
   $('#mirror').onclick=()=>mutate(()=>{const next=snapshot(),src=next[`${activeHand}Hand`],dest=next[`${activeHand==='left'?'right':'left'}Hand`];dest.position={x:-src.position.x,y:src.position.y,z:src.position.z};dest.rotation={x:src.rotation.x,y:-src.rotation.y,z:-src.rotation.z};dest.fingers=Object.fromEntries(fingers.map(f=>[f,{spread:-src.fingers[f].spread,flex:[...src.fingers[f].flex]}]));editWithContact(next);updateControls()});
   $('#fixOverlap').onclick=fixOverlap;
-  $('#fixThumbs').onclick=fixThumbs;
   $('#cancelOverlap').onclick=()=>{if(repairJob)repairJob.cancelled=true;};
   $('#savePose').onclick=savePose;$('#exportJson').onclick=exportJson;$('#importJson').onchange=importJson;$('#exportGlb').onclick=exportGlb;$('#importGlb').onchange=importGlb;
   $('#resetCamera').onclick=()=>setView(defaultCamera);$('#autoRotate').onclick=()=>{autoRotate=!autoRotate;orbit.autoRotate=autoRotate;orbit.autoRotateSpeed=.55;$('#autoRotate').setAttribute('aria-pressed',String(autoRotate));$('#autoRotate span').textContent=autoRotate?'On':'Off'};
@@ -836,76 +836,88 @@ async function solveVisible(start,profile,job){
     applyPose(probe,true);
   }
 }
-async function fixThumbs(){
-  if(repairJob)return;
-  if(!contacts){
-    renderRepair('warning','Contact check unavailable','Wait for the hand model to finish loading, or reload Studio.');
-    return;
-  }
-  const start=snapshot(),originalHits=contactHits;
-  const job={cancelled:false,deadline:performance.now()+12500};repairJob=job;++importSerial;
-  const disabled=[...document.querySelectorAll('.studio-editor button, .studio-editor input, .studio-editor select, .studio-preview button')]
-    .filter(el=>el.id!=='cancelOverlap'&&!el.disabled);
-  disabled.forEach(el=>el.disabled=true);
-  let committed=false;
-  try{
-    renderRepair('running','Checking the thumbs','Only the thumbs will move. Wrist, palm and other finger controls will stay unchanged.');
-    const panel=$('#repairPanel');
-    if(panel.getBoundingClientRect().bottom>innerHeight-8)panel.scrollIntoView({block:'nearest'});
-    await nextRepairPaint();
-    if(job.cancelled){
-      renderRepair('unchanged','Cancelled · pose unchanged','The original pose was kept.');return;
-    }
-    const original=contacts.contactPairs(start);
-    if(!Object.keys(original).some(isThumbPair)){
-      renderRepair('unchanged','No thumb overlap detected','The thumbs are unchanged. Surface contact is allowed.');
-      return;
-    }
-    let best=null,score=Infinity,frame=performance.now(),valid=0;
-    for(const trial of thumbCandidates(start)){
-      if(job.cancelled||performance.now()>job.deadline)break;
-      if(performance.now()-frame>13){
-        applyPose(start,true);await nextRepairPaint();frame=performance.now();
-        if(job.cancelled||frame>job.deadline)break;
-      }
+function contactReport(q){
+  return {between:contacts.contactPairs(q),within:contacts.samePairs(q)};
+}
+function remainingContact(r){
+  const between=Object.entries(r.between).map(([p,n])=>['between hands',p,n]).sort((a,b)=>b[2]-a[2]);
+  const inner=hands.flatMap(h=>Object.entries(r.within[h]).map(([p,n])=>[h==='leftHand'?'left hand':'right hand',p,n])).sort((a,b)=>b[2]-a[2]);
+  return [...between.slice(0,inner.length?2:3),...inner.slice(0,between.length?1:3)]
+    .map(([where,pair])=>pair.replace(':',' / ')+' ('+where+')').join(', ');
+}
+function* tryLocalContact(start,base){
+  let working=start,check=base;
+  const retryThumb=Object.keys(base.between).some(isThumbPair);
+  if(retryThumb){
+    let best=null,score=Infinity,valid=0;
+    for(const trial of thumbCandidates(start,base.between['thumb:thumb']>75)){
+      yield;
       applyPose(trial,true);
       if(Object.keys(contacts.contactPairs(pose,true)).length)continue;
-      const all=contacts.contactPairs(pose);
-      if(!acceptsThumbRepair(original,all))continue;
+      const between=contacts.contactPairs(pose);
+      if(!acceptsThumbRepair(base.between,between))continue;
+      const report={between,within:contacts.samePairs(pose)};
+      if(!localAcceptance(base,report,hands.map(h=>[h,'thumb'])))continue;
       const a=digitAlignment(pose,'thumb');
-      const changes=['leftHand','rightHand'].reduce((n,h)=>{
-        const b=trial[h].fingers.thumb,c=start[h].fingers.thumb;
-        return n+(b.spread-c.spread)**2+b.flex.reduce((sum,v,i)=>sum+(v-c.flex[i])**2,0);
-      },0);
-      // Among verified options, prefer close tips over wide separation.
-      const v=changes*.0004+(a?.strips[3]??.16)*22+(a?.strips[2]??.12)*6;
-      if(v<score){best=snapshot();score=v;}
-      if(++valid>=9)break;
-    }
-    if(job.cancelled){
-      renderRepair('unchanged','Cancelled · pose unchanged','The original pose was kept.');return;
+      const v=(a?.strips[3]??.16)*22+(a?.strips[2]??.12)*6;
+      if(v<score){best={pose:snapshot(),report};score=v;
+        yield best;
+      }
+      if(++valid>=1)break;
     }
     if(best){
-      applyPose(best,true);
-      const verified=contacts.contactPairs(pose);
-      if(acceptsThumbRepair(original,verified)){
-        undoStack.push(start);if(undoStack.length>80)undoStack.shift();redoStack=[];
-        contactHits=Object.values(verified).reduce((a,b)=>a+b,0);
-        committed=true;
-        renderRepair(contactHits?'warning':'success',
-          contactHits?'Thumbs fixed · other overlaps remain':'Thumbs fixed and checked',
-          'Thumbs no longer cross the opposite hand. Wrist and other finger controls were not changed. Undo restores the original.');
-        return;
-      }
+      working=best.pose;check=best.report;
+      yield best;
     }
-    renderRepair('warning','Thumbs unchanged','No thumb-only correction passed the contact check. The original pose was kept.');
-  }catch(error){
-    renderRepair('warning','Thumbs unchanged','The thumb check could not finish. The original pose was kept.');
-    console.warn('Thumb repair',error);
-  }finally{
-    if(!committed){applyPose(start,true);contactHits=originalHits;}
-    contactBlocked=false;refreshLabels();updateControls();updateCollision();
-    repairJob=null;disabled.forEach(el=>el.disabled=false);updateHistoryButtons();
+  }
+  const controls=eligibleControls(working,check);
+  if(!controls.length||!total(check))return;
+  const initialStage=check;
+  const merit=r=>counts(r).between+counts(r).within*1.6;
+  let woven=null,wovenScore=merit(check);
+  for(const trial of weaveTrials(working,controls,check)){
+    yield;
+    applyPose(trial,true);
+    const report=contactReport(pose);
+    const v=merit(report);
+    if(v<wovenScore&&localAcceptance(initialStage,report,controls)){
+      woven={pose:snapshot(),report};wovenScore=v;yield woven;
+    }
+  }
+  if(woven){working=woven.pose;check=woven.report;}
+
+  for(const step of [14,18,9,5]){
+    let strongest=null,score=merit(check);
+    const startRound=check;
+    for(const trial of jointTrials(start,working,controls,step)){
+      yield;
+      applyPose(trial,true);
+      const report=contactReport(pose);
+      if(!localAcceptance(initialStage,report,controls))continue;
+      if(counts(report).between>counts(startRound).between||counts(report).within>counts(startRound).within)continue;
+      const value=merit(report);
+      if(value<score){strongest={pose:snapshot(),report};score=value;yield strongest;}
+    }
+    if(strongest){
+      working=strongest.pose;check=strongest.report;
+      yield strongest;
+      if(!total(check))return;
+    }
+  }
+}
+async function solveLocalVisible(start,report,job,deadline){
+  const iter=tryLocalContact(start,report);
+  let best=null;
+  for(;;){
+    const frame=performance.now();
+    do{
+      if(job.cancelled||performance.now()>deadline)return best;
+      const n=iter.next();
+      if(n.done)return best;
+      if(n.value)best=n.value;
+    }while(performance.now()-frame<13);
+    applyPose(start,true);
+    await nextRepairPaint();
   }
 }
 async function fixOverlap(){
@@ -935,7 +947,8 @@ async function fixOverlap(){
     if(panel.getBoundingClientRect().bottom>innerHeight-8)panel.scrollIntoView({block:'nearest'});
     await nextRepairPaint();
     if(job.cancelled){stop();return;}
-    if(!contacts.measure(start)){
+    const originalReport=contactReport(start);
+    if(!total(originalReport)){
       contactBlocked=false;contactHits=0;updateCollision();
       renderRepair('unchanged','No penetration detected','Touching fingers are allowed; the pose is unchanged.');
       return;
@@ -944,31 +957,41 @@ async function fixOverlap(){
     await nextRepairPaint();
     if(job.cancelled){stop();return;}
     const profile=contacts.profile(start);
-    const result=await solveVisible(start,profile,job);
-    if(result.status==='cancelled'||job.cancelled){stop();return;}
+    const mixed=counts(originalReport).within>0;
+    let result,partial=null;
+    if(mixed){
+      showWorking('Step 2 of 3 · Trying small adjustments','Checking folds within each hand without moving the wrists.');
+      partial=await solveLocalVisible(start,originalReport,job,Math.min(job.deadline,performance.now()+20500));
+      if(job.cancelled){stop();return;}
+      clearOriginal();
+      if(partial&&total(partial.report)<=total(originalReport)*.95)result={status:'fixed',pose:partial.pose,local:true};
+    }
+    if(!result&&counts(originalReport).between)result=await solveVisible(start,profile,job);
+    if(result?.status==='cancelled'||job.cancelled){stop();return;}
     clearOriginal();
-    if(result.status==='too-open'){
-      renderRepair('warning','Pose unchanged','No correction kept the hands close without crossing the mesh. The original pose was kept.');
+    if(!result||['blocked','timeout','too-open'].includes(result.status)){
+      const locations=remainingContact(originalReport);
+      const reason=result?.status==='too-open'?'No correction kept the hands close without crossing the mesh.':'No safe correction was found.';
+      renderRepair('warning','Pose unchanged',reason+' Still crossing: '+locations+'. The original pose was kept.');
       return;
     }
-    if(result.status==='blocked'||result.status==='timeout'){
-      const locations=penetrationLabels(profile);
-      const reason=result.status==='timeout'?'The check reached its time limit.':'No safe small correction was found.';
-      renderRepair('warning','Pose unchanged',reason+(locations?' Adjust the crossing areas: '+locations+'.':' Move the crossing areas slightly and check again.'));
-      return;
-    }
-    showWorking('Step 3 of 3 · Verifying','Checking the adjusted pose before applying it.');
+    showWorking('Step 3 of 3 · Verifying','Rechecking intersections within each hand and between the hands.');
     await nextRepairPaint();
     if(job.cancelled){stop();return;}
     applyPose(result.pose||start,true);
-    if(contacts.measure(pose)){
+    const verified=contactReport(pose),left=total(verified);
+    if(left&&(!partial||result.pose!==partial.pose||left>=total(originalReport)||JSON.stringify(verified)!==JSON.stringify(partial.report))){
       clearOriginal();
-      renderRepair('warning','Pose unchanged','The adjustment did not pass the final contact check.');
+      renderRepair('warning','Pose unchanged','The adjustment did not pass the final contact check. Still crossing: '+remainingContact(originalReport)+'.');
       return;
     }
     undoStack.push(start);if(undoStack.length>80)undoStack.shift();redoStack=[];
-    contactHits=0;contactBlocked=false;
+    contactHits=left;contactBlocked=false;
     refreshLabels();updateControls();updateCollision();
+    if(left){
+      renderRepair('warning','Partial repair · overlaps remain','Some overlaps were reduced without moving the wrists. Still crossing: '+remainingContact(verified)+'. Undo restores the original.');
+      return;
+    }
     renderRepair('success','Overlap fixed and checked',result.aligned
       ?'Facing fingers were aligned along their surfaces and checked for intersections. Undo restores the original.'
       :result.closed
@@ -1095,7 +1118,7 @@ function testJointDirection(side,digit,index){
   const axis=child?.position.clone()??b.position.clone().applyQuaternion(r.restRotations[digit][index].clone().invert());
   return b.localToWorld(axis).sub(b.getWorldPosition(new THREE.Vector3())).normalize().toArray();
 }
-window.__mudraTest={contactPairs:()=>contacts?.contactPairs(pose),digitAlignment:f=>digitAlignment(pose,f),compactFit:q=>{const p=snapshot();applyPose(q,true);const g=compactFitGuard(q,contacts.profile(q));applyPose(p,true);return g?{original:g.original,actual:g.sample(),pass:g.accept()}:null},contactProfile:()=>contacts?.profile(pose),contactWitnesses:()=>contacts?.witnesses(pose),contactAnchors:w=>contacts?.anchorPositions(w),contactState:()=>({ready:Boolean(contacts),hits:contactHits,blocked:contactBlocked,failed:contactFailed}),editWithContact,jointDirection:testJointDirection,defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigReflection:side=>rigs[side]?.fit.scale.x, sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
+window.__mudraTest={contactReport:()=>contactReport(pose),contactPairs:()=>contacts?.contactPairs(pose),digitAlignment:f=>digitAlignment(pose,f),compactFit:q=>{const p=snapshot();applyPose(q,true);const g=compactFitGuard(q,contacts.profile(q));applyPose(p,true);return g?{original:g.original,actual:g.sample(),pass:g.accept()}:null},contactProfile:()=>contacts?.profile(pose),contactWitnesses:()=>contacts?.witnesses(pose),contactAnchors:w=>contacts?.anchorPositions(w),contactState:()=>({ready:Boolean(contacts),hits:contactHits,blocked:contactBlocked,failed:contactFailed}),editWithContact,jointDirection:testJointDirection,defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigReflection:side=>rigs[side]?.fit.scale.x, sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
 init3d();
 const initialPanel=location.hash.slice(1);
 if(initialPanel==='viewer'||Array.from(document.querySelectorAll('.tab')).some(t=>t.dataset.panel===initialPanel))openPanel(initialPanel);

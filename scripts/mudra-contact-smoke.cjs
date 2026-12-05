@@ -128,45 +128,45 @@ try{
    assert.equal(await page.evaluate(()=>window.__visibleRepairBar),true);
    assert.deepEqual(await pose(),original,'cancellation restores the exact imported geometry');
    assert.equal(await page.locator('#repairProgress').isVisible(),false);
-   await page.getByRole('button',{name:'Fix Overlap'}).click();
-   await page.getByText(/^(Overlap fixed and checked|Pose unchanged)$/).waitFor({timeout:45000});
-   const title=await page.locator('#repairTitle').textContent();
-   const after=await pose(),result=await state();
-   if(title==='Pose unchanged'){
-     assert.match(await page.locator('#repairDetail').textContent(),/No correction kept the hands close/);
-     assert.deepEqual(after,original,'an open-looking result never overwrites the source');
-     assert.ok(result.hits>0,'the original crossing remains reported');
-   }else{
-     assert.equal(result.hits,0,'an accepted result is independently checked');
-     const fit=await page.evaluate(q=>window.__mudraTest.compactFit(q),original);
-     assert.ok(fit?.pass,'an accepted result also preserves the palm and finger spacing');
-     await page.getByRole('button',{name:'Undo',exact:true}).click();
-     assert.deepEqual(await pose(),original,'the original remains available with Undo');
-     await page.getByRole('button',{name:'Redo',exact:true}).click();
-     assert.deepEqual(await pose(),after);
-     assert.equal((await state()).hits,0);
-   }
-   console.log('Sakyamuni: no widened result applied; cancellation and exact source preservation verified.');
-   await page.locator('#importJson').setInputFiles(process.env.MUDRA_SAKYAMUNI_FIXTURE);
-   await page.getByText(/Pose imported/).waitFor();
-   const oldPairs=await page.evaluate(()=>window.__mudraTest.contactPairs());
-   assert.ok(oldPairs['thumb:thumb']>0);
-   await page.getByRole('button',{name:'Fix Thumbs',exact:true}).click();
-   await page.getByText('Thumbs fixed · other overlaps remain',{exact:true}).waitFor({timeout:17000});
-   const [corrected,newPairs]=await page.evaluate(()=>{
-     const t=window.__mudraTest;return [t.exportShape(),t.contactPairs()];
-   });
-   for(const [k,n] of Object.entries(newPairs)){
-     assert.ok(!k.includes('thumb')&&n<=oldPairs[k],'no thumb crossings or added unrelated crossings');
-   }
+   const report=()=>page.evaluate(()=>window.__mudraTest.contactReport());
+   const sum=o=>Object.values(o).reduce((a,b)=>a+b,0);
+   const within=o=>Object.values(o.within).reduce((a,h)=>a+sum(h),0);
+   const old=await report();
+   assert.ok(old.between['thumb:thumb']>0&&within(old)>0,'the source has both types of overlap');
+   await page.getByRole('button',{name:'Fix Overlap',exact:true}).click();
+   await page.getByText(/^(Overlap fixed and checked|Partial repair · overlaps remain)$/).waitFor({timeout:40000});
+   const result=await report(), after=await pose();
+   assert.equal(await page.getByRole('button',{name:'Fix Thumbs',exact:true}).count(),0);
+   assert.ok(Object.keys(result.between).every(k=>!k.includes('thumb')),'main button clears thumb crossings');
+   assert.ok(sum(result.between)<sum(old.between)&&within(result)<=within(old));
    for(const h of ['leftHand','rightHand']){
-     assert.deepEqual(corrected[h].position,original[h].position);
-     assert.deepEqual(corrected[h].rotation,original[h].rotation);
-     for(const f of ['index','middle','ring','little'])assert.deepEqual(corrected[h].fingers[f],original[h].fingers[f]);
+      assert.deepEqual(after[h].position,original[h].position);
+      assert.deepEqual(after[h].rotation,original[h].rotation);
    }
+   const outcome=await page.locator('#repairTitle').textContent();
+   if(sum(result.between)+within(result))assert.equal(outcome,'Partial repair · overlaps remain');
    await page.getByRole('button',{name:'Undo',exact:true}).click();
    assert.deepEqual(await pose(),original);
-   console.log('Sakyamuni: thumb-only repair is mesh-checked; wrists, other fingers and Undo preserved.');
+   await page.getByRole('button',{name:'Redo',exact:true}).click();
+   assert.deepEqual(await pose(),after);
+   console.log('Sakyamuni: single repair action checks both types of contact and keeps the wrists and Undo intact.');
+   // The two hands are far apart. With the same exact folded fingers, contact
+   // detection must not incorrectly claim there is no overlap.
+   const separated=structuredClone(original);
+   separated.leftHand.position.x=1.35;
+   separated.rightHand.position.x=-1.35;
+   await page.locator('#importJson').setInputFiles({name:'folded-only.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(separated))});
+   await page.getByText(/Pose imported/).waitFor();
+   const beforeSelf=await report();
+   assert.equal(sum(beforeSelf.between),0);
+   assert.ok(within(beforeSelf)>0);
+   await page.getByRole('button',{name:'Fix Overlap',exact:true}).click();
+   await page.getByText(/^(Partial repair · overlaps remain|Overlap fixed and checked|Pose unchanged)$/).waitFor({timeout:40000});
+   const afterSelf=await report();
+   assert.ok(within(afterSelf)<=within(beforeSelf),'same-hand check must not make the fold worse');
+   assert.equal(sum(afterSelf.between),0);
+   if(within(afterSelf))assert.match(await page.locator('#repairDetail').textContent(),/Still crossing/);
+
  }
  await page.locator('#resetAll').click();
  assert.equal((await state()).hits,0,'reset provides a safe escape');

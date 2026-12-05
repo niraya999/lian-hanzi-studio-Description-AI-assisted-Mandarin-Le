@@ -87,6 +87,33 @@ export function buildContactGate(left,right){
     }});
     return pairs;
   }
+  function samePairs(pose){
+    const report={leftHand:{},rightHand:{}};
+    for(const [key,body] of [['leftHand',l],['rightHand',r]]){
+      refit(body,pose[key]);
+      const pairs=report[key];
+      // The bundled neutral skin has small self-intersections near its webbing.
+      // This pass is scoped to overlapping folded digits, not static seams.
+      const folded=new Set(Object.entries(pose[key].fingers)
+        .filter(([,digit])=>digit.flex.reduce((a,b)=>a+b,0)>32)
+        .map(([name])=>name));
+      if(!folded.size)continue;
+      body.tree.bvhcast(body.tree,identity,{intersectsTriangles:(a,b,ia,ib)=>{
+        const i=body.tree.resolveTriangleIndex(ia),j=body.tree.resolveTriangleIndex(ib);
+        if(i>=j)return false;
+        const la=body.labels[i]||'palm',lb=body.labels[j]||'palm';
+        if(la===lb||(!folded.has(la)&&!folded.has(lb)))return false;
+        const va=face(body,i),vb=face(body,j);
+        if(va.some(v=>vb.includes(v)))return false;
+        if(crosses(a,b)){
+          const k=[la,lb].sort().join(':');
+          pairs[k]=(pairs[k]||0)+1;
+        }
+        return false;
+      }});
+    }
+    return report;
+  }
   function profile(pose){
     refit(l,pose.leftHand);refit(r,pose.rightHand);
     const counts={leftHand:{},rightHand:{}};
@@ -212,5 +239,5 @@ export function buildContactGate(left,right){
       return Number.isFinite(min)?Math.sqrt(min):null;
     });
   }
-  return {contactPairs,measure,intersectsOffset,profile,witnesses,anchorPositions,projectedGap,digitGap};
+  return {samePairs,contactPairs,measure,intersectsOffset,profile,witnesses,anchorPositions,projectedGap,digitGap};
 }
