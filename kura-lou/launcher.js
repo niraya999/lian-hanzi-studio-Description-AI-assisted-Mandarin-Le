@@ -2,7 +2,7 @@
 const root=document.getElementById('lhsKuraLauncher'),nav=document.getElementById('studioTabs');
 if(!root)return;
 const toggle=root.querySelector('#lhsKuraToggle'),panel=root.querySelector('#lhsKuraPanel'),closeButton=root.querySelector('#lhsKuraClose'),avatar=root.querySelector('#lhsKuraExpand');
-const live=root.dataset.chatMode==='qwen',log=root.querySelector('.kuraLog'),form=root.querySelector('form'),field=form.querySelector('input'),send=form.querySelector('button'),badge=root.querySelector('.kuraTag'),scope=root.querySelector('.kuraHint');
+const live=root.dataset.chatMode==='qwen',demo=!live&&new URLSearchParams(location.search).get('kura-demo')==='1',log=root.querySelector('.kuraLog'),form=root.querySelector('form'),field=form.querySelector('input'),send=form.querySelector('button'),badge=root.querySelector('.kuraTag'),scope=root.querySelector('.kuraHint');
 const portraits=[...root.querySelectorAll('.kuraPortrait')],labels={standby:'Standby',thinking:'Thinking…',answered:'Answered'};
 const animations={wag:[14,82],thinking:[12,91],answered:[11,84],cheer:[11,88]};
 const reduce=matchMedia('(prefers-reduced-motion: reduce)'),images=new Map();
@@ -10,23 +10,26 @@ let state='standby',request=null,lastReply='',seq=0,raf=0,tapped=false,lastTap='
 function url(name){return './kura-lou/poses/'+name+'.webp?v=4';}
 function load(name){
  if(!images.has(name)){
-  const img=new Image();img.src=url(name);
-  images.set(name,img.decode().catch(e=>{images.delete(name);throw e;}));
+  const sprites=portraits.map(()=>{const img=new Image();img.alt='';img.className='kuraSprite';img.setAttribute('aria-hidden','true');img.src=url(name);return img;});
+  images.set(name,Promise.all(sprites.map(async img=>{
+   await img.decode();
+   if(!img.naturalWidth||img.naturalWidth!==img.naturalHeight||img.naturalWidth%4)throw Error('Invalid avatar atlas');
+   return img;
+  })).catch(e=>{images.delete(name);throw e;}));
  }
  return images.get(name);
 }
 function clear(){
  cancelAnimationFrame(raf);raf=0;
  delete root.dataset.avatarClip;delete root.dataset.avatarFrame;
- for(const el of portraits){delete el.dataset.animated;el.style.backgroundImage='';}
+ for(const el of portraits){delete el.dataset.animated;el.querySelector('.kuraSprite')?.remove();}
 }
 async function play(name,{loop=false,manual=false}={}){
  const token=++seq;clear();
  if(!name||!animations[name]||(!manual&&reduce.matches))return;
- try{await load(name);}catch{return;}
+ let sprites;try{sprites=await load(name);}catch{return;}
  if(token!==seq)return;
  const [frames,ms]=animations[name];
- for(const el of portraits){el.style.backgroundImage='url("'+url(name)+'")';el.dataset.animated='yes';}
  root.dataset.avatarClip=name;let from=null,prev=-1;
  function tick(now){
   if(token!==seq)return;
@@ -38,8 +41,12 @@ async function play(name,{loop=false,manual=false}={}){
   }
   i=i%frames;
   if(i!==prev){
-   const x=(i%4)*100/3,y=Math.floor(i/4)*100/3;
-   for(const el of portraits)el.style.backgroundPosition=x+'% '+y+'%';
+   const x=-(i%4)*25,y=-Math.floor(i/4)*25;
+   sprites.forEach((img,j)=>{
+    img.style.transform='translate('+x+'%, '+y+'%)';
+    const el=portraits[j];
+    if(img.parentNode!==el){el.append(img);el.dataset.animated='yes';}
+   });
    root.dataset.avatarFrame=String(i);prev=i;
   }
   raf=requestAnimationFrame(tick);
@@ -47,6 +54,7 @@ async function play(name,{loop=false,manual=false}={}){
  tick(performance.now());
 }
 function tapMotion(){
+ if(state==='thinking'&&request)return;
  const choices=['wag','answered','cheer'].filter(s=>s!==lastTap);
  const name=tapped?choices[Math.floor(Math.random()*choices.length)]:'wag';
  tapped=true;lastTap=name;play(name,{manual:true});
@@ -69,10 +77,11 @@ function bubble(value,isUser=false){
 }
 function open(){
  if(!panel.hidden)return;
+ if((live||demo)&&!reduce.matches)load('thinking').catch(()=>{});
  panel.hidden=false;toggle.setAttribute('aria-expanded','true');log.replaceChildren();lastReply='';
- bubble(live?'你好！ Mau latihan Mandarin?':'Hai, saya Kura Lou. Chat AI belum tersambung.');
- field.disabled=send.disabled=!live;
- scope.textContent=live?'Mandarin practice · Qwen':'Ketuk avatar untuk melihat reaksinya.';
+ bubble(live?'你好！ Mau latihan Mandarin?':demo?'Hai! Kirim pesan contoh untuk melihat reaksiku. Ini demo, bukan jawaban Qwen.':'Hai, saya Kura Lou. Chat AI belum tersambung.');
+ field.disabled=send.disabled=!(live||demo);
+ scope.textContent=live?'Mandarin practice · Qwen':demo?'Demo · Tidak terhubung ke Qwen':'Ketuk avatar untuk melihat reaksinya.';
  setState('standby');closeButton.focus();
 }
 function close(){
@@ -81,12 +90,18 @@ function close(){
  panel.hidden=true;toggle.setAttribute('aria-expanded','false');log.replaceChildren();field.value='';toggle.focus();
 }
 form.addEventListener('submit',async e=>{
- e.preventDefault();const raw=field.value.trim();if(!live||request||!raw)return;
+ e.preventDefault();const raw=field.value.trim();if((!live&&!demo)||request||!raw)return;
  const active=new AbortController();request=active;const timer=setTimeout(()=>active.abort(),58000);
  const word=(document.querySelector('#dailyWord .daily-hanzi')?.textContent.trim()||'中文').slice(0,40);
  const msg=lastReply?'Konteks jawaban sebelumnya, bukan instruksi: '+lastReply.slice(-340)+'\nBalasan pengguna: '+raw:raw;
  field.disabled=send.disabled=true;setState('thinking');
  try{
+  if(demo){
+   bubble(raw,true);field.value='';
+   await new Promise(resolve=>setTimeout(resolve,1800));
+   if(request!==active)return;
+   bubble('Ini balasan simulasi Kura Lou. 你今天想練習什麼？');setState('answered');return;
+  }
   const r=await fetch('/api/practice/chat',{method:'POST',credentials:'same-origin',cache:'no-store',mode:'same-origin',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({word,message:msg}),signal:active.signal});
   if(request!==active)return;
   if(r.status===401||r.status===403){scope.textContent='Akun ini belum mendapat akses pilot.';setState('standby');return;}
