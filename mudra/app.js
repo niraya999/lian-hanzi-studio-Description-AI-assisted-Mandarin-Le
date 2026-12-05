@@ -1,3 +1,4 @@
+import { chooseClearance, motionProgress, sameGesture, transitionFrame } from './transition.mjs?v=1';
 import { counts, total, hands, eligibleControls, localAcceptance, jointTrials, weaveTrials } from './local-contact-repair.mjs?v=2';
 import { acceptsThumbRepair, isThumbPair, thumbCandidates } from './thumb-repair.mjs?v=2';
 import { compactFitCheck } from './contact-fit.mjs?v=1';
@@ -18,7 +19,7 @@ const labels = {thumb:'Thumb',index:'Index',middle:'Middle',ring:'Ring',little:'
 const colors = {skin:0xd2aa82, joint:0xd8b18a, nail:0xf0d6be, gold:0xd2ad72};
 let scene, camera, renderer, orbit, modelRoot, rigs={}, resizeObserver, autoRotate=false, skeletonVisible=false, labelsVisible=false, modelReady=Promise.resolve(false), masterHandAsset=null;
 let contacts=null,contactHits=0,contactBlocked=false,contactFailed=false;
-let repairJob=null,importSerial=0;
+let repairJob=null,importSerial=0,transition=null;
 let activeHand='left', activeFinger='thumb', undoStack=[], redoStack=[], pointerEdit=false;
 
 // Built-in editing preset, separate from the unverified Di Mu reference.
@@ -96,7 +97,7 @@ function init3d(){
         contacts=buildContactGate(rigs.left,rigs.right);
         contactHits=contacts.measure(pose,true);
       }catch(err){contacts=null;contactFailed=true;console.warn('Hand collision check unavailable',err);}
-      $('#sceneLoader').hidden=true; updateCollision();
+      $('#sceneLoader').hidden=true; $('#playTransition').disabled=false; updateCollision();
       return true;
     }).catch(err=>{
       console.error(err); $('#sceneLoader').hidden=true; $('#sceneError').hidden=false;
@@ -145,11 +146,21 @@ function buildAnatomicalHand(side,sourceScene){
 }
 
 function applyPose(next,probe=false){
+  if(transition)endTransition('Preview stopped.');
   const limited=structuredClone(next);
   const adjusted=enforceFingerLimits(limited);
   pose=limited;
+  renderPoseFrame(limited);
+  if(!probe){
+    contactBlocked=false;contactHits=contacts?.measure(pose,true)||0;
+    refreshLabels();updateCollision();
+  }
+  return adjusted;
+}
+
+function renderPoseFrame(frame){
   for(const side of ['left','right']){
-    const r=rigs[side],d=pose[side+'Hand']; if(!r||!d)continue;
+    const r=rigs[side],d=frame[side+'Hand']; if(!r||!d)continue;
     r.root.position.set(d.position?.x??(side==='left'?.52:-.52),d.position?.y??0,d.position?.z??0);
     r.root.rotation.set(THREE.MathUtils.degToRad(d.rotation?.x||0),THREE.MathUtils.degToRad(d.rotation?.y||0),THREE.MathUtils.degToRad(d.rotation?.z||0));
     for(const f of fingers){
@@ -163,11 +174,6 @@ function applyPose(next,probe=false){
     }
     r.markers.forEach(m=>m.visible=skeletonVisible);
   }
-  if(!probe){
-    contactBlocked=false;contactHits=contacts?.measure(pose,true)||0;
-    refreshLabels();updateCollision();
-  }
-  return adjusted;
 }
 function snapshot(){return structuredClone(pose)}
 function pushUndo(){undoStack.push(snapshot()); if(undoStack.length>80)undoStack.shift();redoStack=[]; updateHistoryButtons()}
@@ -185,6 +191,9 @@ function attachControls(){
   $('#resetAll').onclick=()=>mutate(()=>{$('#repairPanel').hidden=true;applyPose(defaultPose());setView(defaultCamera);updateControls()});$('#undo').onclick=undo;$('#redo').onclick=redo;
   $('#mirror').onclick=()=>mutate(()=>{const next=snapshot(),src=next[`${activeHand}Hand`],dest=next[`${activeHand==='left'?'right':'left'}Hand`];dest.position={x:-src.position.x,y:src.position.y,z:src.position.z};dest.rotation={x:src.rotation.x,y:-src.rotation.y,z:-src.rotation.z};dest.fingers=Object.fromEntries(fingers.map(f=>[f,{spread:-src.fingers[f].spread,flex:[...src.fingers[f].flex]}]));editWithContact(next);updateControls()});
   $('#fixOverlap').onclick=fixOverlap;
+  $('#playTransition').onclick=playTransition;
+  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&transition){event.preventDefault();endTransition('Preview stopped.');}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&transition)endTransition('Preview stopped.');});
   $('#cancelOverlap').onclick=()=>{if(repairJob)repairJob.cancelled=true;};
   $('#savePose').onclick=savePose;$('#exportJson').onclick=exportJson;$('#importJson').onchange=importJson;$('#exportGlb').onclick=exportGlb;$('#importGlb').onchange=importGlb;
   $('#resetCamera').onclick=()=>setView(defaultCamera);$('#autoRotate').onclick=()=>{autoRotate=!autoRotate;orbit.autoRotate=autoRotate;orbit.autoRotateSpeed=.55;$('#autoRotate').setAttribute('aria-pressed',String(autoRotate));$('#autoRotate span').textContent=autoRotate?'On':'Off'};
@@ -207,7 +216,48 @@ function mutate(fn){pushUndo();fn();updateHistoryButtons()}
 function reflectQuickView(view){document.querySelectorAll('.quick-views [data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)))}
 function setView(view){const target=new THREE.Vector3(0,.05,0),dist=camera.position.distanceTo(orbit.target);if(!Object.hasOwn(cameraDirections,view))view=defaultCamera;camera.position.copy(target).add(new THREE.Vector3(...cameraDirections[view]).normalize().multiplyScalar(dist));camera.up.set(0,1,0);if(view==='top'||view==='bottom')camera.up.set(0,0,-1);camera.lookAt(target);orbit.target.copy(target);orbit.update();pose.cameraPreset=view;reflectQuickView(view)}
 function resize(){if(!renderer||!sceneHost)return;const w=sceneHost.clientWidth,h=sceneHost.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
-function animate(){if(!renderer)return;requestAnimationFrame(animate);orbit.update();renderer.render(scene,camera);if(labelsVisible)positionLabels()}
+function animate(now){
+  if(!renderer)return;
+  requestAnimationFrame(animate);
+  if(transition){
+    transition.startedAt??=now;
+    const progress=motionProgress(now-transition.startedAt);
+    if(progress>=1)endTransition('Current pose reached.');
+    else renderPoseFrame(transitionFrame(transition.start,transition.end,progress,transition.clearance));
+  }
+  orbit.update();renderer.render(scene,camera);if(labelsVisible)positionLabels();
+}
+function playTransition(){
+  if(transition){endTransition('Preview stopped.');return;}
+  if(repairJob||!rigs.left||!rigs.right)return;
+  const start=defaultPose(),end=snapshot(),status=$('#transitionStatus');
+  if(sameGesture(start,end)){status.textContent='Current pose is already Añjali.';return;}
+  let clearance=0;
+  if(contacts){
+    try{
+      clearance=chooseClearance((progress,offset)=>{
+        const frame=transitionFrame(start,end,progress,offset);
+        renderPoseFrame(frame);
+        return contacts.measure(frame)>0;
+      });
+    }catch(error){console.warn('Transition contact preview unavailable',error);}
+  }
+  $('#playTransitionLabel').textContent='Stop Transition';
+  $('#playTransitionIcon').textContent='■';
+  status.textContent='Playing: Añjali → current pose.';
+  $('.studio-editor').inert=true;
+  transition={start,end,clearance,startedAt:null};
+  renderPoseFrame(start);
+}
+function endTransition(message){
+  if(!transition)return;
+  transition=null;
+  renderPoseFrame(pose);
+  $('.studio-editor').inert=false;
+  $('#playTransitionLabel').textContent='Play Transition';
+  $('#playTransitionIcon').textContent='▶';
+  $('#transitionStatus').textContent=message;
+}
 function refreshLabels(){if(!labelHost)return;labelHost.innerHTML='';if(!labelsVisible)return;Object.entries(rigs).forEach(([side,r])=>{r.boneNodes.forEach((bone,i)=>{const l=document.createElement('span');l.className='joint-label';l.textContent=`${side[0].toUpperCase()} · ${bone.name.split('_')[1]} ${i%3+1}`;l.dataset.bone=bone.name;labelHost.appendChild(l)})});positionLabels()}
 function positionLabels(){const w=sceneHost.clientWidth,h=sceneHost.clientHeight;labelHost.querySelectorAll('.joint-label').forEach(el=>{const entry=Object.values(rigs).flatMap(r=>r.boneNodes).find(b=>b.name===el.dataset.bone);if(!entry)return;const p=entry.getWorldPosition(new THREE.Vector3()).project(camera);el.style.left=`${(p.x*.5+.5)*w}px`;el.style.top=`${(-p.y*.5+.5)*h}px`;el.style.display=p.z>1?'none':'block'})}
 function updateCollision(){
@@ -921,7 +971,7 @@ async function solveLocalVisible(start,report,job,deadline){
   }
 }
 async function fixOverlap(){
-  if(repairJob)return;
+  if(repairJob||transition)return;
   if(!contacts){
     renderRepair('warning','Contact check unavailable','Wait for the hand model to finish loading, or reload Studio.');
     return;
@@ -1047,7 +1097,7 @@ function importGlb(e){const file=e.target.files?.[0];if(!file)return;const url=U
 document.querySelector('.mudra-art img')?.addEventListener('error',e=>{e.currentTarget.hidden=true;const fallback=document.querySelector('.image-fallback');if(fallback)fallback.hidden=false});
 document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.panel)));
 document.querySelectorAll('[data-open]').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.open)));
-function openPanel(name){if(name==='viewer')name='studio';document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.panel===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===name));if(renderer)requestAnimationFrame(resize);history.replaceState(null,'',`#${name}`)}
+function openPanel(name){if(name==='viewer')name='studio';if(name!=='studio'&&transition)endTransition('Preview stopped.');document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.panel===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===name));if(renderer)requestAnimationFrame(resize);history.replaceState(null,'',`#${name}`)}
 try{const stored=JSON.parse(localStorage.getItem('lhs-vajra-mudra-pose-v1'));if(stored?.leftHand&&stored?.rightHand){pose=isUneditedAnjali(stored)?{...stored,...defaultPose(),savedAt:stored.savedAt??null}:withAnatomicalLabels(stored);}}catch{}
 const linkDrafts=window.lhsMudraDeityDrafts;
 const linkQuery=new URLSearchParams(location.search);

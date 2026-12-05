@@ -38,3 +38,9 @@
 .repair-panel button{min-height:38px;padding:6px 13px}
 .repair-panel[data-state=success]{border-color:#698476;background:#1b2923}
 .repair-panel[data-state=warning]{border-color:#ac824f}
+
+/* A compact touch target next to the 3D view. */
+.quick-views{flex-wrap:wrap}
+.quick-views #playTransition{min-height:44px;min-width:130px}
+.transition-status{margin:3px 0 0;text-align:center;color:var(--muted);font-size:12px;line-height:1.35}
+.transition-status:empty{display:none}
