@@ -52,6 +52,36 @@ try{
  await x.fill('-0.95');
  assert.equal((await state()).hits,0,'sweep from separated hands stops at contact');
  assert.equal((await state()).blocked,true);
+ const fingertips=structuredClone(baseline);
+ fingertips.leftHand.position.x=.145;fingertips.rightHand.position.x=-.145;
+ fingertips.leftHand.fingers.index.flex[1]=37;fingertips.rightHand.fingers.index.flex[1]=37;
+ await file('two-crossing-index-fingers.json','application/json',JSON.stringify(fingertips));
+ await page.getByText(/This draft already overlaps/).waitFor();
+ const contacts=await page.evaluate(()=>{
+   const t=window.__mudraTest,w=t.contactWitnesses();
+   return {profile:t.contactProfile(),w,anchors:t.contactAnchors(w)};
+ });
+ assert.deepEqual(Object.keys(contacts.profile.leftHand),['index']);
+ assert.deepEqual(Object.keys(contacts.profile.rightHand),['index']);
+ await page.getByRole('button',{name:'Fix Overlap'}).click();
+ await page.getByText('Overlap fixed and checked').waitFor();
+ assert.match(await page.locator('#repairDetail').textContent(),/shared across the contact pair/);
+ assert.equal((await state()).hits,0);
+ const correctedPair=await pose();
+ const newAnchors=await page.evaluate(w=>window.__mudraTest.contactAnchors(w),contacts.w);
+ const movement={leftHand:0,rightHand:0};
+ for(const [i,sample] of contacts.w.entries()){
+   for(const [j,point] of [sample.a,sample.b].entries()){
+     movement[point.side]+=Math.hypot(...newAnchors[i][j].map((x,k)=>x-contacts.anchors[i][j][k]));
+   }
+ }
+ assert.ok(movement.leftHand>0&&movement.rightHand>0);
+ assert.ok(movement.leftHand/movement.rightHand>.74&&movement.leftHand/movement.rightHand<1.35,JSON.stringify(movement));
+ for(const side of ['leftHand','rightHand']){
+   assert.deepEqual(correctedPair[side].position,fingertips[side].position,'isolated contact does not move a wrist');
+   assert.notDeepEqual(correctedPair[side].fingers.index,fingertips[side].fingers.index);
+   for(const digit of ['thumb','middle','ring','little'])assert.deepEqual(correctedPair[side].fingers[digit],fingertips[side].fingers[digit]);
+ }
  const overlap=structuredClone(baseline);
  overlap.leftHand.position.x=-.03;
  await file('old-overlap.json','application/json',JSON.stringify(overlap));
@@ -62,11 +92,8 @@ try{
  await page.getByText(/Overlap fixed and checked/).waitFor();
  const fixed=await pose();
  assert.equal((await state()).hits,0,'fresh contact check passes after repair');
- for(const h of ['leftHand','rightHand']){
-   assert.deepEqual(fixed[h].rotation,overlap[h].rotation);
-   assert.deepEqual(fixed[h].fingers,overlap[h].fingers);
- }
- assert.notDeepEqual(fixed.leftHand.position,overlap.leftHand.position);
+ for(const h of ['leftHand','rightHand'])assert.deepEqual(fixed[h].rotation,overlap[h].rotation);
+ assert.notDeepEqual(fixed,overlap);
  assert.equal(await page.evaluate(()=>localStorage.getItem('lhs-vajra-mudra-pose-v1')),null,'repair does not save');
  await page.getByRole('button',{name:'Fix Overlap'}).click();
  await page.getByText(/Touching fingers are allowed/).waitFor();

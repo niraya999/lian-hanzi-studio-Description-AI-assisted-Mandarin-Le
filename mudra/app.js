@@ -1,3 +1,4 @@
+import { splitContact, fitContactSteps } from './paired-repair.mjs?v=1';
 import { scanOverlapRepair } from './overlap-fix.mjs?v=3';
 import { matteSkin } from './skin-finish.mjs?v=1';
 import { digits as fingers, limitsFor, spreadLimit, enforceFingerLimits } from './joint-limits.mjs?v=1';
@@ -87,7 +88,7 @@ function init3d(){
       rigs.right=buildAnatomicalHand('right',asset.scene);
       applyPose(pose); updateControls();
       try{
-        const {buildContactGate}=await import('./hand-contact.mjs?v=3');
+        const {buildContactGate}=await import('./hand-contact.mjs?v=4');
         contacts=buildContactGate(rigs.left,rigs.right);
         contactHits=contacts.measure(pose,true);
       }catch(err){contacts=null;contactFailed=true;console.warn('Hand collision check unavailable',err);}
@@ -269,6 +270,147 @@ function penetrationLabels(profile){
     .slice(0,2)
     .map(digit=>(side==='leftHand'?'Left ':'Right ')+digit)).join(', ');
 }
+function* balanceSinglePair(start,profile){
+  const handKeys=['leftHand','rightHand'];
+  const digits=handKeys.map(side=>Object.keys(profile[side]||{}));
+  if(digits.some(d=>d.length!==1||!fingers.includes(d[0])))return null;
+  applyPose(start,true);
+  const samples=contacts.witnesses(start);
+  if(!samples.length)return null;
+  const baseline=contacts.anchorPositions(samples);
+  const control=(side,digit,k)=>({
+    read:q=>k==='spread'?q[side].fingers[digit].spread:q[side].fingers[digit].flex[k],
+    write:(q,v)=>{const f=q[side].fingers[digit];if(k==='spread')f.spread=v;else f.flex[k]=v;},
+    limit:k==='spread'?spreadLimit:limitsFor(digit)[k]
+  });
+  function travel(q){
+    applyPose(q,true);
+    const points=contacts.anchorPositions(samples),total={leftHand:0,rightHand:0};
+    for(const [i,s] of samples.entries()){
+      for(const [j,a] of [s.a,s.b].entries()){
+        const d=points[i][j].map((x,k)=>x-baseline[i][j][k]);
+        total[a.side]+=Math.hypot(...d);
+      }
+    }
+    return handKeys.map(side=>total[side]/samples.length);
+  }
+  // Estimate a millimetre-equivalent change per degree on each finger; use a
+  // shared distance rather than assuming the two differently posed hinges move equally.
+  const options=handKeys.map((side,i)=>({side,digit:digits[i][0],moves:[]}));
+  for(const [i,{side,digit,moves}] of options.entries())for(const k of [1,0,'spread',2])for(const sign of [-1,1]){
+    yield;
+    const c=control(side,digit,k),angle=c.read(start),next=structuredClone(start);
+    if(angle+sign*2<c.limit.min||angle+sign*2>c.limit.max)continue;
+    c.write(next,angle+sign*2);
+    const rate=travel(next)[i]/2;
+    if(rate>.00015)moves.push({c,angle,sign,k,rate});
+  }
+  const configs=options[0].moves.flatMap(a=>options[1].moves.map(b=>[a,b]))
+    .sort(([a,b],[c,d])=>Number(a.k!==b.k)-Number(c.k!==d.k)||Math.abs(Math.log(a.rate/b.rate))-Math.abs(Math.log(c.rate/d.rate)));
+  function trial([a,b],distance){
+    const q=structuredClone(start);
+    for(const hit of [a,b]){
+      const delta=distance/hit.rate,next=hit.angle+hit.sign*delta;
+      if(delta>20||next<hit.c.limit.min||next>hit.c.limit.max)return null;
+      hit.c.write(q,next);
+    }
+    applyPose(q,true);
+    return contacts.measure(pose)?null:snapshot();
+  }
+  let last=0;
+  for(const distance of [.002,.004,.007,.011,.017,.025]){
+    for(const pair of configs.slice(0,24)){
+      yield;
+      let final=trial(pair,distance);
+      if(!final)continue;
+      let lo=last,hi=distance;
+      for(let i=0;i<6;i++){
+        yield;
+        const mid=(lo+hi)/2,candidate=trial(pair,mid);
+        if(candidate){hi=mid;final=candidate;}else lo=mid;
+      }
+      return {status:'fixed',pose:final,paired:true};
+    }
+    last=distance;
+  }
+  applyPose(start,true);
+  return null;
+}
+function* pairedOverlapRepair(start){
+  let working=structuredClone(start);
+  applyPose(working,true);
+  let bestCount=contacts.measure(pose,true);
+  for(let pass=0;pass<5;pass++){
+    yield {detail:`Balancing both sides of the contact · pass ${pass+1} of 5`};
+    const witnesses=contacts.witnesses(working);
+    if(!witnesses.length)break;
+    const features=new Set(witnesses.flatMap(w=>[w.a,w.b].map(a=>a.side+':'+a.digit)));
+    const variables=[];
+    for(const key of features){
+      const [side,digit]=key.split(':');
+      if(!fingers.includes(digit))continue;
+      for(const k of ['spread',0,1,2]){
+        const value=q=>k==='spread'?q[side].fingers[digit].spread:q[side].fingers[digit].flex[k];
+        const limit=k==='spread'?spreadLimit:limitsFor(digit)[k];
+        const isFold=digit==='index'||digit==='ring';
+        const maxDelta=k==='spread'?(isFold?32:20):(isFold?39:22);
+        const lo=Math.max(limit.min,value(start)-maxDelta),hi=Math.min(limit.max,value(start)+maxDelta);
+        const set=(q,v)=>{const f=q[side].fingers[digit];if(k==='spread')f.spread=v;else f.flex[k]=v;};
+        variables.push({value,set,lo,hi,scale:8});
+      }
+    }
+    // Palm crossings may need a very small root translation. Keep it split
+    // around the existing midpoint; isolated digit contacts never use it here.
+    if([...features].some(key=>key.endsWith(':palm'))){
+      for(const axis of ['x','y','z']){
+        const center=(start.leftHand.position[axis]+start.rightHand.position[axis])/2;
+        const initial=start.leftHand.position[axis]-start.rightHand.position[axis];
+        const extent=2*Math.max(0,1.5-Math.abs(center));
+        variables.push({
+          value:q=>q.leftHand.position[axis]-q.rightHand.position[axis],
+          set:(q,v)=>{q.leftHand.position[axis]=center+v/2;q.rightHand.position[axis]=center-v/2;},
+          lo:Math.max(-extent,initial-.10),hi:Math.min(extent,initial+.10),scale:.025
+        });
+      }
+    }
+    if(!variables.length)break;
+    const base=contacts.anchorPositions(witnesses).flat(2);
+    const goals=witnesses.flatMap(w=>splitContact(w.normal,w.depth)).flat();
+    const cols=[];
+    for(const r of variables){
+      yield;
+      const val=r.value(working),sample=val+.26*r.scale<=r.hi?val+.26*r.scale:Math.max(r.lo,val-.26*r.scale);
+      if(Math.abs(sample-val)<1e-8){cols.push(base.map(()=>0));continue;}
+      const next=structuredClone(working);r.set(next,sample);applyPose(next,true);
+      const observed=contacts.anchorPositions(witnesses).flat(2);
+      cols.push(observed.map((x,i)=>(x-base[i])*r.scale/(sample-val)));
+    }
+    // Normal-only fitting can slide a finger along another without forcing
+    // lateral drift. The full-vector fit is still tried for simple contacts.
+    const project=values=>witnesses.flatMap((w,i)=>[0,1].map(part=>
+      w.normal.reduce((sum,n,k)=>sum+n*values[i*6+part*3+k],0)));
+    const fitted=fitContactSteps(cols,goals);
+    const alongNormal=fitContactSteps(cols.map(project),project(goals));
+    let improved=null,nextCount=bestCount;
+    for(const [steps,gain] of [[alongNormal,1.15],[fitted,.82],[alongNormal,1.7],[fitted,1.45]]){
+      yield;
+      const next=structuredClone(working);
+      variables.forEach((r,i)=>{
+        const delta=Math.max(-1.25,Math.min(1.25,steps[i]||0))*gain*r.scale;
+        r.set(next,Math.min(r.hi,Math.max(r.lo,r.value(working)+delta)));
+      });
+      applyPose(next,true);
+      const count=contacts.measure(pose,true);
+      if(count<nextCount){improved=snapshot();nextCount=count;}
+      if(!count)return {status:'fixed',pose:snapshot(),paired:true};
+    }
+    if(!improved)break;
+    working=improved;bestCount=nextCount;
+    applyPose(working,true);
+  }
+  applyPose(start,true);
+  return {status:'blocked',nearby:working};
+}
 function* localOverlapRepair(start,profile){
   const eligible=['leftHand','rightHand'].flatMap(side=>Object.keys(profile[side]||{})
     .filter(digit=>fingers.includes(digit))
@@ -276,8 +418,15 @@ function* localOverlapRepair(start,profile){
   function* attempt(q){
     applyPose(q,true);
     const exact=snapshot();
-    return yield* scanOverlapRepair(exact,delta=>contacts.intersectsOffset(exact,delta),.11);
+    const drift=Math.max(...['leftHand','rightHand'].map(side=>Math.hypot(...['x','y','z'].map(k=>q[side].position[k]-start[side].position[k]))));
+    return yield* scanOverlapRepair(exact,delta=>contacts.intersectsOffset(exact,delta),Math.max(0,.11-drift));
   }
+  const single=yield* balanceSinglePair(start,profile);
+  if(single)return single;
+  const pair=yield* pairedOverlapRepair(start);
+  if(pair.status==='fixed')return pair;
+  const pairedTrial=yield* attempt(pair.nearby);
+  if(pairedTrial.status==='fixed'&&JSON.stringify(pair.nearby)!==JSON.stringify(start))return {...pairedTrial,paired:true};
   let first=yield* attempt(start);
   if(first.status!=='blocked')return first;
   let working=start,score=contacts.measure(pose,true),changed=false;
@@ -368,7 +517,7 @@ async function fixOverlap(){
       renderRepair('unchanged','No penetration detected','Touching fingers are allowed; the pose is unchanged.');
       return;
     }
-    showWorking('Step 2 of 3 · Trying small adjustments','Testing nearby positions without pulling the hands apart.');
+    showWorking('Step 2 of 3 · Trying small adjustments','Measuring the crossing surfaces and sharing the correction between them.');
     await nextRepairPaint();
     if(job.cancelled){stop();return;}
     const profile=contacts.profile(start);
@@ -393,7 +542,9 @@ async function fixOverlap(){
     undoStack.push(start);if(undoStack.length>80)undoStack.shift();redoStack=[];
     contactHits=0;contactBlocked=false;
     refreshLabels();updateControls();updateCollision();
-    renderRepair('success','Overlap fixed and checked',result.local
+    renderRepair('success','Overlap fixed and checked',result.paired
+      ?'Correction shared across the contact pair and checked against the joint limits. Use Undo to restore the previous pose.'
+      :result.local
       ?'Only crossing fingers and nearby hand positions were adjusted. Use Undo to restore the previous pose.'
       :'Finger angles were kept. Use Undo to restore the previous pose.');
   }catch(error){
@@ -511,7 +662,7 @@ function testJointDirection(side,digit,index){
   const axis=child?.position.clone()??b.position.clone().applyQuaternion(r.restRotations[digit][index].clone().invert());
   return b.localToWorld(axis).sub(b.getWorldPosition(new THREE.Vector3())).normalize().toArray();
 }
-window.__mudraTest={contactProfile:()=>contacts?.profile(pose),contactState:()=>({ready:Boolean(contacts),hits:contactHits,blocked:contactBlocked,failed:contactFailed}),editWithContact,jointDirection:testJointDirection,defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigReflection:side=>rigs[side]?.fit.scale.x, sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
+window.__mudraTest={contactProfile:()=>contacts?.profile(pose),contactWitnesses:()=>contacts?.witnesses(pose),contactAnchors:w=>contacts?.anchorPositions(w),contactState:()=>({ready:Boolean(contacts),hits:contactHits,blocked:contactBlocked,failed:contactFailed}),editWithContact,jointDirection:testJointDirection,defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigReflection:side=>rigs[side]?.fit.scale.x, sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
 init3d();
 const initialPanel=location.hash.slice(1);
 if(initialPanel==='viewer'||Array.from(document.querySelectorAll('.tab')).some(t=>t.dataset.panel===initialPanel))openPanel(initialPanel);

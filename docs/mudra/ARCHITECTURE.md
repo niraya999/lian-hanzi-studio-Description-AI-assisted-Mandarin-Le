@@ -55,3 +55,7 @@ Fix Overlap keeps already-valid contacts unchanged. A successful repair of a cro
 ### Responsive overlap repair
 
 The repair search yields between individual geometry probes. It periodically returns to the browser to paint the original pose, progress indicator and Cancel control, so intermediate poses are not shown or committed. The status card adjacent to Fix Overlap explains the current stage and the final result: verified repair, clean/unchanged, cancelled, timeout, or an unchanged pose with the regions that require manual adjustment. The indeterminate progress indicator intentionally does not imply a percentage. Only a final, verified candidate creates an undo entry.
+
+### Paired surface adjustment
+
+The contact checker locates skinned vertices inside an opposing surface and tracks each opposing contact on its triangle. It splits the needed displacement into opposite targets around the contact midpoint; a bounded least-squares fit maps them to measured changes in the actual skeleton. For an isolated pair, it also measures each finger's displacement per degree and checks equal-distance adjustments without moving the wrists or unrelated digits. The existing per-joint limits and exact crossing check remain in force. No solver assumes all multi-finger gestures have a nearby non-crossing solution, and the original file is never rewritten.

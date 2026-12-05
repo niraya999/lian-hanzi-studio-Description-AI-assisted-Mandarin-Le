@@ -1,6 +1,6 @@
 import { crossingClassifier } from './contact-kind.mjs?v=1';
 // The acceleration tree tracks the actual skinned triangle surfaces, not hand centers.
-import { Box3, Matrix4, Vector3 } from 'three';
+import { Box3, Matrix4, Triangle, Vector3 } from 'three';
 import { MeshBVH, StaticGeometryGenerator } from 'https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.8/build/index.module.js';
 
 export function buildContactGate(left,right){
@@ -81,5 +81,67 @@ export function buildContactGate(left,right){
     }});
     return counts;
   }
-  return {measure,intersectsOffset,profile};
+  const bodyBySide={leftHand:l,rightHand:r};
+  const geometryPoint=new Vector3(),normal=new Vector3(),diff=new Vector3(),weights=new Vector3();
+  const tri=new Triangle(),close={};
+  function face(body,index){
+    const i=body.geometry.index,k=3*index;
+    return [i.getX(k),i.getX(k+1),i.getX(k+2)];
+  }
+  function witnesses(pose){
+    refit(l,pose.leftHand);refit(r,pose.rightHand);
+    if(l.meshes.length!==1||r.meshes.length!==1||!l.box.intersectsBox(r.box))return [];
+    const candidates=[new Map(),new Map()];
+    const sides=['leftHand','rightHand'];
+    const bodies=[l,r];
+    l.tree.bvhcast(r.tree,identity,{intersectsTriangles:(a,b,i,j)=>{
+      if(crosses(a,b))for(const [k,raw] of [[0,i],[1,j]]){
+        const body=bodies[k],index=body.tree.resolveTriangleIndex(raw),digit=body.labels[index]||'palm';
+        for(const v of face(body,index))if(!candidates[k].has(v))candidates[k].set(v,digit);
+      }
+      return false;
+    }});
+    const groups=new Map();
+    for(const k of [0,1]){
+      const body=bodies[k],other=bodies[1-k],list=[...candidates[k]];
+      const step=Math.max(1,Math.floor(list.length/120));
+      for(let i=0;i<list.length;i+=step){
+        const [v,digit]=list[i];
+        geometryPoint.fromBufferAttribute(body.geometry.attributes.position,v);
+        const hit=other.tree.closestPointToPoint(geometryPoint,close,0,.095);
+        if(!hit||hit.distance<=.0008||hit.faceIndex<0)continue;
+        const ids=face(other,hit.faceIndex),p=other.geometry.attributes.position;
+        tri.a.fromBufferAttribute(p,ids[0]);tri.b.fromBufferAttribute(p,ids[1]);tri.c.fromBufferAttribute(p,ids[2]);
+        tri.getNormal(normal);
+        diff.copy(hit.point).sub(geometryPoint);
+        if(diff.dot(normal)<hit.distance*.26)continue; // only points behind the opponent's outgoing skin
+        if(!tri.getBarycoord(hit.point,weights))continue;
+        const targetDigit=other.labels[hit.faceIndex]||'palm';
+        const key=k+':'+digit+':'+targetDigit;
+        const group=groups.get(key)||[];group.push({
+          a:{side:sides[k],digit,ids:[v],weights:[1]},
+          b:{side:sides[1-k],digit:targetDigit,ids,weights:weights.toArray()},
+          normal:diff.normalize().toArray(),depth:Math.min(.064,hit.distance)
+        });groups.set(key,group);
+      }
+    }
+    return [...groups.values()].flatMap(items=>{
+      items.sort((a,b)=>b.depth-a.depth);
+      return items.length>1?[items[0],items[Math.floor(items.length*.45)]]:items;
+    }).sort((a,b)=>b.depth-a.depth).slice(0,36);
+  }
+  const vtx=new Vector3(),world=new Vector3();
+  function anchorPositions(witnesses){
+    for(const body of [l,r])body.rig.root.updateMatrixWorld(true);
+    function sample(a){
+      const mesh=bodyBySide[a.side].meshes[0];world.set(0,0,0);
+      for(let i=0;i<a.ids.length;i++){
+        mesh.getVertexPosition(a.ids[i],vtx).applyMatrix4(mesh.matrixWorld);
+        world.addScaledVector(vtx,a.weights[i]);
+      }
+      return world.toArray();
+    }
+    return witnesses.map(({a,b})=>[sample(a),sample(b)]);
+  }
+  return {measure,intersectsOffset,profile,witnesses,anchorPositions};
 }
