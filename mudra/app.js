@@ -192,6 +192,29 @@ document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>open
 document.querySelectorAll('[data-open]').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.open)));
 function openPanel(name){if(name==='viewer')name='studio';document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.panel===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===name));if(renderer)requestAnimationFrame(resize);history.replaceState(null,'',`#${name}`)}
 try{const stored=JSON.parse(localStorage.getItem('lhs-vajra-mudra-pose-v1'));if(stored?.leftHand&&stored?.rightHand){pose=isUneditedAnjali(stored)?{...stored,...defaultPose(),savedAt:stored.savedAt??null}:withAnatomicalLabels(stored);}}catch{}
+const linkDrafts=window.lhsMudraDeityDrafts;
+const linkQuery=new URLSearchParams(location.search);
+const linkedId=linkQuery.get('deityMudra'), restoreId=linkQuery.get('restoreDraft');
+if(linkedId!==null || restoreId!==null){
+  const row=linkedId!==null?linkDrafts?.find(linkedId):linkDrafts?.pending(restoreId);
+  if(row){
+    pose=row.pose;
+    if(linkedId!==null){
+      pose={...pose,name:row.name,mudraId:'DEITY_DRAFT_'+row.id,status:'LOCAL DEITY DRAFT',verified:false};
+      $('#saveStatus').textContent='Local deity draft · '+row.target.name+'. The saved snapshot is unchanged by editing here.';
+    }else{
+      $('#saveStatus').textContent='Returned to your unsaved pose.';
+    }
+  }else{
+    $('#saveStatus').textContent='This linked draft is not available in this browser. The workspace pose is shown instead.';
+  }
+}
+$('#addToDeity').onclick=()=>{
+  try{
+    const id=linkDrafts.stage(snapshot());
+    location.href='../?linkMudra='+encodeURIComponent(id);
+  }catch(error){$('#saveStatus').textContent='Could not prepare the draft: '+error.message;}
+};
 // Sample the actual skinned contact surfaces only when the browser test requests it.
 function sampleContactGaps(bands){
   const limits={left:bands.map(()=>-Infinity),right:bands.map(()=>Infinity)};

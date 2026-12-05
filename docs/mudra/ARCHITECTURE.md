@@ -23,3 +23,9 @@ OrbitControls handles pointer and touch gestures. Presets position the camera fr
 ## Deployment safety
 
 The module is delivered through `feature/vajra-mudra-3d` and a review PR. A PR workflow checks JSON/data, JavaScript, desktop/mobile browser behavior, JSON round-trip, GLB export/load, and uploads screenshots plus a preview artifact. It does not deploy. Production Pages publishing remains owner controlled.
+
+### Local links to Deity Studio
+
+**Add to Deity** passes an unsaved pose snapshot to the existing LHS Deity Studio in the same tab. The picker offers local projects and, if already signed in to LHS, folders from the read-only Deity Library. A link stores an immutable pose snapshot with a browser-local ID and a stable project/folder ID. Each new draft is a separate option; it does not replace a prior link or the workspace's saved pose.
+
+**View 3D Mudra** opens that local snapshot with an explicit draft label. Links do not publish an association, sync across browsers, require a new OAuth grant, or save changes to Drive. Returning without saving restores the pending pose. The attached studio hand transforms and camera preset are saved; separate preview-only GLB imports are not part of the pose.
