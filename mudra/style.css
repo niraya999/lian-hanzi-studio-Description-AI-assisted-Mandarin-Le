@@ -66,3 +66,5 @@
 #appearanceStatus:empty{display:none}
 
 .appearance-setting select{min-width:94px}
+
+.deity-catalog-link{display:inline-flex;align-items:center;text-decoration:none}

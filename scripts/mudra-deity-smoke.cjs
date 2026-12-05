@@ -82,7 +82,7 @@ const savedKey='lhs.mudra.deity-drafts.v1';
   await dialog.getByLabel('Deity',{exact:true}).selectOption({label:'Di Mu Bodhisattva'});
   await dialog.getByLabel('Mudra draft name').fill('Unverified hand study');
   await dialog.getByRole('button',{name:'Save as Draft'}).click();
-  await desktop.getByRole('button',{name:'Di Mu Bodhisattva',exact:true}).click();
+  await desktop.getByRole('heading',{name:'Di Mu Bodhisattva',exact:true}).waitFor();
   await desktop.getByRole('link',{name:'View 3D Mudra: Unverified hand study'}).click();await ready(desktop);
   assert.deepEqual((await desktop.evaluate(()=>window.__mudraTest.exportShape())).rightHand,sample.rightHand);
   await dc.close();

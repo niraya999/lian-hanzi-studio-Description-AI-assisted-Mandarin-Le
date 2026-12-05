@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#111214">
   <title>Vajra Mudra Studio · LHS</title>
-  <link rel="stylesheet" href="./style.css?v=skin-tone-1">
+  <link rel="stylesheet" href="./style.css?v=deity-catalog-1">
   <script type="importmap">
     {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
   </script>
@@ -18,14 +18,9 @@
   <main>
     <section class="intro"><div><p class="eyebrow">金剛手印圖鑑</p><h1>Mudra Studio</h1><p class="sub">Explore a skin-textured anatomical hand rig. Rotate, inspect, and save a pose draft.</p></div><span class="status-pill"><i></i> Prototype</span></section>
     <nav class="tabs" aria-label="Mudra navigation">
-      <button class="tab active" data-panel="library">Mudra Library</button><button class="tab" data-panel="studio">Mudra Studio</button><button class="tab" data-panel="reference">Reference</button><button class="tab" data-panel="settings">Settings</button>
+      <button class="tab active" data-panel="studio">Mudra Studio</button><button class="tab" data-panel="settings">Settings</button><a class="tab deity-catalog-link" href="../?deity=library">Deity Library ↗</a>
     </nav>
-    <section class="panel active" id="library">
-      <div class="section-head"><div><p class="eyebrow">FIRST REFERENCE</p><h2>Di Mu Bodhisattva</h2><p class="muted">地母菩薩 · Dìmǔ Púsà</p></div><span class="review-badge">Draft · unverified</span></div>
-      <article class="mudra-card"><div class="mudra-art"><img src="https://www.shenlun.org/more/mudra/mudra_dimu.jpg" alt="Original line drawing reference for Di Mu Bodhisattva mudra" loading="lazy"><span class="image-fallback" hidden>Reference image is hosted externally. <a href="https://blog.shenlun.org/2014/10/mudra-bodhisattva-di-mu/" target="_blank" rel="noreferrer">Open original source</a></span></div><div class="mudra-copy"><span class="eyebrow">DI_MU_MUDRA_DRAFT_V0.1</span><p>The 2014 line drawing is the source reference. Its single view does not show every finger contact or the far side of both hands. The 3D pose remains a review draft; hidden anatomy is left unverified.</p><div class="button-row"><button class="primary" data-open="studio">Open 3D Studio</button><button data-open="reference">Review source</button></div></div></article>
-      <p class="notice">The studio uses a skin-textured articulated hand model. The studio opens in Añjali by default. This is a separate practice pose, not a verified Di Mu mudra.</p>
-    </section>
-    <section class="panel studio-panel" id="studio">
+    <section class="panel studio-panel active" id="studio">
       <div class="section-head"><div><p class="eyebrow">INTERACTIVE MODEL</p><h2>3D Pose Workspace</h2><p class="muted" id="poseName">Loading pose…</p></div><span class="review-badge">Local draft only</span></div>
       <div class="studio-layout">
         <div class="studio-preview">
@@ -56,11 +51,10 @@
         </div>
       </div>
     </section>
-    <section class="panel" id="reference"><div class="section-head"><div><p class="eyebrow">SOURCE RECORD</p><h2>Reference & verification</h2></div><span class="review-badge">Not verified</span></div><div class="reference-grid"><figure><img src="https://www.shenlun.org/more/mudra/mudra_dimu.jpg" alt="Di Mu Bodhisattva mudra reference drawing"><figcaption>Source image published with the VVBS mudra post. Image shown from the source host.</figcaption></figure><div><dl><dt>Original post</dt><dd><a href="https://blog.shenlun.org/2014/10/mudra-bodhisattva-di-mu/" target="_blank" rel="noreferrer">Mudra Bodhisattva Di Mu – 地母菩薩手印</a></dd><dt>Published</dt><dd>13 October 2014</dd><dt>Download listing</dt><dd><a href="https://www.shenlun.org/lainnya/download/mudra/" target="_blank" rel="noreferrer">VVBS Mudra download catalog</a></dd><dt>Visible in source</dt><dd>One line-art view with both hands and a front-facing arrangement.</dd><dt>Not verified</dt><dd>Far-side contacts, exact depth, pressure, finger interlocking and all unseen joint angles.</dd><dt>Approval</dt><dd>OWNER REVIEW REQUIRED · this record is not canonical or verified.</dd></dl><p class="notice">Compare the source with your own draft in the editor. The Añjali preset is not a 3D draft of Di Mu. Do not treat unseen finger placement as established by this reference.</p></div></div></section>
     <section class="panel" id="settings"><div class="section-head"><div><p class="eyebrow">PREFERENCES</p><h2>Settings</h2></div></div><label class="setting-row appearance-setting"><span>Hand appearance<small>Female: narrower palm and longer fingers</small></span><select id="handAppearance" aria-label="Hand appearance"><option value="male">Male</option><option value="female">Female</option></select></label><label class="setting-row appearance-setting"><span>Skin tone<small>Applies to both hand models</small></span><select id="skinTone" aria-label="Skin tone"><option value="light">Light</option><option value="warm" selected>Warm</option><option value="tan">Tan</option><option value="deep">Deep</option></select></label><p class="notice" id="appearanceStatus" role="status"></p><label class="setting-row"><span>Reduce motion</span><input id="reduceMotion" type="checkbox"></label><label class="setting-row"><span>Show contact messages</span><input id="contactWarnings" type="checkbox" checked></label><p class="notice">No account, paid API, or server storage is used in this prototype. Saved poses remain in local browser storage.</p><p class="muted">Three.js 0.180.0 · CDN dependency. A working internet connection is required to load the renderer.</p></section>
   </main>
   <footer><span>Lian Hanzi Studio</span><span>v0.1 · local preview · no production edit access</span></footer>
-  <script src="./deity-drafts.js?v=1"></script>
-  <script type="module" src="./app.js?v=skin-tone-1"></script>
+  <script src="./deity-drafts.js?v=2"></script>
+  <script type="module" src="./app.js?v=deity-catalog-1"></script>
 </body>
 </html>

@@ -11,7 +11,7 @@
       return d && joint(d.spread) && Array.isArray(d.flex) && d.flex.length===3 && d.flex.every(joint);
     });
   });
-  const targetValid=t=>Boolean(t && ['drive','project'].includes(t.kind) && /^[A-Za-z0-9_-]{1,160}$/.test(t.id) && typeof t.name==='string' && t.name.trim());
+  const targetValid=t=>Boolean(t && ['drive','project','catalog'].includes(t.kind) && /^[A-Za-z0-9_-]{1,160}$/.test(t.id) && typeof t.name==='string' && t.name.trim());
   const validId=id=>typeof id==='string' && /^[0-9a-f-]{36}$/.test(id);
   function read(){
     const rows=JSON.parse(localStorage.getItem(KEY)||'[]');

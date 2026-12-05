@@ -1340,10 +1340,9 @@ async function importJson(e){
 function exportGlb(){new GLTFExporter().parse(modelRoot,data=>{download('lhs-master-hand-rig-v0.1.glb',data,'model/gltf-binary')},err=>{$('#saveStatus').textContent=`GLB export failed: ${err.message}`},{binary:true,onlyVisible:true});}
 function importGlb(e){const file=e.target.files?.[0];if(!file)return;const url=URL.createObjectURL(file);new GLTFLoader().load(url,gltf=>{scene.add(gltf.scene);gltf.scene.position.set(0,-.1,-.3);gltf.scene.scale.setScalar(.65);$('#saveStatus').textContent=`Loaded GLTF/GLB reference asset: ${file.name}`;URL.revokeObjectURL(url)},undefined,err=>{$('#saveStatus').textContent=`GLTF/GLB load failed: ${err.message}`;URL.revokeObjectURL(url)});e.target.value=''}
 
-document.querySelector('.mudra-art img')?.addEventListener('error',e=>{e.currentTarget.hidden=true;const fallback=document.querySelector('.image-fallback');if(fallback)fallback.hidden=false});
-document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.panel)));
+document.querySelectorAll('.tab[data-panel]').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.panel)));
 document.querySelectorAll('[data-open]').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.open)));
-function openPanel(name){if(name==='viewer')name='studio';if(name!=='studio'&&transition)endTransition(transition.recording?'Video export cancelled.':'Preview stopped.');document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.panel===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===name));if(renderer)requestAnimationFrame(resize);history.replaceState(null,'',`#${name}`)}
+function openPanel(name){if(name==='viewer')name='studio';if(name!=='studio'&&transition)endTransition(transition.recording?'Video export cancelled.':'Preview stopped.');document.querySelectorAll('.tab[data-panel]').forEach(t=>t.classList.toggle('active',t.dataset.panel===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===name));if(renderer)requestAnimationFrame(resize);history.replaceState(null,'',`#${name}`)}
 try{const stored=JSON.parse(localStorage.getItem('lhs-vajra-mudra-pose-v1'));if(stored?.leftHand&&stored?.rightHand){pose=isUneditedAnjali(stored)?{...stored,...defaultPose(),savedAt:stored.savedAt??null}:adaptBuiltInAnjali(withAnatomicalLabels(stored),handAppearance);}}catch{}
 const linkDrafts=window.lhsMudraDeityDrafts;
 const linkQuery=new URLSearchParams(location.search);
@@ -1415,6 +1414,10 @@ function testJointDirection(side,digit,index){
   return b.localToWorld(axis).sub(b.getWorldPosition(new THREE.Vector3())).normalize().toArray();
 }
 window.__mudraTest={appearance:()=>handAppearance,skinTone:()=>skinTone,skinColor:side=>rigs[side].appearance.materials[0].material.color.toArray(),appearanceScale:side=>rigs[side].fit.scale.toArray(),contactReport:()=>contactReport(pose),contactPairs:()=>contacts?.contactPairs(pose),digitAlignment:f=>digitAlignment(pose,f),compactFit:q=>{const p=snapshot();applyPose(q,true);const g=compactFitGuard(q,contacts.profile(q));applyPose(p,true);return g?{original:g.original,actual:g.sample(),pass:g.accept()}:null},contactProfile:()=>contacts?.profile(pose),contactWitnesses:()=>contacts?.witnesses(pose),contactAnchors:w=>contacts?.anchorPositions(w),contactState:()=>({ready:Boolean(contacts),hits:contactHits,blocked:contactBlocked,failed:contactFailed}),editWithContact,jointDirection:testJointDirection,defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigReflection:side=>rigs[side]?.fit.scale.x, sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
-init3d();
 const initialPanel=location.hash.slice(1);
-if(initialPanel==='viewer'||Array.from(document.querySelectorAll('.tab')).some(t=>t.dataset.panel===initialPanel))openPanel(initialPanel);
+if(initialPanel==='library'||initialPanel==='reference'){
+  location.replace('../?deity=di-mu');
+}else{
+  init3d();
+  if(initialPanel==='viewer'||Array.from(document.querySelectorAll('.tab[data-panel]')).some(t=>t.dataset.panel===initialPanel))openPanel(initialPanel);
+}
