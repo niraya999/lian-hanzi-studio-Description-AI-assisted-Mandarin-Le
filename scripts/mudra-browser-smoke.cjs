@@ -29,10 +29,45 @@ const assert = require('node:assert/strict');
     assert.match(await desktop.locator('#poseName').textContent(),/Añjali Mudra/);
     assert.equal(anjali.rigHandedness,'anatomical-v1');
     assert.ok(anjali.rightHand.position.x<0 && anjali.leftHand.position.x>0,'maker’s right hand is on the viewer’s left in Front');
+    // The mesh's palm is toward -Y when the wrists are neutral (nails face +Y).
+    // Check each individual joint on both actual mirrored skeletons.
+    const deltas=await desktop.evaluate(()=>{
+      const t=window.__mudraTest, rest=t.defaultPose(), samples=[];
+      for(const side of ['left','right']){
+        const h=rest[side+'Hand'];h.rotation={x:0,y:0,z:0};
+        for(const finger of Object.keys(h.fingers))h.fingers[finger]={spread:0,flex:[0,0,0]};
+      }
+      for(const side of ['left','right'])for(const digit of ['thumb','index','middle','ring','little'])for(let joint=0;joint<3;joint++){
+        t.applyPose(rest);
+        const neutral=t.jointDirection(side,digit,joint);
+        const flex=structuredClone(rest);flex[side+'Hand'].fingers[digit].flex[joint]=25;t.applyPose(flex);
+        const bent=t.jointDirection(side,digit,joint);
+        samples.push({side,digit,joint,palmward:neutral[1]-bent[1]});
+      }
+      t.applyPose( t.defaultPose() );
+      return samples;
+    });
+    assert.equal(deltas.length,30);
+    assert.ok(deltas.every(x=>x.palmward>0.015),'every joint bends toward the palm: '+JSON.stringify(deltas.filter(x=>x.palmward<=0.015)));
+    assert.equal(await desktop.locator('[data-control="flex0"]').getAttribute('max'),'45','thumb base limit');
+    await desktop.locator('#fingerSelect').selectOption('index');
+    assert.deepEqual(await desktop.locator('[data-control^="flex"]').evaluateAll(items=>items.map(x=>[x.min,x.max])),[['0','85'],['0','95'],['0','70']]);
+    const outOfRange=structuredClone(anjali);
+    outOfRange.leftHand.fingers.index={spread:50,flex:[-30,160,99]};
+    outOfRange.rightHand.fingers.thumb={spread:-60,flex:[290,-20,180]};
+    await desktop.locator('#importJson').setInputFiles({name:'out-of-range.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(outOfRange))});
+    await desktop.getByText(/Out-of-range angles were adjusted/).waitFor();
+    const safe=await desktop.evaluate(()=>window.__mudraTest.exportShape());
+    assert.deepEqual(safe.leftHand.fingers.index,{spread:45,flex:[0,95,70]});
+    assert.deepEqual(safe.rightHand.fingers.thumb,{spread:-45,flex:[45,0,70]});
+    assert.equal(await desktop.evaluate(()=>localStorage.getItem('lhs-vajra-mudra-pose-v1')),null);
+    await desktop.locator('#resetAll').click();
     const untouchedLegacy=structuredClone(anjali);
     delete untouchedLegacy.rigHandedness;
-    untouchedLegacy.leftHand={...anjali.rightHand,position:{x:-.251,y:0,z:0},rotation:{x:92.49,y:-10.12,z:-95.95}};
-    untouchedLegacy.rightHand={...anjali.leftHand,position:{x:.251,y:0,z:0},rotation:{x:92.49,y:10.12,z:95.95}};
+    delete untouchedLegacy.flexConvention;
+    const oldFingers=sign=>Object.fromEntries(Object.entries({thumb:[40,16],index:[6,2],middle:[-8,1],ring:[-18,0],little:[-35,7]}).map(([digit,[spread,bend]])=>[digit,{spread:sign*spread,flex:[bend,0,0]}]));
+    untouchedLegacy.leftHand={position:{x:-.251,y:0,z:0},rotation:{x:92.49,y:-10.12,z:-95.95},fingers:oldFingers(-1)};
+    untouchedLegacy.rightHand={position:{x:.251,y:0,z:0},rotation:{x:92.49,y:10.12,z:95.95},fingers:oldFingers(1)};
     const fitted=await desktop.evaluate(()=>{
       const t=window.__mudraTest;
       return {leftScale:t.rigReflection('left'),rightScale:t.rigReflection('right'),gaps:t.sampleContactGaps([[-.29,-.06],[-.06,.15],[.37,.55],[.55,.85]])};
@@ -43,6 +78,7 @@ const assert = require('node:assert/strict');
     const indexJointBefore=await desktop.evaluate(()=>window.__mudraTest.jointRotation('right','index',0));
     const beforeRight=await jointPositions();
     const canvas=desktop.locator('#scene canvas');
+    await desktop.evaluate(()=>window.scrollTo(0,0)); await desktop.waitForTimeout(100);
     const [view,editor]=await Promise.all([canvas.boundingBox(),desktop.locator('.studio-editor').boundingBox()]);
     assert.ok(view.x+view.width<editor.x && Math.abs(view.y-editor.y)<4,'preview and editor are side by side');
     await desktop.locator('#handSelect').selectOption('right');

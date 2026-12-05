@@ -29,3 +29,9 @@ The module is delivered through `feature/vajra-mudra-3d` and a review PR. A PR w
 **Add to Deity** passes an unsaved pose snapshot to the existing LHS Deity Studio in the same tab. The picker offers local projects and, if already signed in to LHS, folders from the read-only Deity Library. A link stores an immutable pose snapshot with a browser-local ID and a stable project/folder ID. Each new draft is a separate option; it does not replace a prior link or the workspace's saved pose.
 
 **View 3D Mudra** opens that local snapshot with an explicit draft label. Links do not publish an association, sync across browsers, require a new OAuth grant, or save changes to Drive. Returning without saving restores the pending pose. The attached studio hand transforms and camera preset are saved; separate preview-only GLB imports are not part of the pose.
+
+### Finger joint constraints
+
+The editor uses separate inward-flexion caps for the three joints of each finger and for the thumb chain. These are conservative Studio controls, not medical measurements. Extension beyond the rig's rest pose is locked. The same limits govern sliders, imported JSON, already-saved poses, and linked Deity drafts through the pose-to-rig path. Out-of-range imports are adjusted and flagged; the original files and snapshots are not rewritten by preview. The former axis sign was confirmed to move toward the nail side. Older drafts are reinterpreted in memory and should be visually reviewed; newly saved/exported poses identify the corrected convention as palm-v1. These angular limits do not implement mesh collisions.
+
+Range references: [Ibrahim et al. (active finger movement)](https://pubmed.ncbi.nlm.nih.gov/39345665/) and [Lee & Jung (hand-function biomechanics)](https://pmc.ncbi.nlm.nih.gov/articles/PMC4372184/).

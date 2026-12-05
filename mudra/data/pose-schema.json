@@ -3,23 +3,202 @@
   "$id": "https://lhs.installindonesia.org/mudra/pose-schema.json",
   "title": "LHS Mudra pose document",
   "type": "object",
-  "required": ["schemaVersion", "mudraId", "leftHand", "rightHand", "status", "verified"],
+  "required": [
+    "schemaVersion",
+    "mudraId",
+    "leftHand",
+    "rightHand",
+    "status",
+    "verified"
+  ],
   "properties": {
-    "schemaVersion": {"const": "lhs-mudra-pose/1.0"},
-    "rigHandedness": {"const": "anatomical-v1", "description": "Absent in legacy Studio JSON, which used reversed mesh labels."},
-    "mudraId": {"type": "string", "minLength": 1},
-    "name": {"type": "string"},
-    "status": {"type": "string"},
-    "verified": {"type": "boolean"},
-    "savedAt": {"type": ["string", "null"], "format": "date-time"},
-    "leftHand": {"$ref": "#/$defs/hand"},
-    "rightHand": {"$ref": "#/$defs/hand"},
-    "cameraPreset": {"enum": ["front", "back", "left", "right", "top", "bottom", "three-quarter", "thumb-side"]},
-    "animationKeyframes": {"type": "array"}
+    "schemaVersion": {
+      "const": "lhs-mudra-pose/1.0"
+    },
+    "rigHandedness": {
+      "const": "anatomical-v1",
+      "description": "Absent in legacy Studio JSON, which used reversed mesh labels."
+    },
+    "flexConvention": {
+      "const": "palm-v1",
+      "description": "Positive flex values are rendered toward the palm; legacy files lack this flag."
+    },
+    "mudraId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    },
+    "verified": {
+      "type": "boolean"
+    },
+    "savedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "leftHand": {
+      "$ref": "#/$defs/hand"
+    },
+    "rightHand": {
+      "$ref": "#/$defs/hand"
+    },
+    "cameraPreset": {
+      "enum": [
+        "front",
+        "back",
+        "left",
+        "right",
+        "top",
+        "bottom",
+        "three-quarter",
+        "thumb-side"
+      ]
+    },
+    "animationKeyframes": {
+      "type": "array"
+    }
   },
   "$defs": {
-    "vector3": {"type": "object", "required": ["x", "y", "z"], "properties": {"x": {"type":"number"}, "y": {"type":"number"}, "z": {"type":"number"}}},
-    "finger": {"type": "object", "required": ["spread", "flex"], "properties": {"spread": {"type":"number", "minimum":-45, "maximum":45}, "flex": {"type":"array", "minItems":3, "maxItems":3, "items":{"type":"number", "minimum":0, "maximum":110}}}},
-    "hand": {"type":"object", "required":["position", "rotation", "fingers"], "properties":{"position":{"$ref":"#/$defs/vector3"},"rotation":{"$ref":"#/$defs/vector3"},"fingers":{"type":"object","required":["thumb","index","middle","ring","little"],"properties":{"thumb":{"$ref":"#/$defs/finger"},"index":{"$ref":"#/$defs/finger"},"middle":{"$ref":"#/$defs/finger"},"ring":{"$ref":"#/$defs/finger"},"little":{"$ref":"#/$defs/finger"}}}}}
+    "vector3": {
+      "type": "object",
+      "required": [
+        "x",
+        "y",
+        "z"
+      ],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        }
+      }
+    },
+    "finger": {
+      "type": "object",
+      "required": [
+        "spread",
+        "flex"
+      ],
+      "properties": {
+        "spread": {
+          "type": "number",
+          "minimum": -45,
+          "maximum": 45
+        },
+        "flex": {
+          "type": "array",
+          "minItems": 3,
+          "items": false,
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 85
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 95
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 70
+            }
+          ]
+        }
+      }
+    },
+    "hand": {
+      "type": "object",
+      "required": [
+        "position",
+        "rotation",
+        "fingers"
+      ],
+      "properties": {
+        "position": {
+          "$ref": "#/$defs/vector3"
+        },
+        "rotation": {
+          "$ref": "#/$defs/vector3"
+        },
+        "fingers": {
+          "type": "object",
+          "required": [
+            "thumb",
+            "index",
+            "middle",
+            "ring",
+            "little"
+          ],
+          "properties": {
+            "thumb": {
+              "$ref": "#/$defs/thumb"
+            },
+            "index": {
+              "$ref": "#/$defs/finger"
+            },
+            "middle": {
+              "$ref": "#/$defs/finger"
+            },
+            "ring": {
+              "$ref": "#/$defs/finger"
+            },
+            "little": {
+              "$ref": "#/$defs/finger"
+            }
+          }
+        }
+      }
+    },
+    "thumb": {
+      "type": "object",
+      "required": [
+        "spread",
+        "flex"
+      ],
+      "properties": {
+        "spread": {
+          "type": "number",
+          "minimum": -45,
+          "maximum": 45
+        },
+        "flex": {
+          "type": "array",
+          "minItems": 3,
+          "items": false,
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 45
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 55
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 70
+            }
+          ]
+        }
+      }
+    }
   }
 }
