@@ -6,7 +6,7 @@ const live=root.dataset.chatMode==='qwen',demo=!live&&new URLSearchParams(locati
 const portraits=[...root.querySelectorAll('.kuraPortrait')],labels={standby:'Standby',thinking:'Thinking…',answered:'Answered'};
 const animations={wag:[14,82],thinking:[12,91],answered:[11,84],cheer:[11,88]};
 const reduce=matchMedia('(prefers-reduced-motion: reduce)'),images=new Map();
-let state='standby',request=null,lastReply='',seq=0,raf=0,tapped=false,lastTap='';
+let state='standby',request=null,lastReply='',seq=0,raf=0,tapped=false,lastTap='',answeredTimer=0;
 function url(name){return './kura-lou/poses/'+name+'.webp?v=4';}
 function load(name){
  if(!images.has(name)){
@@ -61,7 +61,8 @@ function tapMotion(){
 }
 function setState(name){
  if(!Object.hasOwn(labels,name))return;
- state=name;badge.textContent=labels[name];
+ clearTimeout(answeredTimer);state=name;badge.textContent=labels[name];
+ if(name==='answered')answeredTimer=setTimeout(()=>{if(state==='answered')setState('standby');},1250);
  play(name==='standby'?null:name,{loop:name==='thinking'});
 }
 function measure(){
