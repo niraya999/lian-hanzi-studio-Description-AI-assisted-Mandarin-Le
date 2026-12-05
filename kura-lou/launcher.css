@@ -10,3 +10,19 @@
 #lhsKuraLauncher #lhsKuraClose{margin:0;padding:2px 8px;min-width:36px;min-height:34px;border:1px solid #688b73;border-radius:9px;background:#294737;color:#fff}
 #lhsKuraLauncher .lhsKuraSurface{margin:0 5px 5px;border-radius:10px;overflow:hidden}
 #lhsKuraLauncher iframe{display:block;width:100%;height:clamp(225px,49dvh,370px);border:0;background:#ebf7ed}
+#lhsKuraLauncher #lhsKuraPanel{max-height:min(620px,calc(100dvh - var(--kura-nav-h) - var(--kura-keyboard) - 77px));overflow-y:auto}
+#lhsKuraLauncher iframe{height:clamp(193px,31dvh,274px)}
+#lhsKuraLauncher .kuraChat{padding:5px 10px 10px;color:#ecfff0}
+#lhsKuraLauncher .kuraChat p{margin:4px 0 6px}
+#lhsKuraLauncher .kuraTag,#lhsKuraLauncher .kuraHint{color:#c1dcc7;font-size:.79rem}
+#lhsKuraLauncher .kuraBubble{background:#334e40;border-radius:13px 13px 13px 4px;padding:8px 10px;width:fit-content;max-width:94%;font-size:.89rem;white-space:pre-wrap;overflow-wrap:anywhere}
+#lhsKuraLauncher .kuraBubble.isUser{margin-left:auto;background:#3c4a5a;border-radius:13px 13px 4px 13px}
+#lhsKuraLauncher .kuraLog{max-height:116px;overflow:auto}
+#lhsKuraLauncher .kuraSendRow{display:flex;gap:7px;margin:7px 0 0}
+#lhsKuraLauncher .kuraSendRow input{margin:0;flex:1;min-width:0;border-radius:10px;border:1px solid #6e9280;background:#13271e;color:#f1fff3;font:inherit;padding:7px 9px;height:40px}
+#lhsKuraLauncher .kuraChat button{margin:0;min-height:36px;background:#294737;border:1px solid #688b73;border-radius:8px;color:#f3fff4;padding:5px 8px;font-size:.81rem}
+#lhsKuraLauncher .kuraChat :disabled{opacity:.6;cursor:default}
+#lhsKuraLauncher .kuraTest{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+#lhsKuraLauncher .kuraTest[hidden]{display:none!important}
+#lhsKuraLauncher .kuraTest button[aria-pressed="true"]{color:#133c27;background:#b9efc6}
+@media(max-width:380px){#lhsKuraLauncher #lhsKuraPanel{width:calc(100vw - 24px)}}
