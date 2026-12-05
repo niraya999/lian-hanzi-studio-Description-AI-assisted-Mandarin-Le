@@ -22,7 +22,8 @@
     "position": "XYZ scene units on independent hand root"
   },
   "poseStorage": "Separate JSON pose files; no pose is baked into the master geometry.",
-  "leftHand": "Mirrored from the anatomical right-hand master",
+  "leftHand": "Unreflected bundled mesh; chirality checked visually from palm and nail sides",
+  "rightHand": "Mirrored from the bundled mesh. Source catalog labels and _r bone names do not represent the bundled mesh chirality.",
   "quality": "Skin-textured anatomical visualization model; not a clinical or canonical mudra reference.",
   "collision": "Bounding-envelope proximity warning; does not claim exact mesh-intersection detection."
 }

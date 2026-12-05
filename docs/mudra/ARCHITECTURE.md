@@ -8,7 +8,7 @@
 
 - Three.js 0.180.0 via jsDelivr ES module import map.
 - WebGL renderer with capped device pixel ratio, ACES tonemapping, directional/hemisphere lighting, and OrbitControls for mouse and touch orbit, pan, and zoom.
-- The viewer loads a locally bundled CC0 skinned anatomical GLB master. SkeletonUtils clones it for left/right hands; the left clone mirrors the same right-hand source. Named `hand_r`, `thumb_01_r` … `pinky_03_r` bones drive independent digit controls. The GLB bytes are stored as base64 text and decoded locally before GLTFLoader parses them. Pose and wrist transforms remain separate JSON values.
+- The viewer loads a locally bundled CC0 skinned anatomical GLB master. SkeletonUtils clones it for left/right hands. The bundled bytes render as an anatomical left hand without reflection, despite the source-catalog label; the right clone is reflected. Older pose JSON without the rigHandedness marker is remapped in memory so existing custom poses retain their physical transforms. Named `hand_r`, `thumb_01_r` … `pinky_03_r` bones drive independent digit controls. The GLB bytes are stored as base64 text and decoded locally before GLTFLoader parses them. Pose and wrist transforms remain separate JSON values.
 - GLTFLoader accepts a user-selected `.gltf` or `.glb`; GLTFExporter downloads the current master rig as GLB. Pose data is not baked into the reference record.
 - Pose persistence is localStorage on the current browser/device. JSON import/export is file-based.
 

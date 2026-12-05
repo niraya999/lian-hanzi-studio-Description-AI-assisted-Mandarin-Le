@@ -15,29 +15,39 @@ let activeHand='left', activeFinger='thumb', undoStack=[], redoStack=[], pointer
 // Built-in editing preset, separate from the unverified Di Mu reference.
 const defaultCamera='thumb-side';
 const cameraDirections={front:[0,.03,1],back:[0,.03,-1],left:[-1,.03,0],right:[1,.03,0],top:[0,1,.001],bottom:[0,-1,.001],'three-quarter':[.50,.04,.866],'thumb-side':[-.50,.04,-.866]};
+const anatomicalLayout='anatomical-v1';
+// The bundled, unreflected mesh is anatomically left (verified from palm and nail views).
+const handReflection={left:1,right:-1};
 const anjaliJoints={thumb:[40,16],index:[6,2],middle:[-8,1],ring:[-18,0],little:[-35,7]};
 function anjaliHand(mirror){
   // Pitch both wrists on X, then fit the mirrored palms against the center plane.
   // Hands keep their anatomical identities; neither this fit nor a saved pose rotates the camera.
-  return {position:{x:mirror*.251,y:0,z:0},rotation:{x:92.49,y:mirror*10.12,z:mirror*95.95},
+  return {position:{x:mirror*.10,y:0,z:0},rotation:{x:85.16,y:mirror*6.95,z:-mirror*65.32},
     fingers:Object.fromEntries(fingers.map(f=>{const [spread,flex]=anjaliJoints[f];return [f,{spread:mirror*spread,flex:[flex,0,0]}]}))};
 }
 const defaultPose = () => ({
-  schemaVersion:'lhs-mudra-pose/1.0', mudraId:'ANJALI_STUDIO_PRESET_V1', name:'Añjali Mudra · studio preset',
+  schemaVersion:'lhs-mudra-pose/1.0', rigHandedness:anatomicalLayout, mudraId:'ANJALI_STUDIO_PRESET_V1', name:'Añjali Mudra · studio preset',
   status:'STUDIO PRESET', verified:false, savedAt:null,
-  leftHand:anjaliHand(-1),rightHand:anjaliHand(1),
+  leftHand:anjaliHand(1),rightHand:anjaliHand(-1),
   cameraPreset:defaultCamera, animationKeyframes:[]
 });
 let pose=defaultPose();
+function withAnatomicalLabels(saved){
+  if(saved.rigHandedness===anatomicalLayout)return saved;
+  // Legacy JSON assigned the two meshes to the opposite fields. Moving the complete
+  // transforms with their meshes keeps custom poses visually unchanged.
+  return {...saved,rigHandedness:anatomicalLayout,leftHand:saved.rightHand,rightHand:saved.leftHand};
+}
 function isUneditedAnjali(saved){
   if(saved.mudraId!=='ANJALI_STUDIO_PRESET_V1')return false;
   const same=(a,b,keys)=>keys.every(k=>a?.[k]===b[k]);
-  const variants=['fitted','initial','opposite-view','y180'];
+  const axes=['x','y','z'];
+  const variants=saved.rigHandedness===anatomicalLayout?['anatomical']:['fitted','initial','opposite-view','y180'];
   return variants.some(variant=>[-1,1].every(sign=>{
-    const d=saved[sign<0?'leftHand':'rightHand'], current=anjaliHand(sign);
-    const axes=['x','y','z'];
-    const position=variant==='fitted'?current.position:{x:(variant==='initial'?sign:-sign)*.245,y:0,z:0};
-    const rotation=variant==='fitted'?current.rotation:variant==='opposite-view'?
+    const d=saved[variant==='anatomical'?(sign>0?'leftHand':'rightHand'):(sign<0?'leftHand':'rightHand')];
+    const current=anjaliHand(sign);
+    const position=variant==='anatomical'?current.position:{x:(variant==='initial'||variant==='fitted'?sign:-sign)*(variant==='fitted'?.251:.245),y:0,z:0};
+    const rotation=variant==='anatomical'?current.rotation:variant==='fitted'?{x:92.49,y:sign*10.12,z:sign*95.95}:variant==='opposite-view'?
       {x:99.07,y:-sign*11.46,z:-sign*86.55}:{x:80.93,y:sign*11.46,z:sign*93.45};
     return same(d.position,position,axes)&&same(d.rotation,rotation,axes)&&fingers.every(f=>{
       const actual=d.fingers?.[f], expected=current.fingers[f];
@@ -91,7 +101,7 @@ async function loadMasterHandAsset(){
 }
 
 function buildAnatomicalHand(side,sourceScene){
-  const mirror=side==='left'?-1:1,root=new THREE.Group(); root.name=side+' anatomical hand wrist'; modelRoot.add(root);
+  const mirror=handReflection[side],root=new THREE.Group(); root.name=side+' anatomical hand wrist'; modelRoot.add(root);
   const asset=cloneSkinnedScene(sourceScene); asset.updateMatrixWorld(true);
   const bounds=new THREE.Box3().setFromObject(asset),size=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());
   if(bounds.isEmpty()||size.y<.01)throw new Error('The master hand has invalid dimensions.');
@@ -120,7 +130,7 @@ function applyPose(next){
   pose=structuredClone(next);
   for(const side of ['left','right']){
     const r=rigs[side],d=pose[side+'Hand']; if(!r||!d)continue;
-    r.root.position.set(d.position?.x??(side==='left'?-0.52:.52),d.position?.y??0,d.position?.z??0);
+    r.root.position.set(d.position?.x??(side==='left'?.52:-.52),d.position?.y??0,d.position?.z??0);
     r.root.rotation.set(THREE.MathUtils.degToRad(d.rotation?.x||0),THREE.MathUtils.degToRad(d.rotation?.y||0),THREE.MathUtils.degToRad(d.rotation?.z||0));
     for(const f of fingers){
       const fp=d.fingers?.[f]||{},bones=r.fingerBones[f],flex=fp.flex||[0,0,0];
@@ -173,7 +183,7 @@ function updateCollision(){if(!rigs.left||!rigs.right)return;const boxA=new THRE
 function savePose(){pose.savedAt=new Date().toISOString();try{localStorage.setItem('lhs-vajra-mudra-pose-v1',JSON.stringify(pose));$('#saveStatus').textContent='Saved locally on this device · '+new Date().toLocaleString();}catch(e){$('#saveStatus').textContent='Could not save in this browser.'}}
 function download(name,data,type='application/json'){const blob=new Blob([data],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function exportJson(){download(`${pose.mudraId}.json`,JSON.stringify(pose,null,2))}
-function importJson(e){const f=e.target.files?.[0];if(!f)return;const reader=new FileReader();reader.onload=()=>{try{const imported=JSON.parse(reader.result);if(!imported.leftHand||!imported.rightHand)throw new Error('Missing hand transforms');mutate(()=>applyPose({...defaultPose(),...imported}));updateControls();$('#saveStatus').textContent='Pose imported. Save it locally or export JSON.'}catch(err){$('#saveStatus').textContent=`Import failed: ${err.message}`}};reader.readAsText(f);e.target.value=''}
+function importJson(e){const f=e.target.files?.[0];if(!f)return;const reader=new FileReader();reader.onload=()=>{try{const imported=JSON.parse(reader.result);if(!imported.leftHand||!imported.rightHand)throw new Error('Missing hand transforms');mutate(()=>applyPose({...defaultPose(),...withAnatomicalLabels(imported)}));updateControls();$('#saveStatus').textContent='Pose imported. Save it locally or export JSON.'}catch(err){$('#saveStatus').textContent=`Import failed: ${err.message}`}};reader.readAsText(f);e.target.value=''}
 function exportGlb(){new GLTFExporter().parse(modelRoot,data=>{download('lhs-master-hand-rig-v0.1.glb',data,'model/gltf-binary')},err=>{$('#saveStatus').textContent=`GLB export failed: ${err.message}`},{binary:true,onlyVisible:true});}
 function importGlb(e){const file=e.target.files?.[0];if(!file)return;const url=URL.createObjectURL(file);new GLTFLoader().load(url,gltf=>{scene.add(gltf.scene);gltf.scene.position.set(0,-.1,-.3);gltf.scene.scale.setScalar(.65);$('#saveStatus').textContent=`Loaded GLTF/GLB reference asset: ${file.name}`;URL.revokeObjectURL(url)},undefined,err=>{$('#saveStatus').textContent=`GLTF/GLB load failed: ${err.message}`;URL.revokeObjectURL(url)});e.target.value=''}
 
@@ -181,7 +191,7 @@ document.querySelector('.mudra-art img')?.addEventListener('error',e=>{e.current
 document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.panel)));
 document.querySelectorAll('[data-open]').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.open)));
 function openPanel(name){if(name==='viewer')name='studio';document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.panel===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===name));if(renderer)requestAnimationFrame(resize);history.replaceState(null,'',`#${name}`)}
-try{const stored=JSON.parse(localStorage.getItem('lhs-vajra-mudra-pose-v1'));if(stored?.leftHand&&stored?.rightHand){pose=isUneditedAnjali(stored)?{...stored,...defaultPose(),savedAt:stored.savedAt??null}:stored;}}catch{}
+try{const stored=JSON.parse(localStorage.getItem('lhs-vajra-mudra-pose-v1'));if(stored?.leftHand&&stored?.rightHand){pose=isUneditedAnjali(stored)?{...stored,...defaultPose(),savedAt:stored.savedAt??null}:withAnatomicalLabels(stored);}}catch{}
 // Sample the actual skinned contact surfaces only when the browser test requests it.
 function sampleContactGaps(bands){
   const limits={left:bands.map(()=>-Infinity),right:bands.map(()=>Infinity)};
@@ -206,7 +216,7 @@ function sampleContactGaps(bands){
   }
   return limits.right.map((x,i)=>x-limits.left[i]);
 }
-window.__mudraTest={defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
+window.__mudraTest={defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigReflection:side=>rigs[side]?.fit.scale.x, sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
 init3d();
 const initialPanel=location.hash.slice(1);
 if(initialPanel==='viewer'||Array.from(document.querySelectorAll('.tab')).some(t=>t.dataset.panel===initialPanel))openPanel(initialPanel);

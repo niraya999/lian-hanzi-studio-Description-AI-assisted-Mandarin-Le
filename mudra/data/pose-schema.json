@@ -6,6 +6,7 @@
   "required": ["schemaVersion", "mudraId", "leftHand", "rightHand", "status", "verified"],
   "properties": {
     "schemaVersion": {"const": "lhs-mudra-pose/1.0"},
+    "rigHandedness": {"const": "anatomical-v1", "description": "Absent in legacy Studio JSON, which used reversed mesh labels."},
     "mudraId": {"type": "string", "minLength": 1},
     "name": {"type": "string"},
     "status": {"type": "string"},
