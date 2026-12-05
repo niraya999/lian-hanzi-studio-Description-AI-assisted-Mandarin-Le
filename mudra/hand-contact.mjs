@@ -19,12 +19,17 @@ export function buildContactGate(left,right){
     const tree=new MeshBVH(geometry,{indirect:true});
     // The bundled hand uses one skin mesh. Use the skin weights to identify
     // the actual crossing fingers, not whichever hand happens to be selected.
-    const labels=[];
+    const labels=[],digitVertices={};
     if(meshes.length===1){
       const mesh=meshes[0],index=mesh.geometry.index,si=mesh.geometry.attributes.skinIndex,sw=mesh.geometry.attributes.skinWeight;
       const joints={index:'index',middle:'middle',ring:'ring',pinky:'little',thumb:'thumb'};
       const names=mesh.skeleton.bones.map(b=>joints[b.name.split('_')[0]]||'palm');
       const slot=['getX','getY','getZ','getW'];
+      if(si&&sw)for(let v=0;v<si.count;v++){
+        const dominant=slot.reduce((a,b)=>sw[a](v)>sw[b](v)?a:b);
+        const digit=names[si[dominant](v)]||'palm';
+        if(digit!=='palm')(digitVertices[digit]||=[]).push(v);
+      }
       if(index&&si&&sw)for(let t=0;t<index.count;t+=3){
         const sums={};
         for(let j=0;j<3;j++){
@@ -37,7 +42,7 @@ export function buildContactGate(left,right){
         labels[t/3]=Object.entries(sums).sort((a,b)=>b[1]-a[1])[0]?.[0]||'palm';
       }
     }
-    return {rig,meshes,generator,geometry,tree,labels,box:new Box3(),signature:''};
+    return {rig,meshes,generator,geometry,tree,labels,digitVertices,box:new Box3(),signature:''};
   }
   const l=track(left),r=track(right);
   function refit(body,hand){
@@ -162,5 +167,34 @@ export function buildContactGate(left,right){
     const gaps=left.map((x,i)=>x-right[i]).filter(Number.isFinite);
     return gaps.length>=2?gaps.reduce((sum,g)=>sum+Math.max(g,0),0)/gaps.length:null;
   }
-  return {measure,intersectsOffset,profile,witnesses,anchorPositions,projectedGap};
+  // Measure the two facing strips of the actual skin at several levels of a
+  // finger. Matching only the tips still permits a large A/V-shaped shaft gap.
+  function digitGap(pose,digit,origin,along,across,length){
+    refit(l,pose.leftHand);refit(r,pose.rightHand);
+    const bands=[[.34,.54],[.54,.72],[.72,.88],[.88,1.08]];
+    const samples=[[],[]].map(()=>bands.map(()=>[]));
+    for(const [s,body] of [l,r].entries()){
+      const positions=body.geometry.attributes.position.array;
+      for(const v of body.digitVertices[digit]||[]){
+        const i=v*3,x=positions[i]-origin[0],y=positions[i+1]-origin[1],z=positions[i+2]-origin[2];
+        const alongFinger=(x*along[0]+y*along[1]+z*along[2])/length;
+        const band=bands.findIndex(([a,b])=>alongFinger>=a&&alongFinger<b);
+        if(band<0)continue;
+        const score=(x*across[0]+y*across[1]+z*across[2])*(s===0?1:-1);
+        const row=samples[s][band];
+        if(row.length<9||score<row.at(-1).score){
+          row.push({x,y,z,score});row.sort((a,b)=>a.score-b.score);
+          if(row.length>9)row.pop();
+        }
+      }
+    }
+    return bands.map((_,s)=>{
+      let min=Infinity;
+      for(const a of samples[0][s])for(const b of samples[1][s]){
+        min=Math.min(min,(a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2);
+      }
+      return Number.isFinite(min)?Math.sqrt(min):null;
+    });
+  }
+  return {measure,intersectsOffset,profile,witnesses,anchorPositions,projectedGap,digitGap};
 }

@@ -132,7 +132,10 @@ try{
    await page.getByText('Overlap fixed and checked').waitFor();
    const after=await pose(),result=await state();
    assert.equal(result.hits,0,'the original crowded Sakyamuni fixture passes the crossing validator');
-   assert.match(await page.locator('#repairDetail').textContent(),/Hands fitted closer and checked against the actual mesh/);
+   assert.match(await page.locator('#repairDetail').textContent(),/Facing fingers were aligned along their surfaces/);
+   const middle=await page.evaluate(()=>window.__mudraTest.digitAlignment('middle'));
+   assert.ok(middle.angle<.94,'facing upper middle-finger shafts are better aligned: '+middle.angle);
+   assert.ok(middle.strips[0]<.183&&middle.strips[1]<.088,'real skin gap decreases along the shaft, not just the tips: '+middle.strips);
    const gap=await page.evaluate(()=>{
      const t=window.__mudraTest,g=t.sampleContactGaps([[-.62,-.49],[-.49,-.34],[-.34,-.21]]);
      return g.map(x=>Math.max(0,x)).reduce((a,b)=>a+b,0)/g.length;

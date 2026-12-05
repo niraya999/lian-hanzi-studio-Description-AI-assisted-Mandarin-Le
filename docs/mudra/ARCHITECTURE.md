@@ -67,3 +67,7 @@ A compact repair pass handles poses with several crossing regions and already cu
 ### Mesh-only fit closer
 
 After a crowded pose is made non-crossing, a final fitting pass searches for a closer paired pose. It scores the actual skinned lower-hand silhouette gap and nearby finger alignment while trying small, balanced hand-position and independent joint changes. The projected gap is a preference, not a collision rule or a minimum separation. No finger is linked to its counterpart and no air gap is required. Every accepted candidate still passes the two full posed skin meshes' existing crossing check, and Undo still restores the original.
+
+### Along-the-finger alignment
+
+In crowded repairs, Fix Overlap follows the mesh-safe positioning pass with alignment for finger pairs inferred to be near and facing in the original pose. It scores four strips of actual posed skin from the shaft toward the tip, the upper joint directions, mirrored balance, and palm spacing. A bounded search adjusts independent controls; these preferences are not coupled constraints or extra collision rules. No new pose replaces an earlier valid candidate unless the actual two full hand meshes pass the crossing check and the leading pair's shaft gap improves. A time budget retains the best verified result. Clean poses and unrelated fingers are not automatically snapped together.

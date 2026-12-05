@@ -89,7 +89,7 @@ function init3d(){
       rigs.right=buildAnatomicalHand('right',asset.scene);
       applyPose(pose); updateControls();
       try{
-        const {buildContactGate}=await import('./hand-contact.mjs?v=5');
+        const {buildContactGate}=await import('./hand-contact.mjs?v=6');
         contacts=buildContactGate(rigs.left,rigs.right);
         contactHits=contacts.measure(pose,true);
       }catch(err){contacts=null;contactFailed=true;console.warn('Hand collision check unavailable',err);}
@@ -412,6 +412,27 @@ function* pairedOverlapRepair(start){
   applyPose(start,true);
   return {status:'blocked',nearby:working};
 }
+// Alignment scoring is separate from the hard mesh intersection check.
+function digitAlignment(q,digit){
+  const bases=['left','right'].map(s=>rigs[s].fingerBones[digit][0].getWorldPosition(new THREE.Vector3()));
+  const tails=['left','right'].map((s,i)=>{
+    const b=rigs[s].fingerBones[digit][2],p=b.getWorldPosition(new THREE.Vector3());
+    return p.addScaledVector(new THREE.Vector3(...testJointDirection(s,digit,2)),{thumb:.105,index:.121,middle:.145,ring:.126,little:.088}[digit]);
+  });
+  const dirs=tails.map((p,i)=>p.clone().sub(bases[i])),length=(dirs[0].length()+dirs[1].length())*.5;
+  if(length<.01)return null;
+  const along=dirs[0].clone().normalize().add(dirs[1].clone().normalize()).normalize();
+  const a=q.leftHand.position,b=q.rightHand.position;
+  const across=new THREE.Vector3(a.x-b.x,a.y-b.y,a.z-b.z);
+  across.addScaledVector(along,-across.dot(along)).normalize();
+  if(across.lengthSq()<.01||along.lengthSq()<.01)return null;
+  const origin=bases[0].clone().add(bases[1]).multiplyScalar(.5);
+  const strips=contacts.digitGap(q,digit,origin.toArray(),along.toArray(),across.toArray(),length);
+  const upper=tails.map((v,i)=>v.clone().sub(rigs[i?'right':'left'].fingerBones[digit][1].getWorldPosition(new THREE.Vector3())).normalize());
+  const mirrored=upper[1].clone().addScaledVector(across,-2*upper[1].dot(across));
+  return {strips,angle:Math.acos(Math.min(1,Math.max(-1,upper[0].dot(upper[1])))),
+    imbalance:Math.acos(Math.min(1,Math.max(-1,upper[0].dot(mirrored)))),length};
+}
 function* polishMeshFit(start,seed,landmarks,point){
   const sides=['leftHand','rightHand'],axes=['x','y','z'];
   const l=start.leftHand.position,r=start.rightHand.position;
@@ -506,6 +527,107 @@ function* polishMeshFit(start,seed,landmarks,point){
   }
   return {status:'fixed',pose:best,repacked:true,closed:best!==seed};
 }
+function* alignContactStrips(original,seed,landmarks){
+  const sides=['leftHand','rightHand'],axes=['x','y','z'];
+  const enabled=new Set(landmarks.map(([,f])=>f));
+  // Only previously intended near pairs are aligned. Do not infer a pairing
+  // for a deliberately open digit or a crossing/tucked digit.
+  applyPose(original,true);
+  const pairs=fingers.filter(f=>enabled.has(f)).filter(f=>{
+    const ends=['left','right'].map(side=>rigs[side].fingerBones[f][2].getWorldPosition(new THREE.Vector3()));
+    const a=digitAlignment(pose,f);
+    return a&&a.angle<1.03&&ends[0].distanceTo(ends[1])<.28;
+  });
+  if(!pairs.length)return null;
+  applyPose(seed,true);
+  const setup=Object.fromEntries(pairs.map(f=>[f,digitAlignment(pose,f)]));
+  const reach=f=>['left','right'].reduce((sum,h)=>sum+rigs[h].fingerBones[f][2].getWorldPosition(new THREE.Vector3()).distanceTo(rigs[h].asset.getObjectByName('hand_r').getWorldPosition(new THREE.Vector3())),0);
+  const primary=pairs.filter(f=>setup[f]).sort((a,b)=>reach(b)-reach(a))[0];
+  if(!primary)return null;
+  const center=axes.map(k=>(original.leftHand.position[k]+original.rightHand.position[k])*.5);
+  const dir=new THREE.Vector3(...axes.map(k=>original.leftHand.position[k]-original.rightHand.position[k]));
+  if(dir.lengthSq()<1e-5)dir.set(1,0,0);
+  dir.normalize();
+  const up=new THREE.Vector3(0,1,0);
+  const modelUp=new THREE.Vector3(...testJointDirection('left',primary,2)).add(new THREE.Vector3(...testJointDirection('right',primary,2))).normalize();
+  if(modelUp.lengthSq()>1e-5&&Math.abs(modelUp.dot(up))<.76)up.copy(modelUp);
+  up.addScaledVector(dir,-up.dot(dir)).normalize();
+  if(up.lengthSq()<1e-5)return null;
+  const across=dir.toArray(),along=up.toArray(),bands=[[-.62,-.49],[-.49,-.34],[-.34,-.21]];
+  const palm=q=>contacts.projectedGap(q,across,along,center,bands)??.025;
+  const startingPalm=palm(seed);
+  const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+  const stripScore=a=>a?a.strips.reduce((n,x,i)=>n+(x??.15)*[.16,.34,.34,.16][i],0):.15;
+  function grade(q,hits){
+    const details=Object.fromEntries(pairs.map(f=>[f,digitAlignment(q,f)]));
+    const palmGap=palm(q);
+    let value=Math.sqrt(hits)*.9+palmGap*2.8;
+    for(const f of pairs){
+      const a=details[f],main=f===primary;
+      value+=stripScore(a)*(main?9:2.5)+((a?.angle??.8)**2)*(main?2.25:.25)+((a?.imbalance??.8)**2)*(main?1.3:.18);
+    }
+    for(const h of sides){
+      for(const k of axes)value+=(q[h].rotation[k]-seed[h].rotation[k])**2*.000045;
+      for(const f of pairs){
+        const a=q[h].fingers[f],b=seed[h].fingers[f];
+        value+=(a.spread-b.spread)**2*.00006+a.flex.reduce((sum,x,i)=>sum+(x-b.flex[i])**2*.00005,0);
+      }
+    }
+    return {value,details,palmGap};
+  }
+  let best=seed,current=seed,bestScore=grade(seed,0),currentScore=bestScore;
+  const before=bestScore;
+  if(stripScore(before.details[primary])<.012&&before.details[primary].angle<.16)return null;
+  let rng=713891;
+  const random=()=>((rng=(Math.imul(rng,1664525)+1013904223)>>>0)/4294967296);
+  yield {detail:'Aligning the facing finger surfaces along the shafts, not only the fingertips.',slice:20};
+  for(let i=0;i<950;i++){
+    yield;
+    const q=structuredClone(current),cool=Math.max(.19,1-i/1050),scale=random()<.10?2:1;
+    for(let k=0,n=random()<.85?1:2;k<n;k++){
+      const a=random(),hand=sides[random()<.5?0:1];
+      if(a<.24){
+        const part=a<.10?'position':'rotation',axis=axes[Math.floor(random()*3)],d=(random()*2-1)*(part==='position'?.021:13)*cool*scale;
+        for(const side of sides){
+          const ref=original[side][part][axis],next=q[side][part][axis]+d*(side===hand||part==='rotation'&&axis==='x'?1:-1);
+          const cap=part==='position'?.11:21;
+          q[side][part][axis]=clamp(next,ref-cap,ref+cap);
+        }
+      }else{
+        const otherDigits=fingers.filter(f=>f!==primary);
+        const order=primary==='middle'?[...otherDigits.filter(f=>f==='thumb'||f==='little'),...otherDigits.filter(f=>f!=='thumb'&&f!=='little')]:otherDigits;
+        const f=random()<.55?primary:order[Math.floor(random()*order.length)],j=Math.floor(random()*5)-1,d=(random()*2-1)*22*cool*scale;
+        for(const side of (random()<.63?sides:[hand])){
+          const h=q[side].fingers[f],base=seed[side].fingers[f];
+          if(j===-1)h.spread=clamp(h.spread+d*(side===hand?1:-1),Math.max(-45,base.spread-27),Math.min(45,base.spread+27));
+          if(j===3){
+            const limits=limitsFor(f);
+            h.flex[0]=clamp(h.flex[0]+d,0,limits[0].max);h.flex[1]=clamp(h.flex[1]-d,0,limits[1].max);
+          }else if(j>=0)h.flex[j]=clamp(h.flex[j]+d,Math.max(0,base.flex[j]-32),Math.min(limitsFor(f)[j].max,base.flex[j]+32));
+        }
+      }
+    }
+    const reach=Math.max(...sides.map(h=>Math.hypot(...axes.map(k=>q[h].position[k]-original[h].position[k]))));
+    if(reach>.11)for(const h of sides)for(const k of axes)q[h].position[k]=original[h].position[k]+(q[h].position[k]-original[h].position[k])*.11/reach;
+    if(sides.some(h=>axes.some(k=>Math.abs(q[h].position[k])>1.5||Math.abs(q[h].rotation[k])>(k==='y'?90:180))))continue;
+    applyPose(q,true);
+    const hits=contacts.measure(pose,true);
+    const next=grade(pose,hits);
+    if(next.value<currentScore.value||random()<Math.exp((currentScore.value-next.value)/(.09*cool))){
+      current=snapshot();currentScore=next;
+    }
+    if(!hits&&next.value<bestScore.value&&next.palmGap<Math.max(.054,startingPalm+.027)){
+      const baseStrip=stripScore(before.details[primary]),nowStrip=stripScore(next.details[primary]);
+      if(nowStrip<baseStrip*.99&&next.details[primary].angle<=before.details[primary].angle+.035){
+        best=snapshot();bestScore=next;
+        yield {candidate:{status:'fixed',pose:best,repacked:true,closed:true,aligned:true}};
+        if(i>=175&&nowStrip<baseStrip*.82&&next.details[primary].angle<before.details[primary].angle*.78)break;
+      }
+    }
+    if(i%130===0){current=best;currentScore=bestScore;}
+  }
+  return best===seed?null:{status:'fixed',pose:best,repacked:true,closed:true,aligned:true};
+}
 function* repackCrossingFolds(start,profile){
   const sides=['leftHand','rightHand'];
   const folded=Object.fromEntries(sides.map(side=>[side,Object.keys(profile[side]||{}).filter(d=>
@@ -590,7 +712,8 @@ function* repackCrossingFolds(start,profile){
       }
     }
   }
-  return yield* polishMeshFit(start,best,landmarks,point);
+  const fitted=yield* polishMeshFit(start,best,landmarks,point);
+  return (yield* alignContactStrips(start,fitted.pose,landmarks))||fitted;
 }
 function* localOverlapRepair(start,profile){
   const eligible=['leftHand','rightHand'].flatMap(side=>Object.keys(profile[side]||{})
@@ -659,8 +782,9 @@ async function solveVisible(start,profile,job){
       const step=search.next();
       if(step.done)return step.value;
       if(step.value?.candidate)job.checkedCandidate=step.value.candidate;
+      if(step.value?.slice)job.slice=step.value.slice;
       if(step.value?.detail)renderRepair('running','Step 2 of 3 · Trying small adjustments',step.value.detail);
-    }while(performance.now()-frame<12);
+    }while(performance.now()-frame<(job.slice||12));
     const probe=snapshot();
     applyPose(start,true); // Only the untouched model is shown between search frames.
     await nextRepairPaint();
@@ -676,7 +800,7 @@ async function fixOverlap(){
     return;
   }
   const start=snapshot(),originalHits=contactHits;
-  const job={cancelled:false,deadline:performance.now()+18000};repairJob=job;++importSerial;
+  const job={cancelled:false,deadline:performance.now()+29000};repairJob=job;++importSerial;
   const disabled=[...document.querySelectorAll('.studio-editor button, .studio-editor input, .studio-editor select, .studio-preview button')]
     .filter(el=>el.id!=='cancelOverlap'&&!el.disabled);
   disabled.forEach(el=>el.disabled=true);
@@ -726,7 +850,9 @@ async function fixOverlap(){
     undoStack.push(start);if(undoStack.length>80)undoStack.shift();redoStack=[];
     contactHits=0;contactBlocked=false;
     refreshLabels();updateControls();updateCollision();
-    renderRepair('success','Overlap fixed and checked',result.closed
+    renderRepair('success','Overlap fixed and checked',result.aligned
+      ?'Facing fingers were aligned along their surfaces and checked for intersections. Undo restores the original.'
+      :result.closed
       ?'Hands fitted closer and checked against the actual mesh. Touching is allowed. Undo restores the original.'
       :result.repacked
       ?'Crossing fingers were tucked and verified without pulling the hands far apart. Review the gesture before saving. Undo restores the original.'
@@ -850,7 +976,7 @@ function testJointDirection(side,digit,index){
   const axis=child?.position.clone()??b.position.clone().applyQuaternion(r.restRotations[digit][index].clone().invert());
   return b.localToWorld(axis).sub(b.getWorldPosition(new THREE.Vector3())).normalize().toArray();
 }
-window.__mudraTest={contactProfile:()=>contacts?.profile(pose),contactWitnesses:()=>contacts?.witnesses(pose),contactAnchors:w=>contacts?.anchorPositions(w),contactState:()=>({ready:Boolean(contacts),hits:contactHits,blocked:contactBlocked,failed:contactFailed}),editWithContact,jointDirection:testJointDirection,defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigReflection:side=>rigs[side]?.fit.scale.x, sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
+window.__mudraTest={digitAlignment:f=>digitAlignment(pose,f),contactProfile:()=>contacts?.profile(pose),contactWitnesses:()=>contacts?.witnesses(pose),contactAnchors:w=>contacts?.anchorPositions(w),contactState:()=>({ready:Boolean(contacts),hits:contactHits,blocked:contactBlocked,failed:contactFailed}),editWithContact,jointDirection:testJointDirection,defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigReflection:side=>rigs[side]?.fit.scale.x, sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
 init3d();
 const initialPanel=location.hash.slice(1);
 if(initialPanel==='viewer'||Array.from(document.querySelectorAll('.tab')).some(t=>t.dataset.panel===initialPanel))openPanel(initialPanel);
