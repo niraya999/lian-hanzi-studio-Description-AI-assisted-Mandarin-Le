@@ -59,3 +59,8 @@
 .split-camera-labels>div+div{border-left:1px solid #8e7751}
 .split-camera-labels span{display:inline-block;padding:3px 7px;background:#161719;color:#ead8b4;font-size:12px;font-weight:600}
 .scene-wrap.is-dual .scene-corner,.scene-wrap.is-dual #jointLabels{display:none}
+
+.appearance-setting{gap:12px}
+.appearance-setting small{display:block;color:var(--muted);margin-top:3px;font-size:12px}
+.appearance-setting select{min-height:44px;padding:5px 8px}
+#appearanceStatus:empty{display:none}

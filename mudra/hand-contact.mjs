@@ -239,5 +239,6 @@ export function buildContactGate(left,right){
       return Number.isFinite(min)?Math.sqrt(min):null;
     });
   }
-  return {samePairs,contactPairs,measure,intersectsOffset,profile,witnesses,anchorPositions,projectedGap,digitGap};
+  function invalidate(){l.signature='';r.signature='';}
+  return {invalidate,samePairs,contactPairs,measure,intersectsOffset,profile,witnesses,anchorPositions,projectedGap,digitGap};
 }
