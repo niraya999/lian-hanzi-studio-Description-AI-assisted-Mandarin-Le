@@ -1,3 +1,4 @@
+import { startVideo, supportsVideoExport, videoName } from './video-export.mjs?v=1';
 import { chooseClearance, motionProgress, sameGesture, transitionFrame } from './transition.mjs?v=1';
 import { counts, total, hands, eligibleControls, localAcceptance, jointTrials, weaveTrials } from './local-contact-repair.mjs?v=2';
 import { acceptsThumbRepair, isThumbPair, thumbCandidates } from './thumb-repair.mjs?v=2';
@@ -19,7 +20,7 @@ const labels = {thumb:'Thumb',index:'Index',middle:'Middle',ring:'Ring',little:'
 const colors = {skin:0xd2aa82, joint:0xd8b18a, nail:0xf0d6be, gold:0xd2ad72};
 let scene, camera, renderer, orbit, modelRoot, rigs={}, resizeObserver, autoRotate=false, skeletonVisible=false, labelsVisible=false, modelReady=Promise.resolve(false), masterHandAsset=null;
 let contacts=null,contactHits=0,contactBlocked=false,contactFailed=false;
-let repairJob=null,importSerial=0,transition=null;
+let repairJob=null,importSerial=0,transition=null,videoSerial=0,videoUrl=null;
 let activeHand='left', activeFinger='thumb', undoStack=[], redoStack=[], pointerEdit=false;
 
 // Built-in editing preset, separate from the unverified Di Mu reference.
@@ -97,7 +98,7 @@ function init3d(){
         contacts=buildContactGate(rigs.left,rigs.right);
         contactHits=contacts.measure(pose,true);
       }catch(err){contacts=null;contactFailed=true;console.warn('Hand collision check unavailable',err);}
-      $('#sceneLoader').hidden=true; $('#playTransition').disabled=false; updateCollision();
+      $('#sceneLoader').hidden=true; $('#playTransition').disabled=false; $('#exportTransition').disabled=false; updateCollision();
       return true;
     }).catch(err=>{
       console.error(err); $('#sceneLoader').hidden=true; $('#sceneError').hidden=false;
@@ -146,7 +147,7 @@ function buildAnatomicalHand(side,sourceScene){
 }
 
 function applyPose(next,probe=false){
-  if(transition)endTransition('Preview stopped.');
+  if(transition)endTransition(transition.recording?'Video export cancelled.':'Preview stopped.');
   const limited=structuredClone(next);
   const adjusted=enforceFingerLimits(limited);
   pose=limited;
@@ -191,9 +192,10 @@ function attachControls(){
   $('#resetAll').onclick=()=>mutate(()=>{$('#repairPanel').hidden=true;applyPose(defaultPose());setView(defaultCamera);updateControls()});$('#undo').onclick=undo;$('#redo').onclick=redo;
   $('#mirror').onclick=()=>mutate(()=>{const next=snapshot(),src=next[`${activeHand}Hand`],dest=next[`${activeHand==='left'?'right':'left'}Hand`];dest.position={x:-src.position.x,y:src.position.y,z:src.position.z};dest.rotation={x:src.rotation.x,y:-src.rotation.y,z:-src.rotation.z};dest.fingers=Object.fromEntries(fingers.map(f=>[f,{spread:-src.fingers[f].spread,flex:[...src.fingers[f].flex]}]));editWithContact(next);updateControls()});
   $('#fixOverlap').onclick=fixOverlap;
-  $('#playTransition').onclick=playTransition;
-  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&transition){event.preventDefault();endTransition('Preview stopped.');}});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&transition)endTransition('Preview stopped.');});
+  $('#playTransition').onclick=()=>playTransition(false);
+  $('#exportTransition').onclick=()=>playTransition(true);
+  document.addEventListener('keydown',event=>{if(event.key==='Escape'&&transition){event.preventDefault();endTransition(transition.recording?'Video export cancelled.':'Preview stopped.');}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&transition)endTransition(transition.recording?'Video export cancelled.':'Preview stopped.');});
   $('#cancelOverlap').onclick=()=>{if(repairJob)repairJob.cancelled=true;};
   $('#savePose').onclick=savePose;$('#exportJson').onclick=exportJson;$('#importJson').onchange=importJson;$('#exportGlb').onclick=exportGlb;$('#importGlb').onchange=importGlb;
   $('#resetCamera').onclick=()=>setView(defaultCamera);$('#autoRotate').onclick=()=>{autoRotate=!autoRotate;orbit.autoRotate=autoRotate;orbit.autoRotateSpeed=.55;$('#autoRotate').setAttribute('aria-pressed',String(autoRotate));$('#autoRotate span').textContent=autoRotate?'On':'Off'};
@@ -215,23 +217,46 @@ function updateControls(){$('#poseName').textContent=pose.name||'Custom pose';co
 function mutate(fn){pushUndo();fn();updateHistoryButtons()}
 function reflectQuickView(view){document.querySelectorAll('.quick-views [data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)))}
 function setView(view){const target=new THREE.Vector3(0,.05,0),dist=camera.position.distanceTo(orbit.target);if(!Object.hasOwn(cameraDirections,view))view=defaultCamera;camera.position.copy(target).add(new THREE.Vector3(...cameraDirections[view]).normalize().multiplyScalar(dist));camera.up.set(0,1,0);if(view==='top'||view==='bottom')camera.up.set(0,0,-1);camera.lookAt(target);orbit.target.copy(target);orbit.update();pose.cameraPreset=view;reflectQuickView(view)}
-function resize(){if(!renderer||!sceneHost)return;const w=sceneHost.clientWidth,h=sceneHost.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
+function resize(){if(!renderer||!sceneHost||transition?.recording)return;const w=sceneHost.clientWidth,h=sceneHost.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
 function animate(now){
   if(!renderer)return;
   requestAnimationFrame(animate);
-  if(transition){
-    transition.startedAt??=now;
-    const progress=motionProgress(now-transition.startedAt);
-    if(progress>=1)endTransition('Current pose reached.');
-    else renderPoseFrame(transitionFrame(transition.start,transition.end,progress,transition.clearance));
+  const active=transition;
+  let exportReady=false;
+  if(active){
+    active.startedAt??=now;
+    const delta=now-active.startedAt,progress=motionProgress(delta);
+    if(progress>=1&&!active.recording)endTransition('Current pose reached.');
+    else renderPoseFrame(transitionFrame(active.start,active.end,progress,active.clearance));
+    if(active.recording&&progress>=1){
+      active.firstEndAt??=now;
+      exportReady=now-active.firstEndAt>=550;
+    }
   }
   orbit.update();renderer.render(scene,camera);if(labelsVisible)positionLabels();
+  if(active?.recording){
+    try{
+      active.recording.draw();
+      if(exportReady){
+        active.recording.stop();
+        endTransition('Finishing video…',true);
+      }
+    }catch{endTransition('Video export failed. Try again in Chrome or Edge.');}
+  }
 }
-function playTransition(){
-  if(transition){endTransition('Preview stopped.');return;}
+function playTransition(wantsVideo){
+  const status=$('#transitionStatus');
+  if(transition){endTransition(transition.recording?'Video export cancelled.':'Preview stopped.');return;}
   if(repairJob||!rigs.left||!rigs.right)return;
-  const start=defaultPose(),end=snapshot(),status=$('#transitionStatus');
-  if(sameGesture(start,end)){status.textContent='Current pose is already Añjali.';return;}
+  if(wantsVideo&&!supportsVideoExport()){
+    status.textContent='Video export is not supported here. Open Studio in Chrome or Edge.';
+    return;
+  }
+  const start=defaultPose(),end=snapshot();
+  if(sameGesture(start,end)){
+    status.textContent=wantsVideo?'Edit or import a different pose before exporting.':'Current pose is already Añjali.';
+    return;
+  }
   let clearance=0;
   if(contacts){
     try{
@@ -242,18 +267,66 @@ function playTransition(){
       });
     }catch(error){console.warn('Transition contact preview unavailable',error);}
   }
-  $('#playTransitionLabel').textContent='Stop Transition';
-  $('#playTransitionIcon').textContent='■';
-  status.textContent='Playing: Añjali → current pose.';
-  $('.studio-editor').inert=true;
-  transition={start,end,clearance,startedAt:null};
   renderPoseFrame(start);
+  const job={start,end,clearance,startedAt:null,recording:null};
+  if(wantsVideo){
+    const serial=++videoSerial;
+    const link=$('#saveTransitionVideo');
+    link.hidden=true;
+    if(videoUrl){URL.revokeObjectURL(videoUrl);videoUrl=null;}
+    try{
+      job.orbit={enabled:orbit.enabled,autoRotate:orbit.autoRotate};
+      orbit.enabled=false;orbit.autoRotate=false;
+      renderer.render(scene,camera);
+      job.recording=startVideo(renderer.domElement);
+    }catch{
+      if(job.orbit)Object.assign(orbit,job.orbit);
+      renderPoseFrame(pose);
+      status.textContent='Video export could not start. Try in Chrome or Edge.';
+      return;
+    }
+    job.cameraButtons=[...document.querySelectorAll('.studio-preview [data-view]')].filter(b=>!b.disabled);
+    job.cameraButtons.forEach(b=>b.disabled=true);
+    job.recording.done.then(result=>{
+      if(serial!==videoSerial||job.cancelled)return;
+      if(!result){
+        if(transition===job)endTransition('Video export failed. Try again in Chrome or Edge.');
+        else status.textContent='No video was recorded. Try again in Chrome or Edge.';
+        return;
+      }
+      videoUrl=URL.createObjectURL(result.blob);
+      link.href=videoUrl;link.download=videoName(end.mudraId,result.extension);
+      link.textContent='Download '+result.extension.toUpperCase();link.hidden=false;
+      status.textContent='Video ready.';
+      link.click();
+    });
+    $('#exportTransition').textContent='Cancel Export';
+    $('#playTransition').disabled=true;
+    status.textContent='Recording: Añjali → current pose. Keep this tab open.';
+  }else{
+    $('#playTransitionLabel').textContent='Stop Transition';
+    $('#playTransitionIcon').textContent='■';
+    $('#exportTransition').disabled=true;
+    status.textContent='Playing: Añjali → current pose.';
+  }
+  $('.studio-editor').inert=true;
+  transition=job;
 }
-function endTransition(message){
+function endTransition(message,keepRecording=false){
   if(!transition)return;
+  const previous=transition;
   transition=null;
+  if(previous.recording){
+    if(!keepRecording){previous.cancelled=true;previous.recording.abort();}
+    Object.assign(orbit,previous.orbit);
+    previous.cameraButtons.forEach(b=>b.disabled=false);
+    resize();
+  }
   renderPoseFrame(pose);
   $('.studio-editor').inert=false;
+  $('#playTransition').disabled=false;
+  $('#exportTransition').disabled=false;
+  $('#exportTransition').textContent='Export Video';
   $('#playTransitionLabel').textContent='Play Transition';
   $('#playTransitionIcon').textContent='▶';
   $('#transitionStatus').textContent=message;
@@ -1097,7 +1170,7 @@ function importGlb(e){const file=e.target.files?.[0];if(!file)return;const url=U
 document.querySelector('.mudra-art img')?.addEventListener('error',e=>{e.currentTarget.hidden=true;const fallback=document.querySelector('.image-fallback');if(fallback)fallback.hidden=false});
 document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.panel)));
 document.querySelectorAll('[data-open]').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.open)));
-function openPanel(name){if(name==='viewer')name='studio';if(name!=='studio'&&transition)endTransition('Preview stopped.');document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.panel===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===name));if(renderer)requestAnimationFrame(resize);history.replaceState(null,'',`#${name}`)}
+function openPanel(name){if(name==='viewer')name='studio';if(name!=='studio'&&transition)endTransition(transition.recording?'Video export cancelled.':'Preview stopped.');document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.panel===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===name));if(renderer)requestAnimationFrame(resize);history.replaceState(null,'',`#${name}`)}
 try{const stored=JSON.parse(localStorage.getItem('lhs-vajra-mudra-pose-v1'));if(stored?.leftHand&&stored?.rightHand){pose=isUneditedAnjali(stored)?{...stored,...defaultPose(),savedAt:stored.savedAt??null}:withAnatomicalLabels(stored);}}catch{}
 const linkDrafts=window.lhsMudraDeityDrafts;
 const linkQuery=new URLSearchParams(location.search);

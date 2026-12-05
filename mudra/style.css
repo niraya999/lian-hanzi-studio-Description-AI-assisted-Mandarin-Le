@@ -44,3 +44,6 @@
 .quick-views #playTransition{min-height:44px;min-width:130px}
 .transition-status{margin:3px 0 0;text-align:center;color:var(--muted);font-size:12px;line-height:1.35}
 .transition-status:empty{display:none}
+
+.quick-views #exportTransition{min-height:44px}
+.transition-download:not([hidden]){display:block;margin:4px auto;text-align:center;color:var(--gold2);font-size:13px}

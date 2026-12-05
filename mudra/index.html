@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#111214">
   <title>Vajra Mudra Studio · LHS</title>
-  <link rel="stylesheet" href="./style.css?v=transition-1">
+  <link rel="stylesheet" href="./style.css?v=transition-video-1">
   <script type="importmap">
     {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
   </script>
@@ -30,8 +30,9 @@
       <div class="studio-layout">
         <div class="studio-preview">
           <div class="scene-wrap"><div id="scene" aria-label="Interactive 3D hand viewer"></div><div id="jointLabels" aria-hidden="true"></div><div class="scene-loader" id="sceneLoader">Loading anatomical hand model…</div><div class="scene-error" id="sceneError" hidden>WebGL could not start. Try a browser with WebGL enabled.</div><div class="scene-corner"><span>DRAG · ROTATE</span><span>PINCH OR SCROLL · ZOOM</span></div></div>
-          <div class="quick-views" role="group" aria-label="3D preview controls"><button type="button" data-view="thumb-side" aria-pressed="false">Pose view</button><button type="button" data-view="front" aria-pressed="false">Front</button><button class="primary" id="playTransition" type="button" disabled><span id="playTransitionIcon" aria-hidden="true">▶</span> <span id="playTransitionLabel">Play Transition</span></button></div>
+          <div class="quick-views" role="group" aria-label="3D preview controls"><button type="button" data-view="thumb-side" aria-pressed="false">Pose view</button><button type="button" data-view="front" aria-pressed="false">Front</button><button class="primary" id="playTransition" type="button" disabled><span id="playTransitionIcon" aria-hidden="true">▶</span> <span id="playTransitionLabel">Play Transition</span></button><button id="exportTransition" type="button" disabled>Export Video</button></div>
           <p id="transitionStatus" class="transition-status" role="status" aria-live="polite" aria-atomic="true"></p>
+          <a id="saveTransitionVideo" class="transition-download" hidden download>Download video</a>
         </div>
         <div class="studio-editor" aria-label="Pose editor">
           <h3>Pose controls</h3>
@@ -55,6 +56,6 @@
   </main>
   <footer><span>Lian Hanzi Studio</span><span>v0.1 · local preview · no production edit access</span></footer>
   <script src="./deity-drafts.js?v=1"></script>
-  <script type="module" src="./app.js?v=transition-1"></script>
+  <script type="module" src="./app.js?v=transition-video-1"></script>
 </body>
 </html>
