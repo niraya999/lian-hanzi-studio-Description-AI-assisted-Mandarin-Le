@@ -1,3 +1,4 @@
+import { compactFitCheck } from './contact-fit.mjs?v=1';
 import { compactSeeds, maxCompactMove } from './compact-repair.mjs?v=1';
 import { splitContact, fitContactSteps } from './paired-repair.mjs?v=1';
 import { scanOverlapRepair } from './overlap-fix.mjs?v=3';
@@ -89,7 +90,7 @@ function init3d(){
       rigs.right=buildAnatomicalHand('right',asset.scene);
       applyPose(pose); updateControls();
       try{
-        const {buildContactGate}=await import('./hand-contact.mjs?v=6');
+        const {buildContactGate}=await import('./hand-contact.mjs?v=7');
         contacts=buildContactGate(rigs.left,rigs.right);
         contactHits=contacts.measure(pose,true);
       }catch(err){contacts=null;contactFailed=true;console.warn('Hand collision check unavailable',err);}
@@ -433,6 +434,36 @@ function digitAlignment(q,digit){
   return {strips,angle:Math.acos(Math.min(1,Math.max(-1,upper[0].dot(upper[1])))),
     imbalance:Math.acos(Math.min(1,Math.max(-1,upper[0].dot(mirrored)))),length};
 }
+// Evaluate contact preservation in the original gesture's coordinates.
+function compactFitGuard(start,profile){
+  if(!profile.leftHand?.palm || !profile.rightHand?.palm)return null;
+  const vec=h=>new THREE.Vector3(...['x','y','z'].map(k=>start[h].position[k]));
+  const left=vec('leftHand'),right=vec('rightHand');
+  const center=left.clone().add(right).multiplyScalar(.5).toArray();
+  const across=left.sub(right).normalize();
+  if(across.lengthSq()<.5)return null;
+  applyPose(start,true);
+  const options=fingers.filter(f=>['leftHand','rightHand'].every(h=>start[h].fingers[f].flex.reduce((a,b)=>a+b,0)<32))
+    .map(f=>[f,digitAlignment(pose,f)]).filter(([,a])=>a&&a.angle<1.12&&a.strips[3]!==null&&a.strips[3]<.065);
+  const primary=options.sort((a,b)=>b[1].length-a[1].length)[0]?.[0];
+  if(!primary)return null;
+  const up=new THREE.Vector3(0,1,0);
+  const modelUp=new THREE.Vector3(...testJointDirection('left',primary,2))
+    .add(new THREE.Vector3(...testJointDirection('right',primary,2))).normalize();
+  if(modelUp.lengthSq()>.5&&Math.abs(up.dot(modelUp))<.78)up.copy(modelUp);
+  up.addScaledVector(across,-up.dot(across)).normalize();
+  if(up.lengthSq()<.5)return null;
+  const bands=[[-.62,-.49],[-.49,-.34],[-.34,-.21]];
+  const sample=()=>{
+    const palm=contacts.projectedGap(pose,across.toArray(),up.toArray(),center,bands,true);
+    const shaft=digitAlignment(pose,primary)?.strips.slice(0,2)??[];
+    return {palm,shaft};
+  };
+  const original=sample();
+  if(original.palm.some(g=>g===null||g>.021)||
+     original.shaft.length!==2||original.shaft.some(g=>g===null||g>.16))return null;
+  return {sample,original,accept:()=>compactFitCheck(original,sample())};
+}
 function* polishMeshFit(start,seed,landmarks,point){
   const sides=['leftHand','rightHand'],axes=['x','y','z'];
   const l=start.leftHand.position,r=start.rightHand.position;
@@ -773,15 +804,25 @@ function renderRepair(state,title,detail){
   $('#cancelOverlap').hidden=!running;
 }
 async function solveVisible(start,profile,job){
+  const guard=compactFitGuard(start,profile);
+  function keepsContact(result){
+    if(!guard||!result?.pose)return true;
+    const probe=snapshot();
+    applyPose(result.pose,true);
+    const good=guard.accept();
+    applyPose(probe,true);
+    return good;
+  }
+  const unresolved={status:guard?'too-open':'timeout'};
   const search=localOverlapRepair(start,profile);
   for(;;){
     const frame=performance.now();
     do{
       if(job.cancelled)return {status:'cancelled'};
-      if(performance.now()>job.deadline)return job.checkedCandidate||{status:'timeout'};
+      if(performance.now()>job.deadline)return job.checkedCandidate||unresolved;
       const step=search.next();
-      if(step.done)return step.value;
-      if(step.value?.candidate)job.checkedCandidate=step.value.candidate;
+      if(step.done)return keepsContact(step.value)?step.value:(job.checkedCandidate||unresolved);
+      if(step.value?.candidate&&keepsContact(step.value.candidate))job.checkedCandidate=step.value.candidate;
       if(step.value?.slice)job.slice=step.value.slice;
       if(step.value?.detail)renderRepair('running','Step 2 of 3 · Trying small adjustments',step.value.detail);
     }while(performance.now()-frame<(job.slice||12));
@@ -789,7 +830,7 @@ async function solveVisible(start,profile,job){
     applyPose(start,true); // Only the untouched model is shown between search frames.
     await nextRepairPaint();
     if(job.cancelled)return {status:'cancelled'};
-    if(performance.now()>job.deadline)return job.checkedCandidate||{status:'timeout'};
+    if(performance.now()>job.deadline)return job.checkedCandidate||unresolved;
     applyPose(probe,true);
   }
 }
@@ -832,6 +873,10 @@ async function fixOverlap(){
     const result=await solveVisible(start,profile,job);
     if(result.status==='cancelled'||job.cancelled){stop();return;}
     clearOriginal();
+    if(result.status==='too-open'){
+      renderRepair('warning','Pose unchanged','No correction kept the hands close without crossing the mesh. The original pose was kept.');
+      return;
+    }
     if(result.status==='blocked'||result.status==='timeout'){
       const locations=penetrationLabels(profile);
       const reason=result.status==='timeout'?'The check reached its time limit.':'No safe small correction was found.';
@@ -976,7 +1021,7 @@ function testJointDirection(side,digit,index){
   const axis=child?.position.clone()??b.position.clone().applyQuaternion(r.restRotations[digit][index].clone().invert());
   return b.localToWorld(axis).sub(b.getWorldPosition(new THREE.Vector3())).normalize().toArray();
 }
-window.__mudraTest={digitAlignment:f=>digitAlignment(pose,f),contactProfile:()=>contacts?.profile(pose),contactWitnesses:()=>contacts?.witnesses(pose),contactAnchors:w=>contacts?.anchorPositions(w),contactState:()=>({ready:Boolean(contacts),hits:contactHits,blocked:contactBlocked,failed:contactFailed}),editWithContact,jointDirection:testJointDirection,defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigReflection:side=>rigs[side]?.fit.scale.x, sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
+window.__mudraTest={digitAlignment:f=>digitAlignment(pose,f),compactFit:q=>{const p=snapshot();applyPose(q,true);const g=compactFitGuard(q,contacts.profile(q));applyPose(p,true);return g?{original:g.original,actual:g.sample(),pass:g.accept()}:null},contactProfile:()=>contacts?.profile(pose),contactWitnesses:()=>contacts?.witnesses(pose),contactAnchors:w=>contacts?.anchorPositions(w),contactState:()=>({ready:Boolean(contacts),hits:contactHits,blocked:contactBlocked,failed:contactFailed}),editWithContact,jointDirection:testJointDirection,defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigReflection:side=>rigs[side]?.fit.scale.x, sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
 init3d();
 const initialPanel=location.hash.slice(1);
 if(initialPanel==='viewer'||Array.from(document.querySelectorAll('.tab')).some(t=>t.dataset.panel===initialPanel))openPanel(initialPanel);

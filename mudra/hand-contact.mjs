@@ -150,7 +150,7 @@ export function buildContactGate(left,right){
   }
   // A fitting preference only: project the visible lower silhouettes toward
   // the midplane. This never participates in collision classification.
-  function projectedGap(pose,axis,up,origin,bands){
+  function projectedGap(pose,axis,up,origin,bands,individual=false){
     refit(l,pose.leftHand);refit(r,pose.rightHand);
     const left=bands.map(()=>Infinity),right=bands.map(()=>-Infinity);
     for(const [body,extreme,isLeft] of [[l,left,true],[r,right,false]]){
@@ -164,7 +164,9 @@ export function buildContactGate(left,right){
         }
       }
     }
-    const gaps=left.map((x,i)=>x-right[i]).filter(Number.isFinite);
+    const separations=left.map((x,i)=>x-right[i]);
+    if(individual)return separations.map(g=>Number.isFinite(g)?Math.max(0,g):null);
+    const gaps=separations.filter(Number.isFinite);
     return gaps.length>=2?gaps.reduce((sum,g)=>sum+Math.max(g,0),0)/gaps.length:null;
   }
   // Measure the two facing strips of the actual skin at several levels of a
