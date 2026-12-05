@@ -20,7 +20,8 @@ const labels = {thumb:'Thumb',index:'Index',middle:'Middle',ring:'Ring',little:'
 const colors = {skin:0xd2aa82, joint:0xd8b18a, nail:0xf0d6be, gold:0xd2ad72};
 let scene, camera, renderer, orbit, modelRoot, rigs={}, resizeObserver, autoRotate=false, skeletonVisible=false, labelsVisible=false, modelReady=Promise.resolve(false), masterHandAsset=null;
 let contacts=null,contactHits=0,contactBlocked=false,contactFailed=false;
-let repairJob=null,importSerial=0,transition=null,videoSerial=0,videoUrl=null;
+let repairJob=null,importSerial=0,transition=null,videoSerial=0,videoUrl=null,anjaliEdit=null;
+const anjaliStartKey='lhs-vajra-mudra-anjali-start-v1';
 let activeHand='left', activeFinger='thumb', undoStack=[], redoStack=[], pointerEdit=false;
 
 // Built-in editing preset, separate from the unverified Di Mu reference.
@@ -44,6 +45,17 @@ const defaultPose = () => ({
   cameraPreset:defaultCamera, animationKeyframes:[]
 });
 let pose=defaultPose();
+function anjaliStartPose(){
+  const fallback=defaultPose();
+  try{
+    const custom=JSON.parse(localStorage.getItem(anjaliStartKey));
+    if(!custom)return fallback;
+    validateImport(custom);
+    const fitted={...fallback,leftHand:custom.leftHand,rightHand:custom.rightHand};
+    enforceFingerLimits(fitted);
+    return fitted;
+  }catch{return fallback;}
+}
 function withAnatomicalLabels(saved){
   if(saved.rigHandedness===anatomicalLayout)return saved;
   // Legacy JSON assigned the two meshes to the opposite fields. Moving the complete
@@ -98,7 +110,7 @@ function init3d(){
         contacts=buildContactGate(rigs.left,rigs.right);
         contactHits=contacts.measure(pose,true);
       }catch(err){contacts=null;contactFailed=true;console.warn('Hand collision check unavailable',err);}
-      $('#sceneLoader').hidden=true; $('#playTransition').disabled=false; $('#exportTransition').disabled=false; updateCollision();
+      $('#sceneLoader').hidden=true; $('#playTransition').disabled=false; $('#exportTransition').disabled=false; $('#editAnjaliStart').disabled=false; updateCollision();
       return true;
     }).catch(err=>{
       console.error(err); $('#sceneLoader').hidden=true; $('#sceneError').hidden=false;
@@ -194,6 +206,10 @@ function attachControls(){
   $('#fixOverlap').onclick=fixOverlap;
   $('#playTransition').onclick=()=>playTransition(false);
   $('#exportTransition').onclick=()=>playTransition(true);
+  $('#editAnjaliStart').onclick=beginAnjaliEdit;
+  $('#saveAnjaliStart').onclick=saveAnjaliEdit;
+  $('#cancelAnjaliStart').onclick=()=>finishAnjaliEdit('Añjali edit cancelled. Target pose restored.');
+  $('#builtinAnjaliStart').onclick=()=>mutate(()=>{applyPose({...defaultPose(),cameraPreset:pose.cameraPreset});updateControls();});
   document.addEventListener('keydown',event=>{if(event.key==='Escape'&&transition){event.preventDefault();endTransition(transition.recording?'Video export cancelled.':'Preview stopped.');}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&transition)endTransition(transition.recording?'Video export cancelled.':'Preview stopped.');});
   $('#cancelOverlap').onclick=()=>{if(repairJob)repairJob.cancelled=true;};
@@ -247,12 +263,12 @@ function animate(now){
 function playTransition(wantsVideo){
   const status=$('#transitionStatus');
   if(transition){endTransition(transition.recording?'Video export cancelled.':'Preview stopped.');return;}
-  if(repairJob||!rigs.left||!rigs.right)return;
+  if(repairJob||anjaliEdit||!rigs.left||!rigs.right)return;
   if(wantsVideo&&!supportsVideoExport()){
     status.textContent='Video export is not supported here. Open Studio in Chrome or Edge.';
     return;
   }
-  const start=defaultPose(),end=snapshot();
+  const start=anjaliStartPose(),end=snapshot();
   if(sameGesture(start,end)){
     status.textContent=wantsVideo?'Edit or import a different pose before exporting.':'Current pose is already Añjali.';
     return;
@@ -302,11 +318,13 @@ function playTransition(wantsVideo){
     });
     $('#exportTransition').textContent='Cancel Export';
     $('#playTransition').disabled=true;
+    $('#editAnjaliStart').disabled=true;
     status.textContent='Recording: Añjali → current pose. Keep this tab open.';
   }else{
     $('#playTransitionLabel').textContent='Stop Transition';
     $('#playTransitionIcon').textContent='■';
     $('#exportTransition').disabled=true;
+    $('#editAnjaliStart').disabled=true;
     status.textContent='Playing: Añjali → current pose.';
   }
   $('.studio-editor').inert=true;
@@ -326,10 +344,59 @@ function endTransition(message,keepRecording=false){
   $('.studio-editor').inert=false;
   $('#playTransition').disabled=false;
   $('#exportTransition').disabled=false;
+  $('#editAnjaliStart').disabled=false;
   $('#exportTransition').textContent='Export Video';
   $('#playTransitionLabel').textContent='Play Transition';
   $('#playTransitionIcon').textContent='▶';
   $('#transitionStatus').textContent=message;
+}
+function beginAnjaliEdit(){
+  if(anjaliEdit||transition||repairJob||!rigs.left||!rigs.right)return;
+  const disabled=['#savePose','#addToDeity','#exportJson','#exportGlb','#importGlb','#playTransition','#exportTransition','#editAnjaliStart']
+    .map($).filter(el=>!el.disabled);
+  const view= document.querySelector('.quick-views [data-view][aria-pressed="true"]')?.dataset.view??null;
+  anjaliEdit={end:snapshot(),undoStack,redoStack,disabled,view,
+    camera:{position:camera.position.clone(),up:camera.up.clone(),target:orbit.target.clone()},
+    saveStatus:$('#saveStatus').textContent};
+  ++importSerial;
+  disabled.forEach(el=>el.disabled=true);
+  undoStack=[];redoStack=[];
+  const start=anjaliStartPose();start.cameraPreset=pose.cameraPreset;
+  applyPose(start);updateControls();updateHistoryButtons();
+  $('#repairPanel').hidden=true;
+  $('#anjaliEditPanel').hidden=false;
+  $('#anjaliEditStatus').textContent='Use the same finger and wrist controls. Your target pose is kept separately.';
+  $('#transitionStatus').textContent='Editing your Añjali start.';
+  $('#saveAnjaliStart').focus({preventScroll:true});
+}
+function finishAnjaliEdit(message){
+  if(!anjaliEdit||repairJob)return;
+  const edit=anjaliEdit;
+  anjaliEdit=null;++importSerial;
+  undoStack=edit.undoStack;redoStack=edit.redoStack;
+  applyPose(edit.end);updateControls();updateHistoryButtons();
+  camera.position.copy(edit.camera.position);camera.up.copy(edit.camera.up);orbit.target.copy(edit.camera.target);orbit.update();reflectQuickView(edit.view);
+  edit.disabled.forEach(el=>el.disabled=false);
+  $('#anjaliEditPanel').hidden=true;
+  $('#repairPanel').hidden=true;
+  $('#saveStatus').textContent=edit.saveStatus;
+  $('#transitionStatus').textContent=message;
+  $('#editAnjaliStart').focus({preventScroll:true});
+}
+function saveAnjaliEdit(){
+  if(!anjaliEdit||repairJob)return;
+  if(contactHits>0){
+    $('#anjaliEditStatus').textContent='The hands overlap. Use Fix Overlap before saving this start pose.';
+    return;
+  }
+  try{
+    if(sameGesture(defaultPose(),pose))localStorage.removeItem(anjaliStartKey);
+    else localStorage.setItem(anjaliStartKey,JSON.stringify({leftHand:pose.leftHand,rightHand:pose.rightHand}));
+  }catch{
+    $('#anjaliEditStatus').textContent='This browser could not save your Añjali start.';
+    return;
+  }
+  finishAnjaliEdit('Añjali start saved on this device. Target pose restored.');
 }
 function refreshLabels(){if(!labelHost)return;labelHost.innerHTML='';if(!labelsVisible)return;Object.entries(rigs).forEach(([side,r])=>{r.boneNodes.forEach((bone,i)=>{const l=document.createElement('span');l.className='joint-label';l.textContent=`${side[0].toUpperCase()} · ${bone.name.split('_')[1]} ${i%3+1}`;l.dataset.bone=bone.name;labelHost.appendChild(l)})});positionLabels()}
 function positionLabels(){const w=sceneHost.clientWidth,h=sceneHost.clientHeight;labelHost.querySelectorAll('.joint-label').forEach(el=>{const entry=Object.values(rigs).flatMap(r=>r.boneNodes).find(b=>b.name===el.dataset.bone);if(!entry)return;const p=entry.getWorldPosition(new THREE.Vector3()).project(camera);el.style.left=`${(p.x*.5+.5)*w}px`;el.style.top=`${(-p.y*.5+.5)*h}px`;el.style.display=p.z>1?'none':'block'})}
@@ -1142,7 +1209,7 @@ function validateImport(value){
   }
 }
 
-function savePose(){pose.savedAt=new Date().toISOString();try{localStorage.setItem('lhs-vajra-mudra-pose-v1',JSON.stringify(pose));$('#saveStatus').textContent='Saved locally on this device · '+new Date().toLocaleString();}catch(e){$('#saveStatus').textContent='Could not save in this browser.'}}
+function savePose(){if(anjaliEdit)return;pose.savedAt=new Date().toISOString();try{localStorage.setItem('lhs-vajra-mudra-pose-v1',JSON.stringify(pose));$('#saveStatus').textContent='Saved locally on this device · '+new Date().toLocaleString();}catch(e){$('#saveStatus').textContent='Could not save in this browser.'}}
 function download(name,data,type='application/json'){const blob=new Blob([data],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function exportJson(){download(`${pose.mudraId}.json`,JSON.stringify(pose,null,2))}
 async function importJson(e){

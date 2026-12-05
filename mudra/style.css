@@ -47,3 +47,8 @@
 
 .quick-views #exportTransition{min-height:44px}
 .transition-download:not([hidden]){display:block;margin:4px auto;text-align:center;color:var(--gold2);font-size:13px}
+
+.quick-views #editAnjaliStart{min-height:44px}
+.anjali-edit-panel{border:1px solid #927747;border-radius:12px;background:#302a23;padding:10px 12px;margin:0 0 10px}
+.anjali-edit-panel p{margin:4px 0 8px;font-size:12px}
+.anjali-edit-panel .action-bar{margin:0}

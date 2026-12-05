@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#111214">
   <title>Vajra Mudra Studio · LHS</title>
-  <link rel="stylesheet" href="./style.css?v=transition-video-1">
+  <link rel="stylesheet" href="./style.css?v=anjali-start-1">
   <script type="importmap">
     {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
   </script>
@@ -30,12 +30,17 @@
       <div class="studio-layout">
         <div class="studio-preview">
           <div class="scene-wrap"><div id="scene" aria-label="Interactive 3D hand viewer"></div><div id="jointLabels" aria-hidden="true"></div><div class="scene-loader" id="sceneLoader">Loading anatomical hand model…</div><div class="scene-error" id="sceneError" hidden>WebGL could not start. Try a browser with WebGL enabled.</div><div class="scene-corner"><span>DRAG · ROTATE</span><span>PINCH OR SCROLL · ZOOM</span></div></div>
-          <div class="quick-views" role="group" aria-label="3D preview controls"><button type="button" data-view="thumb-side" aria-pressed="false">Pose view</button><button type="button" data-view="front" aria-pressed="false">Front</button><button class="primary" id="playTransition" type="button" disabled><span id="playTransitionIcon" aria-hidden="true">▶</span> <span id="playTransitionLabel">Play Transition</span></button><button id="exportTransition" type="button" disabled>Export Video</button></div>
+          <div class="quick-views" role="group" aria-label="3D preview controls"><button type="button" data-view="thumb-side" aria-pressed="false">Pose view</button><button type="button" data-view="front" aria-pressed="false">Front</button><button class="primary" id="playTransition" type="button" disabled><span id="playTransitionIcon" aria-hidden="true">▶</span> <span id="playTransitionLabel">Play Transition</span></button><button id="exportTransition" type="button" disabled>Export Video</button><button id="editAnjaliStart" type="button" disabled>Edit Añjali Start</button></div>
           <p id="transitionStatus" class="transition-status" role="status" aria-live="polite" aria-atomic="true"></p>
           <a id="saveTransitionVideo" class="transition-download" hidden download>Download video</a>
         </div>
         <div class="studio-editor" aria-label="Pose editor">
           <h3>Pose controls</h3>
+          <section id="anjaliEditPanel" class="anjali-edit-panel" aria-label="Edit Añjali start" hidden>
+            <strong>Editing Añjali Start</strong>
+            <p id="anjaliEditStatus" role="status"></p>
+            <div class="action-bar"><button class="primary" id="saveAnjaliStart" type="button">Save as Añjali Start</button><button id="builtinAnjaliStart" type="button">Use Built-in</button><button id="cancelAnjaliStart" type="button">Cancel Edit</button></div>
+          </section>
           <p class="muted pose-tip">Left and right refer to the person making the gesture. Each joint bends toward the palm within its own range. Backward bend is locked.</p>
           <div class="editor-actions"><label class="field-inline">Hand<select id="handSelect"><option value="left">Left Hand</option><option value="right">Right Hand</option></select></label><label class="field-inline">Finger<select id="fingerSelect"><option value="thumb">Thumb</option><option value="index">Index</option><option value="middle">Middle</option><option value="ring">Ring</option><option value="little">Little</option></select></label></div>
       <div class="control-grid"><fieldset><legend>Selected finger</legend><div id="fingerControls"></div></fieldset><fieldset><legend>Wrist rotation · degrees</legend><div id="wristControls"></div></fieldset><fieldset><legend>Hand position</legend><div id="positionControls"></div></fieldset></div>
@@ -56,6 +61,6 @@
   </main>
   <footer><span>Lian Hanzi Studio</span><span>v0.1 · local preview · no production edit access</span></footer>
   <script src="./deity-drafts.js?v=1"></script>
-  <script type="module" src="./app.js?v=transition-video-1"></script>
+  <script type="module" src="./app.js?v=anjali-start-1"></script>
 </body>
 </html>
