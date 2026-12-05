@@ -17,9 +17,9 @@ const defaultCamera='thumb-side';
 const cameraDirections={front:[0,.03,1],back:[0,.03,-1],left:[-1,.03,0],right:[1,.03,0],top:[0,1,.001],bottom:[0,-1,.001],'three-quarter':[.50,.04,.866],'thumb-side':[-.50,.04,-.866]};
 const anjaliJoints={thumb:[40,16],index:[6,2],middle:[-8,1],ring:[-18,0],little:[-35,7]};
 function anjaliHand(mirror){
-  // R_y(180 degrees) * the previous wrist orientation, about each wrist's own pivot.
-  // The XYZ Euler representation is normalized; positions and finger articulation stay unchanged.
-  return {position:{x:-mirror*.245,y:0,z:0},rotation:{x:80.93,y:mirror*11.46,z:mirror*93.45},
+  // Pitch both wrists on X, then fit the mirrored palms against the center plane.
+  // Hands keep their anatomical identities; neither this fit nor a saved pose rotates the camera.
+  return {position:{x:mirror*.251,y:0,z:0},rotation:{x:92.49,y:mirror*10.12,z:mirror*95.95},
     fingers:Object.fromEntries(fingers.map(f=>{const [spread,flex]=anjaliJoints[f];return [f,{spread:mirror*spread,flex:[flex,0,0]}]}))};
 }
 const defaultPose = () => ({
@@ -32,17 +32,18 @@ let pose=defaultPose();
 function isUneditedAnjali(saved){
   if(saved.mudraId!=='ANJALI_STUDIO_PRESET_V1')return false;
   const same=(a,b,keys)=>keys.every(k=>a?.[k]===b[k]);
-  return [-1,1].every(sign=>{
+  const variants=['fitted','initial','opposite-view','y180'];
+  return variants.some(variant=>[-1,1].every(sign=>{
     const d=saved[sign<0?'leftHand':'rightHand'], current=anjaliHand(sign);
-    const oldPosition={x:sign*.245,y:0,z:0};
-    const previousRotation={x:99.07,y:-sign*11.46,z:-sign*86.55};
     const axes=['x','y','z'];
-    return ((same(d.position,current.position,axes)&&(same(d.rotation,current.rotation,axes)||same(d.rotation,previousRotation,axes)))||
-      (same(d.position,oldPosition,axes)&&same(d.rotation,current.rotation,axes)))&&fingers.every(f=>{
+    const position=variant==='fitted'?current.position:{x:(variant==='initial'?sign:-sign)*.245,y:0,z:0};
+    const rotation=variant==='fitted'?current.rotation:variant==='opposite-view'?
+      {x:99.07,y:-sign*11.46,z:-sign*86.55}:{x:80.93,y:sign*11.46,z:sign*93.45};
+    return same(d.position,position,axes)&&same(d.rotation,rotation,axes)&&fingers.every(f=>{
       const actual=d.fingers?.[f], expected=current.fingers[f];
       return actual?.spread===expected.spread&&Array.isArray(actual.flex)&&actual.flex.length===3&&same(actual.flex,expected.flex,[0,1,2]);
     });
-  });
+  }));
 }
 
 function init3d(){
@@ -181,7 +182,31 @@ document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>open
 document.querySelectorAll('[data-open]').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.open)));
 function openPanel(name){if(name==='viewer')name='studio';document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.panel===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===name));if(renderer)requestAnimationFrame(resize);history.replaceState(null,'',`#${name}`)}
 try{const stored=JSON.parse(localStorage.getItem('lhs-vajra-mudra-pose-v1'));if(stored?.leftHand&&stored?.rightHand){pose=isUneditedAnjali(stored)?{...stored,...defaultPose(),savedAt:stored.savedAt??null}:stored;}}catch{}
-window.__mudraTest={defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
+// Sample the actual skinned contact surfaces only when the browser test requests it.
+function sampleContactGaps(bands){
+  const limits={left:bands.map(()=>-Infinity),right:bands.map(()=>Infinity)};
+  for(const side of ['left','right']){
+    const r=rigs[side];if(!r)continue;
+    const half=r.root.position.x<0?'left':'right';
+    r.root.updateMatrixWorld(true);
+    const vertex=new THREE.Vector3();
+    r.asset.traverse(mesh=>{
+      if(!mesh.isSkinnedMesh)return;
+      const points=mesh.geometry.attributes.position;
+      for(let i=0;i<points.count;i++){
+        vertex.fromBufferAttribute(points,i);
+        mesh.applyBoneTransform(i,vertex);
+        vertex.applyMatrix4(mesh.matrixWorld);
+        bands.forEach(([lo,hi],k)=>{
+          if(vertex.y<lo||vertex.y>=hi)return;
+          limits[half][k]=half==='left'?Math.max(limits.left[k],vertex.x):Math.min(limits.right[k],vertex.x);
+        });
+      }
+    });
+  }
+  return limits.right.map((x,i)=>x-limits.left[i]);
+}
+window.__mudraTest={defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,sampleContactGaps,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
 init3d();
 const initialPanel=location.hash.slice(1);
 if(initialPanel==='viewer'||Array.from(document.querySelectorAll('.tab')).some(t=>t.dataset.panel===initialPanel))openPanel(initialPanel);

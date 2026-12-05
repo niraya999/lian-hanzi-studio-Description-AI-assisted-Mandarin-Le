@@ -27,29 +27,30 @@ const assert = require('node:assert/strict');
     assert.equal(anjali.leftHand.rotation.z,-anjali.rightHand.rotation.z);
     assert.equal(anjali.leftHand.fingers.thumb.spread,-anjali.rightHand.fingers.thumb.spread);
     assert.match(await desktop.locator('#poseName').textContent(),/Añjali Mudra/);
-    assert.ok(anjali.rightHand.position.x<0 && anjali.leftHand.position.x>0,'anatomical right hand is at screen left in Front view');
+    assert.ok(anjali.rightHand.position.x>0 && anjali.leftHand.position.x<0,'anatomical rigs are on the sides that let palms face inward');
+    assert.equal(anjali.rightHand.rotation.x,92.49,'updated X pitch');
     const preTurn=structuredClone(anjali);
-    preTurn.leftHand.rotation={x:99.07,y:11.46,z:86.55};
-    preTurn.rightHand.rotation={x:99.07,y:-11.46,z:-86.55};
-    const turns=await desktop.evaluate(previous=>{
+    preTurn.leftHand.position.x=.245;
+    preTurn.rightHand.position.x=-.245;
+    preTurn.leftHand.rotation={x:80.93,y:-11.46,z:-93.45};
+    preTurn.rightHand.rotation={x:80.93,y:11.46,z:93.45};
+    const fit=await desktop.evaluate(previous=>{
       const t=window.__mudraTest;
-      const sides=['left','right'];
-      const snapshot=()=>sides.map(side=>['thumb','index','middle','ring','little'].flatMap(f=>[0,1,2].map(i=>t.jointPosition(side,f,i))));
-      const current=t.exportShape(), after=snapshot(), cam=t.cameraPosition();
+      const bands=[[-.29,-.06],[-.06,.15],[.37,.55],[.55,.85]];
+      const fitted=t.exportShape(), cam=t.cameraPosition(), gaps=t.sampleContactGaps(bands);
+      const j=(f,i)=>t.jointPosition('right',f,i);
+      const across=j('index',0).map((x,i)=>x-j('little',0)[i]);
+      const up=j('middle',2).map((x,i)=>x-j('middle',0)[i]);
+      const palmNormalX=across[1]*up[2]-across[2]*up[1];
       t.applyPose(previous);
-      const before=snapshot();
-      t.applyPose(current);
-      return {after,before,cam,endCamera:t.cameraPosition()};
+      const before=t.sampleContactGaps(bands);
+      t.applyPose(fitted);
+      return {before,gaps,palmNormalX,cam,endCamera:t.cameraPosition()};
     },preTurn);
-    for (const [i,side] of ['left','right'].entries()){
-      const pivot=anjali[side+'Hand'].position;
-      turns.before[i].forEach(([x,y,z],j)=>{
-        const expected=[2*pivot.x-x,y,2*pivot.z-z];
-        assert.ok(turns.after[i][j].every((v,k)=>Math.abs(v-expected[k])<1e-6),
-          side+' hand joint rotates 180° around its own vertical pivot');
-      });
-    }
-    assert.deepEqual(turns.cam,turns.endCamera,'rotation does not change the camera');
+    assert.ok(fit.palmNormalX<-.15,'right palmar normal points toward the left hand; the opposite rig mirrors it');
+    assert.ok(fit.gaps.every(g=>g>=-.026&&g<.065),'actual skinned palms and upper fingers nearly meet without deep overlap: '+fit.gaps);
+    assert.ok(fit.before.some((g,i)=>g-fit.gaps[i]>.05),'fitting materially closes the prior visible gap: '+fit.before+' → '+fit.gaps);
+    assert.deepEqual(fit.cam,fit.endCamera,'pose fit does not reposition the camera');
     const indexJointBefore=await desktop.evaluate(()=>window.__mudraTest.jointRotation('right','index',0));
     const canvas=desktop.locator('#scene canvas');
     const [view,editor]=await Promise.all([canvas.boundingBox(),desktop.locator('.studio-editor').boundingBox()]);
