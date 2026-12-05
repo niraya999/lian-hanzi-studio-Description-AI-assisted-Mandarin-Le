@@ -3,7 +3,8 @@ const root=document.getElementById('lhsKuraLauncher'),nav=document.getElementByI
 if(!root)return;
 const toggle=root.querySelector('#lhsKuraToggle'),panel=root.querySelector('#lhsKuraPanel'),closeButton=root.querySelector('#lhsKuraClose'),surface=root.querySelector('.lhsKuraSurface');
 const live=root.dataset.chatMode==='qwen',log=root.querySelector('.kuraLog'),form=root.querySelector('form'),field=form.querySelector('input'),send=form.querySelector('button'),badge=root.querySelector('.kuraTag'),scope=root.querySelector('.kuraHint'),test=root.querySelector('.kuraTest');
-const labels={standby:'Standby',thinking:'Thinking…',answered:'Answered'};
+const labels={standby:'Standby',thinking:'Thinking…',answered:'Answered',wag:'No No'};
+const expand=root.querySelector('#lhsKuraExpand'),wag=root.querySelector('#lhsKuraNoNo'),reactionMenu=root.querySelector('.kuraReactions');
 let state='standby',preview=false,request=null,lastReply='';
 function measure(){
  const height=nav?.getBoundingClientRect().height||66,v=window.visualViewport;
@@ -18,16 +19,25 @@ function setState(name,manual=false){
  surface.querySelector('iframe')?.contentWindow?.postMessage({type:'lhs-kura-reaction',state,preview},'*');
 }
 function bubble(value,isUser=false){
- const p=document.createElement('p');p.className='kuraBubble'+(isUser?' isUser':'');p.textContent=value;log.append(p);log.scrollTop=log.scrollHeight;
+ const p=document.createElement('p');p.className='kuraBubble'+(isUser?' isUser':'');p.append(document.createTextNode(value));
+ const t=document.createElement('time'),now=new Date();t.dateTime=now.toISOString();t.textContent=new Intl.DateTimeFormat(undefined,{hour:'2-digit',minute:'2-digit',hour12:false}).format(now);
+ p.append(t);log.append(p);log.scrollTop=log.scrollHeight;
+}
+function setExpanded(on){
+ panel.dataset.expanded=String(on);expand.setAttribute('aria-expanded',String(on));
+ expand.setAttribute('aria-label',on?'Minimize 3D avatar':'Enlarge 3D avatar');
+ const frame=surface.querySelector('iframe');
+ if(frame)frame.tabIndex=on?0:-1;
 }
 function open(){
  if(!panel.hidden)return;
  const frame=document.createElement('iframe');
- frame.title='Kura Lou 3D reactions';frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='no-referrer';frame.src='./kura-lou/viewer.html?v=2';
+ frame.title='Kura Lou 3D reactions';frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='no-referrer';frame.src='./kura-lou/viewer.html?v=3&mode=chat';frame.tabIndex=-1;
+ panel.dataset.ready='false';setExpanded(false);reactionMenu.open=false;
  panel.hidden=false;toggle.setAttribute('aria-expanded','true');surface.append(frame);log.replaceChildren();lastReply='';
  bubble(live?'你好！ Mau latihan Mandarin?':'Hai, saya Kura Lou. Chat AI belum tersambung.');
- field.disabled=send.disabled=!live;test.hidden=live;
- scope.textContent=live?'Latihan Mandarin · Qwen':'Coba gerakannya di bawah. Ini bukan balasan AI.';
+ field.disabled=send.disabled=!live;reactionMenu.hidden=live;
+ scope.textContent=live?'Mandarin practice · Qwen':'Chat AI belum aktif.';
  setState('standby');closeButton.focus();
 }
 function close(){
@@ -38,7 +48,8 @@ function close(){
 window.addEventListener('message',e=>{
  const f=surface.querySelector('iframe');
  if(!f||e.source!==f.contentWindow)return;
- if(e.data?.type==='lhs-kura-ready')setState(state,preview);
+ if(e.data?.type==='lhs-kura-ready'){panel.dataset.ready='true';setState(state,preview);}
+ if(e.data?.type==='lhs-kura-standby'&&state==='wag')setState('standby');
  if(e.data?.type==='lhs-kura-error')scope.textContent='Model 3D tidak tersedia di browser ini.';
 });
 form.addEventListener('submit',async e=>{
@@ -60,7 +71,11 @@ form.addEventListener('submit',async e=>{
  }catch{if(request===active){scope.textContent='Qwen belum bisa dijangkau. Coba lagi sebentar.';setState('standby');}}
  finally{clearTimeout(timer);if(request===active){request=null;field.disabled=send.disabled=false;field.focus();}}
 });
-test.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>setState(b.dataset.reaction,true)));
+test.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
+ reactionMenu.open=false;setExpanded(true);setState(b.dataset.reaction,true);
+}));
+expand.addEventListener('click',()=>setExpanded(panel.dataset.expanded!=='true'));
+wag.addEventListener('click',()=>{reactionMenu.open=false;setExpanded(true);setState('wag',true);});
 toggle.addEventListener('click',()=>panel.hidden?open():close());
 closeButton.addEventListener('click',close);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden){e.preventDefault();close();}});
