@@ -1,3 +1,4 @@
+import { compactSeeds, maxCompactMove } from './compact-repair.mjs?v=1';
 import { splitContact, fitContactSteps } from './paired-repair.mjs?v=1';
 import { scanOverlapRepair } from './overlap-fix.mjs?v=3';
 import { matteSkin } from './skin-finish.mjs?v=1';
@@ -411,6 +412,92 @@ function* pairedOverlapRepair(start){
   applyPose(start,true);
   return {status:'blocked',nearby:working};
 }
+function* repackCrossingFolds(start,profile){
+  const sides=['leftHand','rightHand'];
+  const folded=Object.fromEntries(sides.map(side=>[side,Object.keys(profile[side]||{}).filter(d=>
+    fingers.includes(d)&&profile[side][d]>=4&&start[side].fingers[d].flex[0]>=24&&start[side].fingers[d].flex[1]>=32)]));
+  // This path is for crowded poses, not light touch or the isolated-pair solve.
+  if(!sides.every(side=>folded[side].length&&Object.keys(profile[side]||{}).length>=3))return null;
+  yield {detail:'Untangling the crossing folded fingers before bringing the hands back together.'};
+  const landmarks=sides.flatMap(side=>fingers.filter(f=>!folded[side].includes(f)).map(f=>[side,f]));
+  const sizes={thumb:.105,index:.121,middle:.145,ring:.126,little:.088};
+  const point=([side,digit])=>{
+    const hand=side==='leftHand'?'left':'right';
+    const b=rigs[hand].fingerBones[digit][2],p=b.getWorldPosition(new THREE.Vector3());
+    const d=new THREE.Vector3(...testJointDirection(hand,digit,2));
+    return p.addScaledVector(d,sizes[digit]).toArray();
+  };
+  applyPose(start,true);
+  const references=landmarks.map(point);
+  const axes=['x','y','z'];
+  function cost(q){
+    let loss=0;
+    for(const [i,landmark] of landmarks.entries()){
+      const f=landmark[1],p=point(landmark);
+      loss+=(f==='middle'?1.5:1)*p.reduce((sum,x,k)=>sum+(x-references[i][k])**2,0);
+    }
+    for(const side of sides){
+      const a=start[side],b=q[side];
+      loss+=.16*axes.reduce((sum,k)=>sum+(a.position[k]-b.position[k])**2,0);
+      for(const f of folded[side]){
+        loss+=b.fingers[f].flex.reduce((sum,v,k)=>sum+.00000045*(v-a.fingers[f].flex[k])**2,0);
+      }
+    }
+    return loss;
+  }
+  let best=null,score=Infinity;
+  const remember=()=>{
+    const q=snapshot(),v=cost(q);
+    if(v<score){best=q;score=v;return true;}
+    return false;
+  };
+  let feasible=0;
+  for(const q of compactSeeds(start,folded,limitsFor)){
+    yield;
+    applyPose(q,true);
+    if(contacts.measure(pose))continue;
+    if(remember())yield {candidate:{status:'fixed',pose:best,repacked:true},detail:'Found a checked pose. Refining the visible finger alignment.'};
+    if(++feasible===4)break;
+  }
+  if(!best){applyPose(start,true);return null;}
+  // Refine only from non-crossing proposals. They keep the midpoint fixed
+  // and reduce visible movement at the uncurled fingers without copying a preset.
+  const knobs=[];
+  for(const axis of axes){
+    knobs.push({kind:'position',axis,step:.014});
+    knobs.push({kind:'rotation',axis,step:6});
+  }
+  for(const f of fingers)for(const joint of ['spread',0,1,2])knobs.push({kind:'finger',digit:f,joint,step:8});
+  for(const gain of [1,.5]){
+    for(const knob of knobs){
+      const anchor=best;
+      for(const dir of [-1,1]){
+        yield;
+        const q=structuredClone(anchor);
+        for(const [i,side] of sides.entries()){
+          const d=q[side],a=start[side],sgn=i===0?1:-1,delta=dir*knob.step*gain;
+          if(knob.kind==='position')d.position[knob.axis]+=sgn*delta;
+          else if(knob.kind==='rotation'){
+            const k=knob.axis,limit=k==='y'?90:180;
+            d.rotation[k]=Math.max(-limit,a.rotation[k]-14,Math.min(limit,a.rotation[k]+14,d.rotation[k]+(k==='x'?1:sgn)*delta));
+          }else{
+            const f=knob.digit,j=knob.joint,v=d.fingers[f],orig=a.fingers[f];
+            if(j==='spread')v.spread=Math.max(-45,orig.spread-20,Math.min(45,orig.spread+20,v.spread+sgn*delta));
+            else{
+              const range=limitsFor(f)[j],cap=folded[side].includes(f)?60:16;
+              v.flex[j]=Math.max(range.min,orig.flex[j]-cap,Math.min(range.max,orig.flex[j]+cap,v.flex[j]+delta));
+            }
+          }
+        }
+        if(sides.some(side=>axes.some(k=>Math.abs(q[side].position[k])>1.5)||
+          Math.hypot(...axes.map(k=>q[side].position[k]-start[side].position[k]))>maxCompactMove+.001))continue;
+        applyPose(q,true);
+        if(!contacts.measure(pose)&&remember())yield {candidate:{status:'fixed',pose:best,repacked:true}};
+      }
+    }
+  }
+  return {status:'fixed',pose:best,repacked:true};
+}
 function* localOverlapRepair(start,profile){
   const eligible=['leftHand','rightHand'].flatMap(side=>Object.keys(profile[side]||{})
     .filter(digit=>fingers.includes(digit))
@@ -423,6 +510,8 @@ function* localOverlapRepair(start,profile){
   }
   const single=yield* balanceSinglePair(start,profile);
   if(single)return single;
+  const compact=yield* repackCrossingFolds(start,profile);
+  if(compact)return compact;
   const pair=yield* pairedOverlapRepair(start);
   if(pair.status==='fixed')return pair;
   const pairedTrial=yield* attempt(pair.nearby);
@@ -472,16 +561,17 @@ async function solveVisible(start,profile,job){
     const frame=performance.now();
     do{
       if(job.cancelled)return {status:'cancelled'};
-      if(performance.now()>job.deadline)return {status:'timeout'};
+      if(performance.now()>job.deadline)return job.checkedCandidate||{status:'timeout'};
       const step=search.next();
       if(step.done)return step.value;
+      if(step.value?.candidate)job.checkedCandidate=step.value.candidate;
       if(step.value?.detail)renderRepair('running','Step 2 of 3 · Trying small adjustments',step.value.detail);
     }while(performance.now()-frame<12);
     const probe=snapshot();
     applyPose(start,true); // Only the untouched model is shown between search frames.
     await nextRepairPaint();
     if(job.cancelled)return {status:'cancelled'};
-    if(performance.now()>job.deadline)return {status:'timeout'};
+    if(performance.now()>job.deadline)return job.checkedCandidate||{status:'timeout'};
     applyPose(probe,true);
   }
 }
@@ -542,7 +632,9 @@ async function fixOverlap(){
     undoStack.push(start);if(undoStack.length>80)undoStack.shift();redoStack=[];
     contactHits=0;contactBlocked=false;
     refreshLabels();updateControls();updateCollision();
-    renderRepair('success','Overlap fixed and checked',result.paired
+    renderRepair('success','Overlap fixed and checked',result.repacked
+      ?'Crossing fingers were tucked and verified without pulling the hands far apart. Review the gesture before saving. Undo restores the original.'
+      :result.paired
       ?'Correction shared across the contact pair and checked against the joint limits. Use Undo to restore the previous pose.'
       :result.local
       ?'Only crossing fingers and nearby hand positions were adjusted. Use Undo to restore the previous pose.'

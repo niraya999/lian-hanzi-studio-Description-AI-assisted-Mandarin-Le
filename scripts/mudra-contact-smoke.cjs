@@ -129,19 +129,23 @@ try{
    assert.deepEqual(await pose(),original,'cancellation restores the exact imported geometry');
    assert.equal(await page.locator('#repairProgress').isVisible(),false);
    await page.getByRole('button',{name:'Fix Overlap'}).click();
-   await page.locator('#repairTitle').getByText(/Overlap fixed and checked|Pose unchanged/).waitFor();
+   await page.getByText('Overlap fixed and checked').waitFor();
    const after=await pose(),result=await state();
-   if(result.hits){
-     assert.deepEqual(after,original,'severe Sakyamuni overlap is never solved by silently pulling the hands far apart');
-     assert.match(await page.locator('#repairDetail').textContent(),/crossing areas:/);
-     console.log('Sakyamuni: progress and cancellation verified; final crossing areas shown with pose unchanged.');
-   }else{
-     for(const side of ['leftHand','rightHand']){
-       const d=['x','y','z'].map(k=>after[side].position[k]-original[side].position[k]);
-       assert.ok(Math.hypot(...d)<=.111,'pose keeps the hands nearby');
-     }
-     console.log('Sakyamuni: crossings cleared within nearby-adjustment limit.');
+   assert.equal(result.hits,0,'the original crowded Sakyamuni fixture passes the crossing validator');
+   assert.match(await page.locator('#repairDetail').textContent(),/Crossing fingers were tucked and verified/);
+   for(const side of ['leftHand','rightHand']){
+     const d=['x','y','z'].map(k=>after[side].position[k]-original[side].position[k]);
+     assert.ok(Math.hypot(...d)<=.111,'pose keeps the hands nearby');
+     assert.notDeepEqual(after[side].fingers.ring,original[side].fingers.ring);
    }
+   const axisMid=(q,k)=>(q.leftHand.position[k]+q.rightHand.position[k])/2;
+   for(const k of ['x','y','z'])assert.ok(Math.abs(axisMid(after,k)-axisMid(original,k))<1e-7);
+   await page.getByRole('button',{name:'Undo',exact:true}).click();
+   assert.deepEqual(await pose(),original,'the original remains available with Undo');
+   await page.getByRole('button',{name:'Redo',exact:true}).click();
+   assert.deepEqual(await pose(),after);
+   assert.equal((await state()).hits,0);
+   console.log('Sakyamuni: real draft repaired with the midpoint held and nearby hand positions; cancellation and Undo verified.');
  }
  await page.locator('#resetAll').click();
  assert.equal((await state()).hits,0,'reset provides a safe escape');

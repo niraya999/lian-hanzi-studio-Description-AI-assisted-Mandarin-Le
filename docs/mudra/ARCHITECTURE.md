@@ -59,3 +59,7 @@ The repair search yields between individual geometry probes. It periodically ret
 ### Paired surface adjustment
 
 The contact checker locates skinned vertices inside an opposing surface and tracks each opposing contact on its triangle. It splits the needed displacement into opposite targets around the contact midpoint; a bounded least-squares fit maps them to measured changes in the actual skeleton. For an isolated pair, it also measures each finger's displacement per degree and checks equal-distance adjustments without moving the wrists or unrelated digits. The existing per-joint limits and exact crossing check remain in force. No solver assumes all multi-finger gestures have a nearby non-crossing solution, and the original file is never rewritten.
+
+### Crowded folded contacts
+
+A compact repair pass handles poses with several crossing regions and already curled fingers on both sides. It tries bounded tuck patterns only on the affected folds and keeps the hand midpoint fixed. The verified candidate is then refined to preserve the surrounding raised fingertips and gesture silhouette. Root drift is capped at 0.11 model units per hand, less than 8% of the normalized hand length. During refinement the search keeps the best checked candidate; a time budget cannot discard a valid candidate and report an unchanged pose. A final skin crossing check runs before any change is applied. This path does not use deity names, stored gesture snapshots, or any particular JSON file as a preset.
