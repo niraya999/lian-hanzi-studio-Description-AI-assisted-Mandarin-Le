@@ -1,4 +1,4 @@
-import { counts, total, hands, eligibleControls, localAcceptance, jointTrials, weaveTrials } from './local-contact-repair.mjs?v=1';
+import { counts, total, hands, eligibleControls, localAcceptance, jointTrials, weaveTrials } from './local-contact-repair.mjs?v=2';
 import { acceptsThumbRepair, isThumbPair, thumbCandidates } from './thumb-repair.mjs?v=2';
 import { compactFitCheck } from './contact-fit.mjs?v=1';
 import { compactSeeds, maxCompactMove } from './compact-repair.mjs?v=1';

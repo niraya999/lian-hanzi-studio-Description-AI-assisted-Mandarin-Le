@@ -21,6 +21,10 @@ export function eligibleControls(pose,report){
 }
 
 const foldAmount=f=>f.flex[0]+f.flex[1]+f.flex[2];
+// A collision-only solution must not unwrap the curled fingers into the air.
+const preservesFold=(before,after)=>foldAmount(before)<=63||
+  foldAmount(after)>=Math.max(55,foldAmount(before)*.76);
+
 export function localAcceptance(original,next,controls){
   const a=counts(original),b=counts(next);
   if(b.between>a.between||b.within>a.within||total(next)>=total(original))return false;
@@ -44,7 +48,7 @@ export function* jointTrials(start,center,controls,step){
     const q=structuredClone(center),v=q[hand].fingers[f];
     if(k==='spread')v.spread=value;else v.flex[k]=value;
     // Keep the originally folded fingers folded.
-    if(foldAmount(a)>63&&foldAmount(v)<55)continue;
+    if(!preservesFold(a,v))continue;
     yield q;
   }
 }
@@ -60,7 +64,7 @@ export function* weaveTrials(center,controls,report){
   };
   for(const primary of affected){
     const secondary=affected.filter(f=>f!==primary);
-    for(const outer of hands)for(const dir of [1,-1])for(const strength of [1,.65]){
+    for(const outer of hands)for(const dir of [1,-1])for(const strength of [.47,.36,.58]){
       const inner=hands.find(h=>h!==outer);
       for(const pair of [...secondary,null]){
         const q=structuredClone(center);
@@ -71,7 +75,7 @@ export function* weaveTrials(center,controls,report){
           deflect(pair,q[outer].fingers[pair],0,[0,14,2].map(x=>x*strength));
           deflect(pair,q[inner].fingers[pair],0,[4,-15,10].map(x=>x*strength));
         }
-        if(foldAmount(outerFold)>=55&&foldAmount(innerFold)>=55)yield q;
+        if(hands.every(h=>[primary,...(pair?[pair]:[])].every(f=>preservesFold(center[h].fingers[f],q[h].fingers[f]))))yield q;
       }
     }
   }
