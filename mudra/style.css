@@ -26,3 +26,7 @@
   body.is-fullscreen .studio-preview .scene-wrap{height:100vh}
 }
 @media(min-width:541px) and (max-width:760px){.studio-preview{top:74px}}
+
+.quick-views{display:flex;justify-content:center;gap:6px;padding:5px 0 0}
+.quick-views button{min-height:36px;padding:5px 12px;font-size:12px}
+.quick-views button[aria-pressed="true"]{border-color:#927747;color:var(--gold2);background:#3d3427}

@@ -13,7 +13,7 @@
     "savedAt": {"type": ["string", "null"], "format": "date-time"},
     "leftHand": {"$ref": "#/$defs/hand"},
     "rightHand": {"$ref": "#/$defs/hand"},
-    "cameraPreset": {"enum": ["front", "back", "left", "right", "top", "bottom", "three-quarter"]},
+    "cameraPreset": {"enum": ["front", "back", "left", "right", "top", "bottom", "three-quarter", "thumb-side"]},
     "animationKeyframes": {"type": "array"}
   },
   "$defs": {

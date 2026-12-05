@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#111214">
   <title>Vajra Mudra Studio · LHS</title>
-  <link rel="stylesheet" href="./style.css?v=studio-1">
+  <link rel="stylesheet" href="./style.css?v=anjali-view-1">
   <script type="importmap">
     {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
   </script>
@@ -30,6 +30,7 @@
       <div class="studio-layout">
         <div class="studio-preview">
           <div class="scene-wrap"><div id="scene" aria-label="Interactive 3D hand viewer"></div><div id="jointLabels" aria-hidden="true"></div><div class="scene-loader" id="sceneLoader">Loading anatomical hand model…</div><div class="scene-error" id="sceneError" hidden>WebGL could not start. Try a browser with WebGL enabled.</div><div class="scene-corner"><span>DRAG · ROTATE</span><span>PINCH OR SCROLL · ZOOM</span></div></div>
+          <div class="quick-views" role="group" aria-label="Quick camera views"><button type="button" data-view="thumb-side" aria-pressed="false">Thumb side</button><button type="button" data-view="front" aria-pressed="false">Front</button></div>
         </div>
         <div class="studio-editor" aria-label="Pose editor">
           <h3>Pose controls</h3>
@@ -39,7 +40,7 @@
       <div class="action-bar"><button id="resetFinger">Reset selected finger</button><button id="resetHand">Reset selected hand</button><button id="resetAll">Reset to Añjali</button><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button><button id="mirror">Mirror pose</button></div>
       <div class="action-bar"><button class="primary" id="savePose">Save pose</button><button id="exportJson">Export JSON</button><label class="file-button">Import JSON<input type="file" id="importJson" accept="application/json,.json"></label><button id="exportGlb">Export master GLB</button><label class="file-button">Load GLB<input type="file" id="importGlb" accept=".glb,.gltf,model/gltf-binary,model/gltf+json"></label></div>
       <p class="notice" id="saveStatus" role="status">Saved poses stay in this browser on this device.</p><p class="collision" id="collisionNotice" hidden>Contact warning: the hand envelopes are very close. Inspect the contact areas from multiple views.</p>
-          <details class="view-tools"><summary>Camera & view controls</summary><div class="camera-actions"><div class="view-grid"><button data-view="front">Front</button><button data-view="back">Back</button><button data-view="left">Left</button><button data-view="right">Right</button><button data-view="top">Top</button><button data-view="bottom">Bottom</button></div><button class="wide" id="resetCamera">Reset camera</button><button class="wide" id="autoRotate" aria-pressed="false">Auto rotate <span>Off</span></button><button class="wide" id="toggleSkeleton" aria-pressed="false">Show skeleton</button><button class="wide" id="toggleLabels" aria-pressed="false">Show joint labels</button><button class="wide" id="fullscreen">Fullscreen</button></div></details>
+          <details class="view-tools"><summary>Camera & view controls</summary><div class="camera-actions"><div class="view-grid"><button data-view="three-quarter">Front ¾</button><button data-view="back">Back</button><button data-view="left">Left</button><button data-view="right">Right</button><button data-view="top">Top</button><button data-view="bottom">Bottom</button></div><button class="wide" id="resetCamera">Reset camera</button><button class="wide" id="autoRotate" aria-pressed="false">Auto rotate <span>Off</span></button><button class="wide" id="toggleSkeleton" aria-pressed="false">Show skeleton</button><button class="wide" id="toggleLabels" aria-pressed="false">Show joint labels</button><button class="wide" id="fullscreen">Fullscreen</button></div></details>
         </div>
       </div>
     </section>
@@ -47,6 +48,6 @@
     <section class="panel" id="settings"><div class="section-head"><div><p class="eyebrow">PREFERENCES</p><h2>Settings</h2></div></div><label class="setting-row"><span>Reduce motion</span><input id="reduceMotion" type="checkbox"></label><label class="setting-row"><span>Show contact warning</span><input id="contactWarnings" type="checkbox" checked></label><p class="notice">No account, paid API, or server storage is used in this prototype. Saved poses remain in local browser storage.</p><p class="muted">Three.js 0.180.0 · CDN dependency. A working internet connection is required to load the renderer.</p></section>
   </main>
   <footer><span>Lian Hanzi Studio</span><span>v0.1 · local preview · no production edit access</span></footer>
-  <script type="module" src="./app.js?v=anjali-2"></script>
+  <script type="module" src="./app.js?v=anjali-view-1"></script>
 </body>
 </html>

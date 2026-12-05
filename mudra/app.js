@@ -13,8 +13,8 @@ let scene, camera, renderer, orbit, modelRoot, rigs={}, resizeObserver, autoRota
 let activeHand='left', activeFinger='thumb', undoStack=[], redoStack=[], pointerEdit=false;
 
 // Built-in editing preset, separate from the unverified Di Mu reference.
-const defaultCamera='three-quarter';
-const cameraDirections={front:[0,.03,1],back:[0,.03,-1],left:[-1,.03,0],right:[1,.03,0],top:[0,1,.001],bottom:[0,-1,.001],'three-quarter':[.50,.04,.866]};
+const defaultCamera='thumb-side';
+const cameraDirections={front:[0,.03,1],back:[0,.03,-1],left:[-1,.03,0],right:[1,.03,0],top:[0,1,.001],bottom:[0,-1,.001],'three-quarter':[.50,.04,.866],'thumb-side':[-.50,.04,-.866]};
 const anjaliJoints={thumb:[40,16],index:[6,2],middle:[-8,1],ring:[-18,0],little:[-35,7]};
 function anjaliHand(mirror){
   // From the front, the maker's right hand is on the viewer's left; thumbs point back toward the maker.
@@ -28,6 +28,20 @@ const defaultPose = () => ({
   cameraPreset:defaultCamera, animationKeyframes:[]
 });
 let pose=defaultPose();
+function isUneditedAnjali(saved){
+  if(saved.mudraId!=='ANJALI_STUDIO_PRESET_V1')return false;
+  const same=(a,b,keys)=>keys.every(k=>a?.[k]===b[k]);
+  return [-1,1].every(sign=>{
+    const d=saved[sign<0?'leftHand':'rightHand'], current=anjaliHand(sign);
+    const oldPosition={x:sign*.245,y:0,z:0},oldRotation={x:80.93,y:sign*11.46,z:sign*93.45};
+    const axes=['x','y','z'];
+    return ((same(d.position,current.position,axes)&&same(d.rotation,current.rotation,axes))||
+      (same(d.position,oldPosition,axes)&&same(d.rotation,oldRotation,axes)))&&fingers.every(f=>{
+      const actual=d.fingers?.[f], expected=current.fingers[f];
+      return actual?.spread===expected.spread&&Array.isArray(actual.flex)&&actual.flex.length===3&&same(actual.flex,expected.flex,[0,1,2]);
+    });
+  });
+}
 
 function init3d(){
   try{
@@ -39,6 +53,7 @@ function init3d(){
     sceneHost.appendChild(renderer.domElement);
     orbit=new OrbitControls(camera,renderer.domElement); orbit.target.set(0,.05,0); orbit.enableDamping=true; orbit.dampingFactor=.08; orbit.screenSpacePanning=true; orbit.minDistance=2.1; orbit.maxDistance=8;
     setView(pose.cameraPreset);
+    orbit.addEventListener('start',()=>reflectQuickView(null));
     scene.add(new THREE.HemisphereLight(0xf0e7d5,0x36302b,2.0));
     const key=new THREE.DirectionalLight(0xffdfb3,3.1); key.position.set(-2.5,3.5,4); scene.add(key);
     const fill=new THREE.DirectionalLight(0xc6d6ff,1.1); fill.position.set(3,-1,2); scene.add(fill);
@@ -145,7 +160,8 @@ function renderSliderGroup(container,items){const el=$(container);el.innerHTML=i
 function applyControl(el){const key=el.dataset.control,val=Number(el.value),d=pose[`${activeHand}Hand`];if(key==='spread')d.fingers[activeFinger].spread=val;else if(key.startsWith('flex'))d.fingers[activeFinger].flex[Number(key.slice(4))]=val;else if(key.startsWith('w'))d.rotation[key[1]]=val;else if(key.startsWith('p'))d.position[key[1]]=val;applyPose(pose);el.nextElementSibling.value=key.startsWith('p')?val.toFixed(2):`${Math.round(val)}°`}
 function updateControls(){$('#poseName').textContent=pose.name||'Custom pose';const d=pose[`${activeHand}Hand`],f=d.fingers[activeFinger];document.querySelectorAll('[data-control]').forEach(el=>{const k=el.dataset.control;let v=k==='spread'?f.spread:k.startsWith('flex')?f.flex[Number(k.slice(4))]:k.startsWith('w')?d.rotation[k[1]]:d.position[k[1]];el.value=v;el.nextElementSibling.value=k.startsWith('p')?Number(v).toFixed(2):`${Math.round(v)}°`})}
 function mutate(fn){pushUndo();fn();updateHistoryButtons()}
-function setView(view){const target=new THREE.Vector3(0,.05,0),dist=camera.position.distanceTo(orbit.target);if(!Object.hasOwn(cameraDirections,view))view=defaultCamera;camera.position.copy(target).add(new THREE.Vector3(...cameraDirections[view]).normalize().multiplyScalar(dist));camera.up.set(0,1,0);if(view==='top'||view==='bottom')camera.up.set(0,0,-1);camera.lookAt(target);orbit.target.copy(target);orbit.update();pose.cameraPreset=view}
+function reflectQuickView(view){document.querySelectorAll('.quick-views [data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)))}
+function setView(view){const target=new THREE.Vector3(0,.05,0),dist=camera.position.distanceTo(orbit.target);if(!Object.hasOwn(cameraDirections,view))view=defaultCamera;camera.position.copy(target).add(new THREE.Vector3(...cameraDirections[view]).normalize().multiplyScalar(dist));camera.up.set(0,1,0);if(view==='top'||view==='bottom')camera.up.set(0,0,-1);camera.lookAt(target);orbit.target.copy(target);orbit.update();pose.cameraPreset=view;reflectQuickView(view)}
 function resize(){if(!renderer||!sceneHost)return;const w=sceneHost.clientWidth,h=sceneHost.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
 function animate(){if(!renderer)return;requestAnimationFrame(animate);orbit.update();renderer.render(scene,camera);if(labelsVisible)positionLabels()}
 function refreshLabels(){if(!labelHost)return;labelHost.innerHTML='';if(!labelsVisible)return;Object.entries(rigs).forEach(([side,r])=>{r.boneNodes.forEach((bone,i)=>{const l=document.createElement('span');l.className='joint-label';l.textContent=`${side[0].toUpperCase()} · ${bone.name.split('_')[1]} ${i%3+1}`;l.dataset.bone=bone.name;labelHost.appendChild(l)})});positionLabels()}
@@ -162,8 +178,8 @@ document.querySelector('.mudra-art img')?.addEventListener('error',e=>{e.current
 document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.panel)));
 document.querySelectorAll('[data-open]').forEach(t=>t.addEventListener('click',()=>openPanel(t.dataset.open)));
 function openPanel(name){if(name==='viewer')name='studio';document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.panel===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===name));if(renderer)requestAnimationFrame(resize);history.replaceState(null,'',`#${name}`)}
-try{const stored=JSON.parse(localStorage.getItem('lhs-vajra-mudra-pose-v1'));if(stored?.leftHand&&stored?.rightHand){pose=stored;}}catch{}
-window.__mudraTest={defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
+try{const stored=JSON.parse(localStorage.getItem('lhs-vajra-mudra-pose-v1'));if(stored?.leftHand&&stored?.rightHand){pose=isUneditedAnjali(stored)?{...stored,...defaultPose(),savedAt:stored.savedAt??null}:stored;}}catch{}
+window.__mudraTest={defaultPose,exportShape:()=>JSON.parse(JSON.stringify(pose)),openPanel,applyPose,pose,modelReady:null,cameraPosition:()=>camera?.position.toArray(),rigSummary:()=>({hands:Object.keys(rigs).length,bones:Object.values(rigs).reduce((n,r)=>n+r.boneNodes.length,0),fingers:Object.values(rigs).reduce((n,r)=>n+Object.keys(r.fingerBones).length,0),skinnedMeshes:Object.values(rigs).reduce((n,r)=>{let c=0;r.asset.traverse(o=>{if(o.isSkinnedMesh)c++});return n+c},0)}),jointPosition:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.getWorldPosition(new THREE.Vector3()).toArray(),jointRotation:(side,finger,index)=>rigs[side]?.fingerBones[finger]?.[index]?.quaternion.toArray()};
 init3d();
 const initialPanel=location.hash.slice(1);
 if(initialPanel==='viewer'||Array.from(document.querySelectorAll('.tab')).some(t=>t.dataset.panel===initialPanel))openPanel(initialPanel);
