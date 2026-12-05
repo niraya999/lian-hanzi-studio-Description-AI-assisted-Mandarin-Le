@@ -28,12 +28,28 @@ const assert = require('node:assert/strict');
     assert.equal(anjali.leftHand.fingers.thumb.spread,-anjali.rightHand.fingers.thumb.spread);
     assert.match(await desktop.locator('#poseName').textContent(),/Añjali Mudra/);
     assert.ok(anjali.rightHand.position.x<0 && anjali.leftHand.position.x>0,'anatomical right hand is at screen left in Front view');
-    const landmarks=await desktop.evaluate(()=>Object.fromEntries(['left','right'].map(side=>[side,Object.fromEntries(['thumb','index','middle','little'].map(f=>[f,window.__mudraTest.jointPosition(side,f,2)]))])));
-    for(const hand of Object.values(landmarks)){
-      assert.ok(hand.thumb[2]+.3<hand.little[2],'thumb points back toward the gesture maker');
-      assert.ok(hand.middle[1]>hand.thumb[1],'fingertips point upward');
+    const preTurn=structuredClone(anjali);
+    preTurn.leftHand.rotation={x:99.07,y:11.46,z:86.55};
+    preTurn.rightHand.rotation={x:99.07,y:-11.46,z:-86.55};
+    const turns=await desktop.evaluate(previous=>{
+      const t=window.__mudraTest;
+      const sides=['left','right'];
+      const snapshot=()=>sides.map(side=>['thumb','index','middle','ring','little'].flatMap(f=>[0,1,2].map(i=>t.jointPosition(side,f,i))));
+      const current=t.exportShape(), after=snapshot(), cam=t.cameraPosition();
+      t.applyPose(previous);
+      const before=snapshot();
+      t.applyPose(current);
+      return {after,before,cam,endCamera:t.cameraPosition()};
+    },preTurn);
+    for (const [i,side] of ['left','right'].entries()){
+      const pivot=anjali[side+'Hand'].position;
+      turns.before[i].forEach(([x,y,z],j)=>{
+        const expected=[2*pivot.x-x,y,2*pivot.z-z];
+        assert.ok(turns.after[i][j].every((v,k)=>Math.abs(v-expected[k])<1e-6),
+          side+' hand joint rotates 180° around its own vertical pivot');
+      });
     }
-    assert.ok(landmarks.right.middle[0]<landmarks.left.middle[0] && landmarks.left.middle[0]-landmarks.right.middle[0]<.24,'matching fingertips come together without swapping sides');
+    assert.deepEqual(turns.cam,turns.endCamera,'rotation does not change the camera');
     const indexJointBefore=await desktop.evaluate(()=>window.__mudraTest.jointRotation('right','index',0));
     const canvas=desktop.locator('#scene canvas');
     const [view,editor]=await Promise.all([canvas.boundingBox(),desktop.locator('.studio-editor').boundingBox()]);
@@ -76,12 +92,12 @@ const assert = require('node:assert/strict');
     await mobile.waitForFunction(()=>window.__mudraTest?.rigSummary?.().hands===2,{timeout:60000});
     assert.equal(await mobile.evaluate(()=>window.__mudraTest.exportShape().mudraId),'ANJALI_STUDIO_PRESET_V1');
     const quick=mobile.locator('.quick-views');
-    assert.equal(await quick.getByRole('button',{name:'Thumb side'}).getAttribute('aria-pressed'),'true');
-    assert.ok((await mobile.evaluate(()=>window.__mudraTest.cameraPosition()))[2]<-3,'default camera shows the thumb side');
+    assert.equal(await quick.getByRole('button',{name:'Pose view'}).getAttribute('aria-pressed'),'true');
+    assert.ok((await mobile.evaluate(()=>window.__mudraTest.cameraPosition()))[2]<-3,'default camera stays at the original pose view');
     const beforeView=await mobile.evaluate(()=>window.__mudraTest.exportShape());
     await quick.getByRole('button',{name:'Front',exact:true}).click();
     assert.ok((await mobile.evaluate(()=>window.__mudraTest.cameraPosition()))[2]>3,'front shortcut changes actual camera');
-    await quick.getByRole('button',{name:'Thumb side'}).click();
+    await quick.getByRole('button',{name:'Pose view'}).click();
     assert.deepEqual((await mobile.evaluate(()=>window.__mudraTest.exportShape())).leftHand,beforeView.leftHand,'changing camera does not swap the hands');
 
     const mobileBefore=await mobile.evaluate(()=>window.__mudraTest.jointRotation('left','thumb',0));
@@ -93,12 +109,13 @@ const assert = require('node:assert/strict');
     assert.notDeepEqual(await mobile.evaluate(()=>window.__mudraTest.jointRotation('left','thumb',0)),mobileBefore,'touch editing changes the displayed anatomical joint');
     assert.ok(await mobile.evaluate(()=>document.documentElement.scrollWidth===innerWidth),'no horizontal page overflow');
     await mobile.screenshot({path:'/tmp/mudra-mobile.png',fullPage:true});
-    const stock=await mobile.evaluate(()=>window.__mudraTest.defaultPose());
+    const stock=structuredClone(preTurn);
     stock.cameraPreset='left';
     await mobile.evaluate(p=>localStorage.setItem('lhs-vajra-mudra-pose-v1',JSON.stringify(p)),stock);
     await mobile.reload({waitUntil:'domcontentloaded'});
     await mobile.waitForFunction(()=>window.__mudraTest?.rigSummary?.().hands===2,{timeout:30000});
-    assert.equal(await quick.getByRole('button',{name:'Thumb side'}).getAttribute('aria-pressed'),'true','saved stock pose reopens in the clear view, not the side-on view');
+    assert.equal(await quick.getByRole('button',{name:'Pose view'}).getAttribute('aria-pressed'),'true','saved stock pose reopens in the clear view, not the side-on view');
+    assert.deepEqual((await mobile.evaluate(()=>window.__mudraTest.exportShape())).rightHand,anjali.rightHand,'previous stock pose loads corrected rotation');
     assert.deepEqual(await mobile.evaluate(()=>JSON.parse(localStorage.getItem('lhs-vajra-mudra-pose-v1'))),stock,'normalizing the opening view does not write to storage');
     const legacy={...anjali,mudraId:'DI_MU_MUDRA_DRAFT_V0.1',name:'Existing local draft',cameraPreset:'front'};
     legacy.leftHand.position.x=-.63;

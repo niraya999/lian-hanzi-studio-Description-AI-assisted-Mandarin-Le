@@ -17,8 +17,9 @@ const defaultCamera='thumb-side';
 const cameraDirections={front:[0,.03,1],back:[0,.03,-1],left:[-1,.03,0],right:[1,.03,0],top:[0,1,.001],bottom:[0,-1,.001],'three-quarter':[.50,.04,.866],'thumb-side':[-.50,.04,-.866]};
 const anjaliJoints={thumb:[40,16],index:[6,2],middle:[-8,1],ring:[-18,0],little:[-35,7]};
 function anjaliHand(mirror){
-  // From the front, the maker's right hand is on the viewer's left; thumbs point back toward the maker.
-  return {position:{x:-mirror*.245,y:0,z:0},rotation:{x:99.07,y:-mirror*11.46,z:-mirror*86.55},
+  // R_y(180 degrees) * the previous wrist orientation, about each wrist's own pivot.
+  // The XYZ Euler representation is normalized; positions and finger articulation stay unchanged.
+  return {position:{x:-mirror*.245,y:0,z:0},rotation:{x:80.93,y:mirror*11.46,z:mirror*93.45},
     fingers:Object.fromEntries(fingers.map(f=>{const [spread,flex]=anjaliJoints[f];return [f,{spread:mirror*spread,flex:[flex,0,0]}]}))};
 }
 const defaultPose = () => ({
@@ -33,10 +34,11 @@ function isUneditedAnjali(saved){
   const same=(a,b,keys)=>keys.every(k=>a?.[k]===b[k]);
   return [-1,1].every(sign=>{
     const d=saved[sign<0?'leftHand':'rightHand'], current=anjaliHand(sign);
-    const oldPosition={x:sign*.245,y:0,z:0},oldRotation={x:80.93,y:sign*11.46,z:sign*93.45};
+    const oldPosition={x:sign*.245,y:0,z:0};
+    const previousRotation={x:99.07,y:-sign*11.46,z:-sign*86.55};
     const axes=['x','y','z'];
-    return ((same(d.position,current.position,axes)&&same(d.rotation,current.rotation,axes))||
-      (same(d.position,oldPosition,axes)&&same(d.rotation,oldRotation,axes)))&&fingers.every(f=>{
+    return ((same(d.position,current.position,axes)&&(same(d.rotation,current.rotation,axes)||same(d.rotation,previousRotation,axes)))||
+      (same(d.position,oldPosition,axes)&&same(d.rotation,current.rotation,axes)))&&fingers.every(f=>{
       const actual=d.fingers?.[f], expected=current.fingers[f];
       return actual?.spread===expected.spread&&Array.isArray(actual.flex)&&actual.flex.length===3&&same(actual.flex,expected.flex,[0,1,2]);
     });
