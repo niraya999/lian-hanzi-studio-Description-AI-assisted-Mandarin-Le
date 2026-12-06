@@ -7,18 +7,33 @@ const portraits=[...root.querySelectorAll('.kuraPortrait')],labels={standby:'Sta
 const animations={wag:[14,82],thinking:[12,91],answered:[11,84],cheer:[11,88]};
 const reduce=matchMedia('(prefers-reduced-motion: reduce)'),images=new Map();
 let state='standby',request=null,lastReply='',seq=0,raf=0,tapped=false,lastTap='',answeredTimer=0,nudgeTimer=0;
+let wordMotion=null;
 const wordNudge=document.createElement('p');wordNudge.className='kuraWordNudge';wordNudge.setAttribute('role','status');root.append(wordNudge);
 function clearWordNudge(){clearTimeout(nudgeTimer);wordNudge.textContent='';}
-function greetWord(){
+function stopWordMotion(){wordMotion?.cancel();wordMotion=null;}
+function greetWord(kind='word'){
  if(request||document.getElementById('learn')?.hidden)return;
  const word=document.querySelector('#dailyWord .daily-hanzi')?.textContent.trim();
  if(!word)return;
- const archive=document.getElementById('wordHistory')?.querySelector('[aria-current="date"]');
+ const pinyin=document.querySelector('#dailyWord .daily-pinyin')?.textContent.trim();
  if(panel.hidden){
-  clearWordNudge();wordNudge.textContent='你好！ '+(archive?'Kata pilihan: ':'Kata hari ini: ')+word;
+  clearWordNudge();
+  const hanzi=document.createElement('span');hanzi.className='kuraWordHanzi';hanzi.lang='zh-Hant';hanzi.textContent=word;wordNudge.append(hanzi);
+  if(pinyin&&pinyin!=='Pinyin tidak tersedia'){
+   const roman=document.createElement('span');roman.className='kuraWordPinyin';roman.lang='zh-Latn';roman.textContent=pinyin;wordNudge.append(' ',roman);
+  }
   nudgeTimer=setTimeout(clearWordNudge,4200);
  }
- play('cheer');
+ stopWordMotion();
+ const listen=kind==='listen';
+ if(!reduce.matches){
+  const face=(panel.hidden?toggle:avatar).querySelector('.kuraPortrait');
+  const gesture=listen
+   ? ['translateY(0)','translateY(2px) scaleY(.90)','translateY(-1px)','translateY(2px) scaleY(.93)','translateY(0)']
+   : ['rotate(0)','translateY(-1px) rotate(-9deg)','translateY(-1px) rotate(7deg)','rotate(-5deg)','rotate(0)'];
+  wordMotion=face?.animate?.(gesture.map(transform=>({transform})),{duration:listen?690:780,easing:'ease-in-out'});
+ }
+ play(listen?'answered':'cheer');
 }
 function url(name){return './kura-lou/poses/'+name+'.webp?v=4';}
 function load(name){
@@ -68,12 +83,14 @@ async function play(name,{loop=false,manual=false}={}){
 }
 function tapMotion(){
  if(state==='thinking'&&request)return;
+ stopWordMotion();
  const choices=['wag','answered','cheer'].filter(s=>s!==lastTap);
  const name=tapped?choices[Math.floor(Math.random()*choices.length)]:'wag';
  tapped=true;lastTap=name;play(name,{manual:true});
 }
 function setState(name){
  if(!Object.hasOwn(labels,name))return;
+ stopWordMotion();
  clearTimeout(answeredTimer);state=name;badge.textContent=labels[name];
  if(name==='answered')answeredTimer=setTimeout(()=>{if(state==='answered')setState('standby');},1250);
  play(name==='standby'?null:name,{loop:name==='thinking'});
@@ -127,11 +144,11 @@ form.addEventListener('submit',async e=>{
  }catch{if(request===active){scope.textContent='Qwen belum bisa dijangkau. Coba lagi sebentar.';setState('standby');}}
  finally{clearTimeout(timer);if(request===active){request=null;field.disabled=send.disabled=false;field.focus();}}
 });
-document.addEventListener('lhs:daily-word-activate',greetWord);
+document.addEventListener('lhs:daily-word-activate',e=>greetWord(e.detail?.kind));
 nav?.addEventListener('click',e=>{
  const tab=e.target.closest('button[data-tab]');
  if(!tab)return;
- if(tab.dataset.tab==='learn')greetWord();else clearWordNudge();
+ if(tab.dataset.tab==='learn')greetWord();else {clearWordNudge();stopWordMotion();}
 });
 toggle.addEventListener('click',()=>{open();tapMotion();});
 avatar.addEventListener('click',tapMotion);
