@@ -7,7 +7,7 @@ const portraits=[...root.querySelectorAll('.kuraPortrait')],labels={standby:'Sta
 const animations={wag:[14,82],thinking:[12,91],answered:[11,84],cheer:[11,88]};
 const reduce=matchMedia('(prefers-reduced-motion: reduce)'),images=new Map();
 let state='standby',request=null,lastReply='',seq=0,raf=0,tapped=false,lastTap='',answeredTimer=0,nudgeTimer=0;
-let wordMotion=null,accentMotion=null,tabUtterance=null,restTimer=0,gestureTimer=0,lastGesture=0,tabGestureIndex=0,idleVariant=0,gestureBadgeTimer=0;
+let wordMotion=null,accentMotion=null,tabUtterance=null,restTimer=0,gestureTimer=0,lastGesture=0,tabGestureIndex=0,idleVariant=0;
 const tabLabels={hub:'首頁',library:'音樂庫',player:'播放器',learn:'每日一詞',writing:'漢字書寫',reader:'歌詞閱讀',bcs:'本尊工作室',settings:'設定',lcf:'蓮創作工坊','living-book':'活書閱讀器'};
 const chatterLines=[
  ['你好呀！今天想用中文聊什麼？','wave'],
@@ -231,21 +231,19 @@ async function play(name,{loop=false,manual=false,cycles=1}={}){
 }
 function tapMotion(){
  if(state==='thinking'&&request)return;
- clearTimeout(gestureBadgeTimer);badge.textContent=labels[state];
  stopWordMotion();
  const choices=['wag','answered','cheer'].filter(s=>s!==lastTap);
  const name=tapped?choices[Math.floor(Math.random()*choices.length)]:'wag';
  tapped=true;lastTap=name;gesture(name==='wag'?'wag':name==='answered'?'nod':'bounce',{manual:true});
  if(name==='wag'){
-  badge.textContent='No, no!';
-  gestureBadgeTimer=setTimeout(()=>{badge.textContent=labels[state];},1450);
+  if(!panel.hidden)bubble('No, no!');
   speakLou('No, no!','wag','en-US');
  }
 }
 function setState(name){
  if(!Object.hasOwn(labels,name))return;
  stopWordMotion();
- clearTimeout(gestureBadgeTimer);clearTimeout(answeredTimer);state=name;badge.textContent=labels[name];
+ clearTimeout(answeredTimer);state=name;badge.textContent=labels[name];
  if(name==='answered')answeredTimer=setTimeout(()=>{if(state==='answered')setState('standby');},1250);
  play(name==='standby'?null:name,{loop:name==='thinking'});
 }
