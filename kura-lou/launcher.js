@@ -7,7 +7,36 @@ const portraits=[...root.querySelectorAll('.kuraPortrait')],labels={standby:'Sta
 const animations={wag:[14,82],thinking:[12,91],answered:[11,84],cheer:[11,88]};
 const reduce=matchMedia('(prefers-reduced-motion: reduce)'),images=new Map();
 let state='standby',request=null,lastReply='',seq=0,raf=0,tapped=false,lastTap='',answeredTimer=0,nudgeTimer=0;
-let wordMotion=null;
+let wordMotion=null,tabUtterance=null;
+const tabLabels={hub:'Home',library:'Music Library',player:'Player',learn:'Word of the Day',writing:'Mandarin Writing',reader:'Lyrics Reader',bcs:'Deity Studio',settings:'Settings',lcf:'Lian Content Factory','living-book':'Living Book'};
+const voiceKey='lhs.kura.announce-tabs.v1',voiceSetting=document.getElementById('kuraAnnounceTabs');
+let tabVoiceOn=true;
+try{tabVoiceOn=localStorage.getItem(voiceKey)!=='off';}catch{}
+if(voiceSetting){
+ voiceSetting.checked=tabVoiceOn;
+ voiceSetting.addEventListener('change',()=>{
+  tabVoiceOn=voiceSetting.checked;
+  try{localStorage.setItem(voiceKey,tabVoiceOn?'on':'off');}catch{}
+  if(!tabVoiceOn)stopTabSpeech();
+ });
+}
+function stopTabSpeech(){
+ if(!tabUtterance)return;
+ tabUtterance=null;
+ window.speechSynthesis?.cancel();
+}
+function speakTab(label){
+ if(!tabVoiceOn||!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;
+ try{
+  const replaced=!!tabUtterance;
+  stopTabSpeech();
+  const synth=window.speechSynthesis;
+  if(!replaced&&(synth.speaking||synth.pending))return;
+  const u=new window.SpeechSynthesisUtterance(label);u.lang='en-US';u.rate=.98;u.pitch=1.1;u.volume=.72;
+  u.onend=u.onerror=()=>{if(tabUtterance===u)tabUtterance=null;};
+  tabUtterance=u;synth.speak(u);
+ }catch{tabUtterance=null;}
+}
 const wordNudge=document.createElement('p');wordNudge.className='kuraWordNudge';wordNudge.setAttribute('role','status');root.append(wordNudge);
 function clearWordNudge(){clearTimeout(nudgeTimer);wordNudge.textContent='';}
 function stopWordMotion(){wordMotion?.cancel();wordMotion=null;}
@@ -34,6 +63,23 @@ function greetWord(kind='word'){
   wordMotion=face?.animate?.(gesture.map(transform=>({transform})),{duration:listen?690:780,easing:'ease-in-out'});
  }
  play(listen?'answered':'cheer');
+}
+function reactToTab(tab){
+ const label=tabLabels[tab];
+ if(!label)return;
+ speakTab(label);
+ if(tab==='learn'){greetWord();return;}
+ if(request)return;
+ clearWordNudge();stopWordMotion();
+ if(panel.hidden){
+  wordNudge.textContent=label;
+  nudgeTimer=setTimeout(clearWordNudge,2800);
+ }
+ if(!reduce.matches){
+  const face=(panel.hidden?toggle:avatar).querySelector('.kuraPortrait');
+  wordMotion=face?.animate?.([{transform:'none'},{transform:'translateY(-2px) rotate(-8deg)'},{transform:'rotate(5deg)'},{transform:'none'}],{duration:560,easing:'ease-in-out'});
+ }
+ play('cheer');
 }
 function url(name){return './kura-lou/poses/'+name+'.webp?v=4';}
 function load(name){
@@ -144,12 +190,8 @@ form.addEventListener('submit',async e=>{
  }catch{if(request===active){scope.textContent='Qwen belum bisa dijangkau. Coba lagi sebentar.';setState('standby');}}
  finally{clearTimeout(timer);if(request===active){request=null;field.disabled=send.disabled=false;field.focus();}}
 });
-document.addEventListener('lhs:daily-word-activate',e=>greetWord(e.detail?.kind));
-nav?.addEventListener('click',e=>{
- const tab=e.target.closest('button[data-tab]');
- if(!tab)return;
- if(tab.dataset.tab==='learn')greetWord();else {clearWordNudge();stopWordMotion();}
-});
+document.addEventListener('lhs:daily-word-activate',e=>{if(e.detail?.kind==='listen')tabUtterance=null;greetWord(e.detail?.kind);});
+document.addEventListener('lhs:tab-change',e=>reactToTab(e.detail?.tab));
 toggle.addEventListener('click',()=>{open();tapMotion();});
 avatar.addEventListener('click',tapMotion);
 closeButton.addEventListener('click',close);
