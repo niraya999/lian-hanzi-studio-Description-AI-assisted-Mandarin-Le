@@ -7,18 +7,18 @@ const portraits=[...root.querySelectorAll('.kuraPortrait')],labels={standby:'Sta
 const animations={wag:[14,82],thinking:[12,91],answered:[11,84],cheer:[11,88]};
 const reduce=matchMedia('(prefers-reduced-motion: reduce)'),images=new Map();
 let state='standby',request=null,lastReply='',seq=0,raf=0,tapped=false,lastTap='',answeredTimer=0,nudgeTimer=0;
-let wordMotion=null,tabUtterance=null;
+let wordMotion=null,accentMotion=null,tabUtterance=null,restTimer=0,gestureTimer=0,lastGesture=0,tabGestureIndex=0,idleVariant=0;
 const tabLabels={hub:'首頁',library:'音樂庫',player:'播放器',learn:'每日一詞',writing:'漢字書寫',reader:'歌詞閱讀',bcs:'本尊工作室',settings:'設定',lcf:'蓮創作工坊','living-book':'活書閱讀器'};
 const chatterLines=[
- ['你好呀！今天想用中文聊什麼？','cheer'],
- ['跟我念一句吧：慢慢來。','answered'],
- ['山風輕輕吹，月色慢慢來。','answered'],
- ['你想用今天的詞造個句子嗎？','cheer'],
- ['你今天有什麼開心的事？試著用中文說。','cheer'],
- ['小龜不趕路，一步一朵花。','answered'],
- ['如果現在能去旅行，你想去哪裡？','cheer'],
- ['雨停了，葉子還留著一點天空。','answered'],
- ['今天學會一個新詞，就很棒了。','cheer']
+ ['你好呀！今天想用中文聊什麼？','wave'],
+ ['跟我念一句吧：慢慢來。','nod'],
+ ['山風輕輕吹，月色慢慢來。','poem'],
+ ['你想用今天的詞造個句子嗎？','question'],
+ ['你今天有什麼開心的事？試著用中文說。','question'],
+ ['小龜不趕路，一步一朵花。','poem'],
+ ['如果現在能去旅行，你想去哪裡？','question'],
+ ['雨停了，葉子還留著一點天空。','poem'],
+ ['今天學會一個新詞，就很棒了。','bounce']
 ];
 const CHATTER_PERIOD=10000,chatterKey='lhs.kura.chatter.v1',chatterSetting=document.getElementById('kuraChatter');
 let chatterOn=true,chatterStarted=false,chatterTimer=0,remaining=[],lastLine=null,speechKind='';
@@ -68,7 +68,38 @@ function speakMandarin(label,kind='tab'){
 }
 const wordNudge=document.createElement('p');wordNudge.className='kuraWordNudge';wordNudge.setAttribute('role','status');root.append(wordNudge);
 function clearWordNudge(){clearTimeout(nudgeTimer);wordNudge.textContent='';}
-function stopWordMotion(){wordMotion?.cancel();wordMotion=null;}
+const accent=document.createElement('span');accent.className='kuraMotionAccent';accent.setAttribute('aria-hidden','true');root.append(accent);
+const gestures={
+ wave:{duration:1510,mark:'✦',clip:'cheer',cycles:2,frames:['none','translateY(-4px) rotate(-16deg)','translateY(-2px) rotate(13deg)','translateY(-4px) rotate(-12deg)','rotate(8deg)','none']},
+ nod:{duration:1430,clip:'answered',cycles:2,frames:['none','translateY(5px) scale(1.03,.86)','translateY(-2px)','translateY(5px) scale(1.03,.85)','translateY(-1px)','none']},
+ question:{duration:1730,mark:'?',clip:'thinking',frames:['none','translate(-3px,-1px) rotate(-16deg)','translate(-3px,-1px) rotate(-16deg)','translate(2px,0) rotate(9deg)','none']},
+ poem:{duration:2780,mark:'♪',clip:'answered',cycles:3,frames:['none','translate(-2px,-3px) rotate(-11deg)','translate(2px,-3px) rotate(11deg)','translate(-2px,-3px) rotate(-9deg)','translate(1px,-2px) rotate(6deg)','none']},
+ bounce:{duration:1500,mark:'✦',clip:'cheer',cycles:2,frames:['none','translateY(3px) scale(1.08,.87)','translateY(-6px) rotate(-7deg) scale(.96,1.04)','translateY(3px) rotate(6deg)','translateY(-4px)','none']},
+ wag:{duration:1200,clip:'wag',frames:['none','rotate(7deg)','rotate(-8deg)','rotate(7deg)','rotate(-5deg)','none']},
+ idle:{duration:1450,clip:'answered',frames:['none','translateY(-2px) rotate(7deg)','translateY(-2px) rotate(7deg)','rotate(-4deg)','none']}
+};
+function stopWordMotion(){
+ clearTimeout(gestureTimer);
+ const old=wordMotion;wordMotion=null;old?.cancel();
+ accentMotion?.cancel();accentMotion=null;accent.textContent='';delete root.dataset.kuraMotion;
+}
+function gesture(kind,{manual=false}={}){
+ const g=gestures[kind],face=(panel.hidden?toggle:avatar).querySelector('.kuraPortrait');
+ if(!g||(!manual&&reduce.matches)||document.hidden)return;
+ stopWordMotion();lastGesture=performance.now();
+ if(face?.animate&&!reduce.matches){
+  root.dataset.kuraMotion=kind;
+  const motion=face.animate(g.frames.map(transform=>({transform})),{duration:g.duration,easing:'ease-in-out'});
+  wordMotion=motion;
+  if(g.mark&&panel.hidden){
+   accent.textContent=g.mark;
+   accentMotion=accent.animate([{opacity:0,transform:'translate(2px,5px) scale(.55)'},{opacity:1,transform:'translate(0,0) scale(1)',offset:.23},{opacity:1,transform:'translate(-2px,-2px) scale(1)',offset:.59},{opacity:0,transform:'translate(-5px,-10px) scale(.85)'}],{duration:g.duration});
+  }
+  const finish=()=>{if(wordMotion===motion)stopWordMotion();};
+  motion.onfinish=finish;gestureTimer=setTimeout(finish,g.duration+100);
+ }
+ play(g.clip,{cycles:g.cycles,manual});
+}
 function greetWord(kind='word'){
  if(request||document.getElementById('learn')?.hidden)return;
  const word=document.querySelector('#dailyWord .daily-hanzi')?.textContent.trim();
@@ -82,16 +113,7 @@ function greetWord(kind='word'){
   }
   nudgeTimer=setTimeout(clearWordNudge,4200);
  }
- stopWordMotion();
- const listen=kind==='listen';
- if(!reduce.matches){
-  const face=(panel.hidden?toggle:avatar).querySelector('.kuraPortrait');
-  const gesture=listen
-   ? ['translateY(0)','translateY(2px) scaleY(.90)','translateY(-1px)','translateY(2px) scaleY(.93)','translateY(0)']
-   : ['rotate(0)','translateY(-1px) rotate(-9deg)','translateY(-1px) rotate(7deg)','rotate(-5deg)','rotate(0)'];
-  wordMotion=face?.animate?.(gesture.map(transform=>({transform})),{duration:listen?690:780,easing:'ease-in-out'});
- }
- play(listen?'answered':'cheer');
+ gesture(kind==='listen'?'nod':'wave');
 }
 function mediaIsPlaying(){
  if([...document.querySelectorAll('audio,video')].some(media=>!media.paused&&!media.ended))return true;
@@ -110,27 +132,38 @@ function chatter(){
  if(document.hidden||request||!panel.hidden||mediaIsPlaying())return;
  const synth=window.speechSynthesis;
  if(synth?.speaking||synth?.pending)return;
- const [line,clip]=pickLine();
+ const [line,kind]=pickLine();
  clearWordNudge();stopWordMotion();
  const text=document.createElement('span');text.className='kuraIdleLine';text.lang='zh-Hant';text.textContent=line;wordNudge.append(text);
  nudgeTimer=setTimeout(clearWordNudge,5600);
- play(clip);speakMandarin(line,'chatter');
+ gesture(kind);speakMandarin(line,'chatter');
 }
 function scheduleChatter(){
  clearTimeout(chatterTimer);
  if(!chatterStarted||!chatterOn||document.hidden)return;
  chatterTimer=setTimeout(()=>{if(chatterOn)chatter();scheduleChatter();},CHATTER_PERIOD);
 }
+function scheduleIdleMotion(){
+ clearTimeout(restTimer);
+ if(!chatterStarted||document.hidden||reduce.matches)return;
+ restTimer=setTimeout(()=>{
+  if(panel.hidden&&state==='standby'&&!request&&!mediaIsPlaying()&&!window.speechSynthesis?.speaking&&!wordNudge.textContent&&performance.now()-lastGesture>3300){
+   gesture(idleVariant++%2?'idle':'nod');
+  }
+  scheduleIdleMotion();
+ },5400);
+}
 function startChatter(e){
  if(!e.isTrusted||chatterStarted)return;
- chatterStarted=true;scheduleChatter();
+ chatterStarted=true;scheduleChatter();scheduleIdleMotion();
 }
 document.addEventListener('click',startChatter,true);
 document.addEventListener('keydown',startChatter,true);
 document.addEventListener('visibilitychange',()=>{
- if(document.hidden){stopTabSpeech();clearWordNudge();}
- scheduleChatter();
+ if(document.hidden){stopTabSpeech();clearWordNudge();stopWordMotion();play(null);}
+ scheduleChatter();scheduleIdleMotion();
 });
+reduce.addEventListener?.('change',()=>{if(reduce.matches){stopWordMotion();play(null);}scheduleIdleMotion();});
 document.addEventListener('play',e=>{
  if(e.target.matches?.('audio,video')&&speechKind==='chatter')stopTabSpeech();
 },true);
@@ -145,11 +178,8 @@ function reactToTab(tab){
   const caption=document.createElement('span');caption.lang='zh-Hant';caption.textContent=label;wordNudge.append(caption);
   nudgeTimer=setTimeout(clearWordNudge,2800);
  }
- if(!reduce.matches){
-  const face=(panel.hidden?toggle:avatar).querySelector('.kuraPortrait');
-  wordMotion=face?.animate?.([{transform:'none'},{transform:'translateY(-2px) rotate(-8deg)'},{transform:'rotate(5deg)'},{transform:'none'}],{duration:560,easing:'ease-in-out'});
- }
- play('cheer');
+ const kinds=['wave','bounce','nod'];
+ gesture(kinds[tabGestureIndex++%kinds.length]);
 }
 function url(name){return './kura-lou/poses/'+name+'.webp?v=4';}
 function load(name){
@@ -168,7 +198,7 @@ function clear(){
  delete root.dataset.avatarClip;delete root.dataset.avatarFrame;
  for(const el of portraits){delete el.dataset.animated;el.querySelector('.kuraSprite')?.remove();}
 }
-async function play(name,{loop=false,manual=false}={}){
+async function play(name,{loop=false,manual=false,cycles=1}={}){
  const token=++seq;clear();
  if(!name||!animations[name]||(!manual&&reduce.matches))return;
  let sprites;try{sprites=await load(name);}catch{return;}
@@ -179,7 +209,7 @@ async function play(name,{loop=false,manual=false}={}){
   if(token!==seq)return;
   if(from===null)from=now;
   let i=Math.floor((now-from)/ms);
-  if(i>=frames&&!loop){
+  if(i>=frames*cycles&&!loop){
    clear();if(state==='thinking'&&request)play('thinking',{loop:true});
    return;
   }
@@ -202,7 +232,7 @@ function tapMotion(){
  stopWordMotion();
  const choices=['wag','answered','cheer'].filter(s=>s!==lastTap);
  const name=tapped?choices[Math.floor(Math.random()*choices.length)]:'wag';
- tapped=true;lastTap=name;play(name,{manual:true});
+ tapped=true;lastTap=name;gesture(name==='wag'?'wag':name==='answered'?'nod':'bounce',{manual:true});
 }
 function setState(name){
  if(!Object.hasOwn(labels,name))return;
