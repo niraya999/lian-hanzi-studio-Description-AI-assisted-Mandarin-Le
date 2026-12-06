@@ -7,7 +7,7 @@ const portraits=[...root.querySelectorAll('.kuraPortrait')],labels={standby:'Sta
 const animations={wag:[14,82],thinking:[12,91],answered:[11,84],cheer:[11,88]};
 const reduce=matchMedia('(prefers-reduced-motion: reduce)'),images=new Map();
 let state='standby',request=null,lastReply='',seq=0,raf=0,tapped=false,lastTap='',answeredTimer=0,nudgeTimer=0;
-let wordMotion=null,accentMotion=null,tabUtterance=null,restTimer=0,gestureTimer=0,lastGesture=0,tabGestureIndex=0,idleVariant=0;
+let wordMotion=null,accentMotion=null,tabUtterance=null,restTimer=0,gestureTimer=0,lastGesture=0,tabGestureIndex=0,idleVariant=0,gestureBadgeTimer=0;
 const tabLabels={hub:'首頁',library:'音樂庫',player:'播放器',learn:'每日一詞',writing:'漢字書寫',reader:'歌詞閱讀',bcs:'本尊工作室',settings:'設定',lcf:'蓮創作工坊','living-book':'活書閱讀器'};
 const chatterLines=[
  ['你好呀！今天想用中文聊什麼？','wave'],
@@ -51,16 +51,18 @@ function stopTabSpeech(){
  tabUtterance=null;speechKind='';
  window.speechSynthesis?.cancel();
 }
-function speakMandarin(label,kind='tab'){
+function speakLou(label,kind='tab',language='zh-TW'){
  if(!tabVoiceOn||!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;
  try{
   const replaced=!!tabUtterance;
   stopTabSpeech();
   const synth=window.speechSynthesis;
   if(!replaced&&(synth.speaking||synth.pending))return;
-  const u=new window.SpeechSynthesisUtterance(label);u.lang='zh-TW';u.rate=.88;u.pitch=1.1;u.volume=.72;
+  const u=new window.SpeechSynthesisUtterance(label);u.lang=language;u.rate=kind==='wag'?.94:.88;u.pitch=kind==='wag'?1.25:1.1;u.volume=.72;
   const voices=synth.getVoices?.()||[];
-  const preferred=voices.find(v=>/^zh[-_](TW|Hant)\b/i.test(v.lang))||voices.find(v=>/^zh[-_]/i.test(v.lang));
+  const preferred=language==='en-US'
+   ? voices.find(v=>/^en[-_]US\b/i.test(v.lang))||voices.find(v=>/^en(?:[-_]|$)/i.test(v.lang))
+   : voices.find(v=>/^zh[-_](TW|Hant)\b/i.test(v.lang))||voices.find(v=>/^zh[-_]/i.test(v.lang));
   if(preferred){u.voice=preferred;u.lang=preferred.lang;}
   u.onend=u.onerror=()=>{if(tabUtterance===u){tabUtterance=null;speechKind='';}};
   tabUtterance=u;speechKind=kind;synth.speak(u);
@@ -136,7 +138,7 @@ function chatter(){
  clearWordNudge();stopWordMotion();
  const text=document.createElement('span');text.className='kuraIdleLine';text.lang='zh-Hant';text.textContent=line;wordNudge.append(text);
  nudgeTimer=setTimeout(clearWordNudge,5600);
- gesture(kind);speakMandarin(line,'chatter');
+ gesture(kind);speakLou(line,'chatter');
 }
 function scheduleChatter(){
  clearTimeout(chatterTimer);
@@ -170,7 +172,7 @@ document.addEventListener('play',e=>{
 function reactToTab(tab){
  const label=tabLabels[tab];
  if(!label)return;
- scheduleChatter();speakMandarin(label);
+ scheduleChatter();speakLou(label);
  if(tab==='learn'){greetWord();return;}
  if(request)return;
  clearWordNudge();stopWordMotion();
@@ -229,15 +231,21 @@ async function play(name,{loop=false,manual=false,cycles=1}={}){
 }
 function tapMotion(){
  if(state==='thinking'&&request)return;
+ clearTimeout(gestureBadgeTimer);badge.textContent=labels[state];
  stopWordMotion();
  const choices=['wag','answered','cheer'].filter(s=>s!==lastTap);
  const name=tapped?choices[Math.floor(Math.random()*choices.length)]:'wag';
  tapped=true;lastTap=name;gesture(name==='wag'?'wag':name==='answered'?'nod':'bounce',{manual:true});
+ if(name==='wag'){
+  badge.textContent='No, no!';
+  gestureBadgeTimer=setTimeout(()=>{badge.textContent=labels[state];},1450);
+  speakLou('No, no!','wag','en-US');
+ }
 }
 function setState(name){
  if(!Object.hasOwn(labels,name))return;
  stopWordMotion();
- clearTimeout(answeredTimer);state=name;badge.textContent=labels[name];
+ clearTimeout(gestureBadgeTimer);clearTimeout(answeredTimer);state=name;badge.textContent=labels[name];
  if(name==='answered')answeredTimer=setTimeout(()=>{if(state==='answered')setState('standby');},1250);
  play(name==='standby'?null:name,{loop:name==='thinking'});
 }
