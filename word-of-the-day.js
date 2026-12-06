@@ -48,10 +48,13 @@ function dailySlots(today,list){
 function speak(word){if(!('speechSynthesis'in window))return;window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(word);u.lang='zh-CN';u.rate=.85;window.speechSynthesis.speak(u)}
 const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x};
 let detailDay=0,renderDay=null,midnightTimer;
+function reactToWord(){document.dispatchEvent(new Event('lhs:daily-word-activate'));}
 function showWord(item,day){const root=$('dailyWord');root.replaceChildren();if(!item)return;
  if(day<0){const back=el('button','daily-history-back','← Kembali ke hari ini');back.type='button';back.onclick=()=>{detailDay=0;render()};root.append(back)}
- root.append(el('div','daily-hanzi',item.word),el('div','daily-pinyin',(typeof window.pinyinPro?.pinyin==='function'?window.pinyinPro.pinyin(item.word,{toneType:'symbol'}):item.pinyin||'Pinyin tidak tersedia')),el('div','daily-meaning',item.meaning),el('p','daily-lyric',item.line),el('p','daily-source','Sumber: '+item.title));
- const actions=el('div','daily-actions');const audio=el('button','','▶ Dengarkan kata');audio.type='button';audio.onclick=()=>speak(item.word);actions.append(audio);
+ const hanzi=el('button','daily-hanzi daily-word-trigger',item.word);hanzi.type='button';hanzi.lang='zh';hanzi.setAttribute('aria-label','Kura Lou: '+item.word);hanzi.onclick=reactToWord;
+ root.onclick=e=>{if(!e.target.closest('button,a'))reactToWord();};
+ root.append(hanzi,el('div','daily-pinyin',(typeof window.pinyinPro?.pinyin==='function'?window.pinyinPro.pinyin(item.word,{toneType:'symbol'}):item.pinyin||'Pinyin tidak tersedia')),el('div','daily-meaning',item.meaning),el('p','daily-lyric',item.line),el('p','daily-source','Sumber: '+item.title));
+ const actions=el('div','daily-actions');const audio=el('button','','▶ Dengarkan kata');audio.type='button';audio.onclick=()=>{speak(item.word);reactToWord()};actions.append(audio);
  const source=el('button','','Buka lagu sumber');source.type='button';source.onclick=()=>{if(typeof window.lhsOpenTrack==='function')window.lhsOpenTrack(item.trackId,item.title);else window.showTab('library')};actions.append(source);root.append(actions);
 }
 function render(){

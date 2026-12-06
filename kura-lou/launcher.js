@@ -6,7 +6,20 @@ const live=root.dataset.chatMode==='qwen',demo=!live&&new URLSearchParams(locati
 const portraits=[...root.querySelectorAll('.kuraPortrait')],labels={standby:'Standby',thinking:'Thinking…',answered:'Answered'};
 const animations={wag:[14,82],thinking:[12,91],answered:[11,84],cheer:[11,88]};
 const reduce=matchMedia('(prefers-reduced-motion: reduce)'),images=new Map();
-let state='standby',request=null,lastReply='',seq=0,raf=0,tapped=false,lastTap='',answeredTimer=0;
+let state='standby',request=null,lastReply='',seq=0,raf=0,tapped=false,lastTap='',answeredTimer=0,nudgeTimer=0;
+const wordNudge=document.createElement('p');wordNudge.className='kuraWordNudge';wordNudge.setAttribute('role','status');root.append(wordNudge);
+function clearWordNudge(){clearTimeout(nudgeTimer);wordNudge.textContent='';}
+function greetWord(){
+ if(request||document.getElementById('learn')?.hidden)return;
+ const word=document.querySelector('#dailyWord .daily-hanzi')?.textContent.trim();
+ if(!word)return;
+ const archive=document.getElementById('wordHistory')?.querySelector('[aria-current="date"]');
+ if(panel.hidden){
+  clearWordNudge();wordNudge.textContent='你好！ '+(archive?'Kata pilihan: ':'Kata hari ini: ')+word;
+  nudgeTimer=setTimeout(clearWordNudge,4200);
+ }
+ play('cheer');
+}
 function url(name){return './kura-lou/poses/'+name+'.webp?v=4';}
 function load(name){
  if(!images.has(name)){
@@ -78,6 +91,7 @@ function bubble(value,isUser=false){
 }
 function open(){
  if(!panel.hidden)return;
+ clearWordNudge();
  if((live||demo)&&!reduce.matches)load('thinking').catch(()=>{});
  panel.hidden=false;toggle.setAttribute('aria-expanded','true');log.replaceChildren();lastReply='';
  bubble(live?'你好！ Mau latihan Mandarin?':demo?'Hai! Kirim pesan contoh untuk melihat reaksiku. Ini demo, bukan jawaban Qwen.':'Hai, saya Kura Lou. Chat AI belum tersambung.');
@@ -112,6 +126,12 @@ form.addEventListener('submit',async e=>{
   lastReply=d.answer.trim().slice(0,4000);bubble(raw,true);bubble(lastReply);field.value='';scope.textContent='Qwen · Message Apps';setState('answered');
  }catch{if(request===active){scope.textContent='Qwen belum bisa dijangkau. Coba lagi sebentar.';setState('standby');}}
  finally{clearTimeout(timer);if(request===active){request=null;field.disabled=send.disabled=false;field.focus();}}
+});
+document.addEventListener('lhs:daily-word-activate',greetWord);
+nav?.addEventListener('click',e=>{
+ const tab=e.target.closest('button[data-tab]');
+ if(!tab)return;
+ if(tab.dataset.tab==='learn')greetWord();else clearWordNudge();
 });
 toggle.addEventListener('click',()=>{open();tapMotion();});
 avatar.addEventListener('click',tapMotion);
