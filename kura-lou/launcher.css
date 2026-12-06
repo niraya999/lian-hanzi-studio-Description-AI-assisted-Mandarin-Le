@@ -1,15 +1,15 @@
-#lhsKuraLauncher{--kura-nav-h:66px;--kura-keyboard:0px;--kura-icon:60px;position:fixed;z-index:60;right:max(12px,calc(env(safe-area-inset-right) + 8px));bottom:calc(var(--kura-nav-h) + var(--kura-keyboard) + 9px);width:var(--kura-icon);height:var(--kura-icon);pointer-events:none;color:#e9edef}
+#lhsKuraLauncher{--kura-nav-h:66px;--kura-keyboard:0px;--kura-icon:68px;position:fixed;z-index:60;right:max(12px,calc(env(safe-area-inset-right) + 8px));bottom:calc(var(--kura-nav-h) + var(--kura-keyboard) + 9px);width:var(--kura-icon);height:var(--kura-icon);pointer-events:none;color:#e9edef}
 #lhsKuraLauncher [hidden]{display:none!important}
 #lhsKuraLauncher button,#lhsKuraLauncher summary{pointer-events:auto;font:inherit;cursor:pointer}
 #lhsKuraLauncher :focus-visible{outline:2px solid #8cecc6;outline-offset:2px}
-#lhsKuraLauncher #lhsKuraToggle{margin:0;padding:0;display:grid;place-items:center;width:100%;height:100%;border-radius:50%;border:2px solid #89e6b6;overflow:hidden;background:#163e2c;box-shadow:0 4px 14px #0008}
+#lhsKuraLauncher #lhsKuraToggle{margin:0;display:grid;place-items:center;width:100%;height:100%;position:relative}
 #lhsKuraLauncher #lhsKuraToggle img,#lhsKuraLauncher #lhsKuraExpand img{display:block;width:100%;height:100%;object-fit:cover}
-#lhsKuraLauncher #lhsKuraPanel{pointer-events:auto;position:absolute;bottom:calc(100% + 9px);right:0;width:min(400px,calc(100vw - 24px));max-height:min(550px,calc(100dvh - var(--kura-nav-h) - var(--kura-keyboard) - 79px));display:flex;flex-direction:column;margin:0;padding:0;border:1px solid #3d5c57;border-radius:17px;overflow:auto;color:#e9edef;background:#0b1b18;box-shadow:0 12px 34px #000a;scrollbar-width:thin}
+#lhsKuraLauncher #lhsKuraPanel{pointer-events:auto;position:absolute;bottom:calc(100% + 9px);right:0;width:min(400px,calc(100vw - 24px));max-height:min(550px,calc(100dvh - var(--kura-nav-h) - var(--kura-keyboard) - var(--kura-icon) - 19px));display:flex;flex-direction:column;margin:0;padding:0;border:1px solid #3d5c57;border-radius:17px;overflow:auto;color:#e9edef;background:#0b1b18;box-shadow:0 12px 34px #000a;scrollbar-width:thin}
 #lhsKuraLauncher .lhsKuraTop{flex:0 0 auto;background:#183f36;display:grid;grid-template-columns:49px minmax(0,1fr) auto;gap:9px;align-items:center;padding:8px 9px;min-height:59px}
 #lhsKuraLauncher .lhsKuraTop h2{font-size:1rem;color:#f2fbf6;margin:0;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #lhsKuraLauncher .kuraTag{font-size:.73rem;color:#b8d9ca;margin:3px 0 0;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #lhsKuraLauncher .lhsKuraTop button{margin:0;min-height:38px;color:#e9fff5;border:0;background:#2a5044;border-radius:10px;padding:4px 8px;white-space:nowrap}
-#lhsKuraLauncher #lhsKuraExpand{border:1px solid #6b9b82;border-radius:50%;padding:0;width:49px;height:49px;overflow:hidden;position:relative}
+#lhsKuraLauncher #lhsKuraExpand{width:49px;height:49px;position:relative}
 #lhsKuraLauncher #lhsKuraClose{min-width:37px;background:transparent}
 #lhsKuraLauncher .kuraChat{display:flex;min-height:0;flex-direction:column}
 #lhsKuraLauncher .kuraLog{min-height:108px;max-height:190px;height:clamp(108px,22dvh,183px);overflow:auto;padding:14px 12px 12px;background:radial-gradient(ellipse at 10px 10px,#224139 0 1px,transparent 2px) 0 0/23px 23px,#0f241e}
@@ -26,4 +26,5 @@
 #lhsKuraLauncher .kuraPortrait img{display:block;object-fit:contain;width:100%;height:100%}
 #lhsKuraLauncher .kuraPortrait[data-animated="yes"] img:not(.kuraSprite){visibility:hidden}
 #lhsKuraLauncher #lhsKuraToggle .kuraSprite,#lhsKuraLauncher #lhsKuraExpand .kuraSprite{position:absolute;top:0;left:0;width:400%;height:400%;max-width:none;max-height:none;object-fit:fill;pointer-events:none}
-#lhsKuraLauncher #lhsKuraToggle,#lhsKuraLauncher #lhsKuraExpand{background:#1b4635}
+#lhsKuraLauncher #lhsKuraToggle,#lhsKuraLauncher #lhsKuraExpand{padding:0;border:0;border-radius:10px;background:transparent;box-shadow:none;overflow:visible;-webkit-tap-highlight-color:transparent}
+#lhsKuraLauncher .kuraPortrait{filter:drop-shadow(0 3px 2px #0009)}
