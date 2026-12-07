@@ -12,6 +12,9 @@ try {
   await page.locator('#library').waitFor({ state: 'visible' });
   await page.locator('#epubBookCard-act1').waitFor({ state: 'visible' });
   await page.locator('#epubBookCard-act2').waitFor({ state: 'visible' });
+  if (await page.locator('#bookCard').isVisible()) throw new Error('Sample book must remain hidden on the production shelf.');
+  // Exercise the retained sample engine independently of the public shelf.
+  await page.locator('#bookCard').evaluate(el => { el.hidden = false; el.removeAttribute('aria-hidden'); });
   if (!(await page.locator('#epubBookCard-act2').innerText()).includes('Voices of Dawn — Act II')) throw new Error('Act II EPUB card is missing its title.');
   await page.screenshot({ path: `${output}/book-library.png`, fullPage: true });
   await page.locator('#bookCard').click();
@@ -58,6 +61,8 @@ try {
   const desktop = await browser.newContext({ viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce' });
   const wide = await desktop.newPage();
   await wide.goto(origin);
+  if (await wide.locator('#bookCard').isVisible()) throw new Error('Sample book must remain hidden on the production shelf.');
+  await wide.locator('#bookCard').evaluate(el => { el.hidden = false; el.removeAttribute('aria-hidden'); });
   await wide.locator('#bookCard').click();
   await wide.locator('#nextPage').click();
   await wide.waitForFunction(() => document.querySelectorAll('.paper-page').length === 2);

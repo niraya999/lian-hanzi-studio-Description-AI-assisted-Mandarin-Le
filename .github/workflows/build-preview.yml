@@ -22,9 +22,9 @@ jobs:
           assert 'id="learn"' in html
           assert 'lhsCaptureLyrics?.(id,name,lyrics,url)' in html
           assert 'word-of-the-day.js' in html and 'word-of-the-day.js' in sw
-          assert "timeZone:'Asia/Jakarta'" in js
           print('Static source checks passed')
           PY
+          node --test tests/word-of-the-day-timezone.test.mjs
       - name: Validate BCS integration and JavaScript syntax
         run: |
           python3 - <<'PY'

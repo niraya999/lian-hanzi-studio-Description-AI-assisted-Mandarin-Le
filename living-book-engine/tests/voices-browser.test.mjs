@@ -24,7 +24,18 @@ try {
   return r.fulfill({json:{title:'Test Chapter',body:{content:[{paragraph:{elements:[{textRun:{content:'Pagi turun di 青林村.\n'}}]}},{paragraph:{elements:[{textRun:{content:'(Lian Xin)\n'}}]}},{paragraph:{elements:[{textRun:{content:'A'.repeat(1401)+'\n'}}]}},{paragraph:{elements:[{inlineObjectElement:{inlineObjectId:'art-1'}}]}}]},inlineObjects:{'art-1':{inlineObjectProperties:{embeddedObject:{title:'Dawn illustration',imageProperties:{contentUri:`data:image/png;base64,${png.toString('base64')}`}}}}}}});
  });
  await page.route('https://www.googleapis.com/**',async r=>{const url=r.request().url(); if(driveDeniedStatus===403 && url.includes('/files/')) return r.fulfill({status:403,contentType:'application/json',body:JSON.stringify({error:{message:'Insufficient file permissions.',errors:[{reason:'insufficientFilePermissions'}]}})}); if(driveDeniedStatus && url.includes('/files/')) return r.fulfill({status:driveDeniedStatus}); if(url.includes('/about?'))return r.fulfill({json:{user:{permissionId:'mock-account',emailAddress:'martin@installindonesia.org'}}}); const audio=url.includes('1HkgdFww3WUCB3jXh8S2sc1SG6QvdGp1b'); if(url.includes('alt=media')){if(audio){audioMedia++;return r.fulfill({contentType:'audio/mpeg',body:Buffer.from('private-pilot-audio')})}if(artworkFailure)return r.fulfill({status:503,body:'temporary artwork failure'});media++;return r.fulfill({contentType:'image/png',body:png});}return r.fulfill({json:{mimeType:audio?'audio/mpeg':'image/png',md5Checksum:'v1'}});});
- await page.goto(process.env.LIVING_BOOK_URL||'http://127.0.0.1:4173/'); await page.locator('#voicesConnect').waitFor();
+ await page.goto(process.env.LIVING_BOOK_URL||'http://127.0.0.1:4173/');
+ assert.equal(await page.locator('#voicesCard').isVisible(),false,'legacy reader must stay hidden in the production shelf');
+ assert.equal(await page.locator('#voicesConnect').count(),0,'legacy reader must not be loaded by the production shelf');
+ // Test the retained legacy module in isolation; it is not the deployed EPUB reader.
+ await page.addInitScript(()=>document.addEventListener('DOMContentLoaded',()=>{
+   for(const id of ['voicesCard','bookCard']) { const el=document.getElementById(id); el.hidden=false; el.removeAttribute('aria-hidden'); }
+   import('./voices-reader.mjs');
+ }));
+ await page.locator('#voicesCard').evaluate(el=>{el.hidden=false;el.removeAttribute('aria-hidden')});
+ await page.locator('#bookCard').evaluate(el=>{el.hidden=false;el.removeAttribute('aria-hidden')});
+ await page.evaluate(()=>import('./voices-reader.mjs'));
+ await page.locator('#voicesConnect').waitFor();
  await page.locator('#voicesConnect').click(); await page.locator('.voices-card-cover').waitFor(); assert.equal(await page.evaluate(()=>window.__lhsAuthRequests),1,'LBE must send one auth request through the LHS broker');
  await page.locator('#voicesCard').click(); await page.locator('#voicesReader:not([hidden]) .voices-cover-image').waitFor(); assert.equal(media,5);
  await page.locator('#voicesReader [data-act=next]').click(); await page.locator('.voices-inner').waitFor();
