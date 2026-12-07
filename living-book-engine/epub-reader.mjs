@@ -1,4 +1,5 @@
 import { createDriveAuthorization } from './drive-auth.mjs';
+import { season2Book } from './season2-book.mjs';
 
 const EPUB_BOOKS = {
   act1: {
@@ -11,7 +12,8 @@ const EPUB_BOOKS = {
     // Bump this key when replacing the Drive EPUB so stale IndexedDB bytes are ignored.
     bookKey: 'vod-act2-mobile-v1-1', cacheKey: 'vod-act2-mobile-v1-4', cover: 'assets/act2-cover.jpg', title: 'Voices of Dawn — Act II',
     edition: 'ACT II · EPUB EDITION'
-  }
+  },
+  season2: season2Book
 };
 let activeBook = EPUB_BOOKS.act1;
 const positionKey = () => 'lhs.epub.position.' + activeBook.bookKey + '.html-v2';
@@ -120,6 +122,10 @@ style.textContent = [
   '.epub-font-panel button{min-width:40px;height:38px;padding:0 8px;font:600 14px system-ui,sans-serif}',
   '.epub-font-value{min-width:44px;text-align:center;color:#eadfca;font:12px system-ui,sans-serif}',
   '.epub-music-controls{display:flex;align-items:center;gap:7px;min-width:0;padding:5px 8px;background:#14211f;border-top:1px solid #394640}',
+  '.epub-music-controls[hidden]{display:none}',
+  '.epub-temporary-cover{position:absolute;inset:0;display:grid;place-items:center;padding:12px;text-align:center;font:600 16px/1.5 Georgia,serif;color:#e5c88d}',
+  '.epub-offline-link{display:inline-block;margin:0 0 12px 133px;color:#e5c88d;font:12px system-ui,sans-serif}',
+  '@media(max-width:760px){.epub-offline-link{margin-left:84px}}',
   '.epub-music-controls button{display:grid;place-items:center;flex:0 0 38px;width:38px;height:36px;padding:0!important;border-radius:8px;font:18px/1 system-ui,sans-serif!important}',
   '.epub-music-controls button:disabled{opacity:.4;cursor:default}',
   '.epub-music-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#eadfca;text-align:center;font:12px system-ui,sans-serif}',
@@ -138,7 +144,7 @@ document.head.append(style);
 function addShelfCard() {
   const shelf = $('.shelf');
   if (!shelf) return;
-  for (const book of [EPUB_BOOKS.act1, EPUB_BOOKS.act2]) {
+  for (const book of [EPUB_BOOKS.act1, EPUB_BOOKS.act2, EPUB_BOOKS.season2]) {
     const cardId = 'epubBookCard-' + book.id;
     let card = document.getElementById(cardId);
     let wrapper = document.getElementById(cardId + '-wrap');
@@ -152,7 +158,8 @@ function addShelfCard() {
         card.className = 'book-card epub-shelf-card';
         card.id = cardId;
         card.setAttribute('aria-describedby', cardId + '-status');
-        card.innerHTML = '<span class="card-cover" aria-hidden="true"><img class="epub-cover-image" src="./' + book.cover + '" alt=""><span class="card-spine"></span></span><span class="card-info"><span class="card-tag">MOBILE READING EDITION</span><strong></strong><span class="epub-card-status"></span><span class="card-meta"><span>Google Drive</span><span>·</span><span>EPUB</span></span><span class="resume-line">Open book <span aria-hidden="true">↗</span></span></span>';
+        const cover = book.cover ? '<img class="epub-cover-image" src="./' + book.cover + '" alt="">' : '<span class="epub-temporary-cover">破曉之聲 II<br>AFTERMATH</span>';
+        card.innerHTML = '<span class="card-cover" aria-hidden="true">' + cover + '<span class="card-spine"></span></span><span class="card-info"><span class="card-tag">MOBILE READING EDITION</span><strong></strong><span class="epub-card-status"></span><span class="card-meta"><span>Google Drive</span><span>·</span><span>EPUB</span></span><span class="resume-line">Open book <span aria-hidden="true">↗</span></span></span>';
       }
       wrapper.append(card);
       const clearButton = document.createElement('button');
@@ -178,6 +185,14 @@ function addShelfCard() {
         }
       });
       wrapper.append(clearButton);
+      if (book.pdfFileId) {
+        const link = document.createElement('a');
+        link.className = 'epub-offline-link';
+        link.href = 'https://drive.google.com/file/d/' + encodeURIComponent(book.pdfFileId) + '/view';
+        link.target = '_blank'; link.rel = 'noopener noreferrer';
+        link.textContent = 'Buka PDF di Google Drive';
+        wrapper.append(link);
+      }
       shelf.insertBefore(wrapper, shelf.querySelector('.privacy-note'));
     }
     card = wrapper.querySelector('#' + CSS.escape(cardId));
@@ -191,6 +206,8 @@ function addShelfCard() {
       card.dataset.epubOpenBound = 'true';
     }
   }
+  const count = shelf.querySelector('.shelf-count');
+  if (count) count.textContent = '03 BOOKS';
   // Keep the separate Voices reader connect prompt for the existing browser flow.
 }
 function createReader() {
@@ -546,6 +563,7 @@ async function saveCachedEpub(bytes) {
 }
 
 async function loadEpubBytes(onProgress) {
+  if (!activeBook.fileId) throw new Error('Season II is not configured. A private EPUB file reference is required from the LHS host.');
   try {
     const cached = await readCachedEpub();
     if (cached?.bytes) { onProgress?.({ phase: 'device' }); return { bytes: cached.bytes, source: 'device' }; }
@@ -853,7 +871,7 @@ function updateVodChapterProgressFromScroll() {
   epubTocIndex = currentIndex;
   const entry = epubToc[currentIndex];
   const chapter = parseVodChapterLabel(entry?.label);
-  if (chapter) recordVodChapterProgress(chapter);
+  if (chapter && activeBook.id !== season2Book.id) recordVodChapterProgress(chapter);
   syncVodMusicForChapter(chapter);
   const toc = $('#epubReader [data-epub-toc]');
   if (toc && entry) toc.value = entry.id;
@@ -1265,6 +1283,7 @@ async function openReader(book = EPUB_BOOKS.act1) {
   isLoading = true;
   showOnlyEpub();
   const view = createReader();
+  view.querySelector('.epub-music-controls').hidden = activeBook.id === season2Book.id;
   const cardStatus = $('#' + 'epubBookCard-' + activeBook.id + '-status');
   cardStatus.textContent = 'Loading EPUB…';
   setStatus('Checking for a saved EPUB on this device…');

@@ -1,0 +1,15 @@
+# Season II Act I integration — draft
+
+This branch prepares a distinct Indonesian reading edition through the existing EPUB reader. The host must inject `lhsSeason2PrivateConfig` with `epubFileId` and optionally `pdfFileId` before the module loads. Private file references, manuscript and image bytes are not committed to this public repository. If the configuration is absent the reader fails closed with a clear message. The LHS Drive broker supplies the access token. The existing EPUB cache, book-specific position key and reading UI are reused. A typographic card is used until a book cover is approved. Season I cache keys, positions, music unlock state and artwork are not reused for Season II.
+
+The authoritative edition is the 7-section Indonesian EPUB identified in the Project Checkpoint. Its checked source documents contain 143 image placements in canonical order. The EPUB is a presentation derivative with embedded compressed images; those occurrences are not independently fetched by original Drive asset IDs in the current reader.
+
+## Runtime contract and limitations
+
+The production shelf uses `epub-reader.mjs`, not the sample `book-manifest.json` renderer. The EPUB parser reads container.xml, OPF manifest/spine, navigation XHTML and referenced assets, then constructs a sandboxed document. It does not consume the project's heterogeneous source chapter manifests. It does not preserve or expose original page/block/sentence IDs, source vocabulary annotations or Unicode offsets. The reader exposes the Indonesian edition only; no Traditional Chinese, Pinyin, English or vocabulary completeness is asserted. No Season II audio is configured. The PDF link opens the private Drive item and is subject to the user's Google Drive authorization. EPUB progress and caching are separate from Season I, but a cached EPUB is subject to the same existing offline policy as the other books.
+
+**Not complete for release:** a manifest adapter preserving all stable IDs, per-asset Drive references, approved multilingual and vocabulary metadata, Unicode offsets, and authenticated Drive integration test are still required. The 143-image statement is source EPUB coverage, not a claim that the runtime has validated each asset against its original Drive ID. The application must not be merged or deployed on the strength of this preview alone.
+
+## Source manifest status
+
+Drive manifests are authoritative; no historical version fields are rewritten. CH03 and CH04 v1.0 release status is established by the owner authorization and release record, not by changing their legacy internal fields. CH01's located historical manifest contains six assets while its final reader contains twelve image placements; its correspondence to the final release remains unresolved. CH02's located manifest is historical. Final manifest references for the remaining chapters and A1E are in the private Project Checkpoint and Canon Lock Report. This branch does not parse these manifests. Source reports remain the authority for approved language and visual availability.
