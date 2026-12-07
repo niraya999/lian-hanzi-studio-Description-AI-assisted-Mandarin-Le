@@ -17,3 +17,11 @@ Drive manifests are authoritative; no historical version fields are rewritten. C
 ## Existing CI failures against main
 
 The baseline `main` source does not contain the timezone literal required by `LHS Build Preview`. The `Living Book Engine Preview` smoke test tries to click `#bookCard`, which `main` already marks `hidden`. The `Voices of Dawn Drive Reader` test waits for `#voicesConnect`, but `main` does not load `voices-reader.mjs` in the reader index. These observations compare unchanged baseline files to the failing test expectations; they do not establish that other behavior is correct. None of the tests was disabled, skipped, or weakened.
+
+## Limited pilot release gates
+
+The limited release is the Indonesian EPUB only. Stable source IDs and multilingual/lesson layers remain outside this pilot. The visibility flag is not access control: Google Drive ACLs decide who may retrieve the registry and book. Sign in with the existing Drive flow on LHS Home, using the pilot query on Home so the embedded reader inherits visibility. Exact private file IDs are never published.
+
+Season II progress and chapter bookmarks are scoped by verified Drive account, book key and approved EPUB checksum. The previous unscoped pilot position is intentionally not migrated. The embedded frame blocks external resource loads for Season II, and closes the private reader on an LHS Drive disconnect. A reconnect is required to use even a previously cached copy. Season I storage keys remain unchanged.
+
+Production host confirmed: GitHub Pages, `main` branch root, `github-pages` environment, custom domain `lhs.installindonesia.org`. The separate 'Validate Lian Hanzi Studio Site' workflow does not publish. If this change needs rollback, submit a revert of the merged PR through the supported repository workflow, preserve unrelated later changes, and verify the resulting Pages deployment and service-worker/cache generation change. Do not force-push or change DNS. The service-worker browser test covers forward and reverse cache migration in an isolated browser, not an actual production revert.

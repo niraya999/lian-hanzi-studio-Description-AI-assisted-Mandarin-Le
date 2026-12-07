@@ -3,7 +3,9 @@
 import { chromium } from 'playwright';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { createServer } from 'node:http';
 import JSZip from 'jszip';
 
 const fixture = process.env.SEASON2_EPUB;
@@ -19,7 +21,19 @@ async function syntheticFixture() {
   labels.forEach((s,i) => zip.file(`EPUB/ch${i}.xhtml`, `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Synthetic</title></head><body><h1>${s}</h1><p>Sample only.</p>${'<img src="tiny.png" alt=""/>'.repeat(i===0?23:20)}</body></html>`));
   return zip.generateAsync({ type: 'nodebuffer' });
 }
-const bytes = fixture ? await readFile(fixture) : await syntheticFixture();
+const bytes = fixture ? undefined : await syntheticFixture();
+const fixtureSize = fixture ? (await stat(fixture)).size : 0;
+let fixtureServer;
+if (fixture) {
+  fixtureServer = createServer((_req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Headers', 'authorization');
+    if (_req.method === 'OPTIONS') return res.writeHead(204).end();
+    res.writeHead(200, {'Content-Type':'application/epub+zip','Content-Length':fixtureSize});
+    createReadStream(fixture).pipe(res);
+  });
+  await new Promise(resolve => fixtureServer.listen(0, '127.0.0.1', resolve));
+}
 const require = createRequire(import.meta.url);
 const jszip = require.resolve('jszip/dist/jszip.min.js');
 const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}) });
@@ -44,7 +58,12 @@ try {
     if (r.request().url().includes('/mock-registry?fields=')) return r.fulfill({ json: { id: 'mock-registry', name: 'LHS-VoiceOfDawn-S02-ActI-Private-Registry-v1.json', mimeType: 'application/json', trashed: false } });
     if (r.request().url().includes('/mock-registry?')) return r.fulfill({ json: { schemaVersion: 1, bookId: 'voices-of-dawn-s02', edition: 'act1-id-v1', epubFileId: 'mock-season2-epub', pdfFileId: 'mock-season2-pdf', epubMd5: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } });
     if (r.request().url().includes('mock-season2-epub') && r.request().url().includes('alt=media')) {
-      downloads++; return r.fulfill({ status: 200, contentType: 'application/epub+zip', body: bytes });
+      downloads++;
+      if (fixtureServer) return r.fulfill({ status: 302, headers: {
+        location: 'http://127.0.0.1:' + fixtureServer.address().port + '/fixture.epub',
+        'access-control-allow-origin': '*'
+      }});
+      return r.fulfill({ status: 200, contentType: 'application/epub+zip', body: bytes });
     }
     if (r.request().url().includes('mock-season2-epub')) return denyAccess ? r.fulfill({ status: 403 }) : r.fulfill({ json: { id: 'mock-season2-epub', mimeType: 'application/epub+zip', md5Checksum: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } });
     return r.fulfill({ status: 404, body: 'Not a configured mock.' });
@@ -66,11 +85,29 @@ try {
   assert.equal(await page.locator('#epubReader .epub-music-controls').isVisible(), false);
   const frame = page.frameLocator('[data-epub-frame]');
   assert.equal(await frame.locator('img').count(), 143);
+  assert.equal(await frame.locator('meta[http-equiv="Content-Security-Policy"]').count(), 1);
+  assert.ok(await page.locator('#epubReader .epub-controls').evaluate(nav => nav.scrollWidth <= nav.clientWidth + 2),
+    'Mobile reader controls must fit without horizontal overflow');
+  if (fixture) {
+    // Force lazy illustrations to decode only in this local real-EPUB test.
+    const decoded = await frame.locator('img').evaluateAll(async images => {
+      let count = 0;
+      for (const image of images) {
+        image.loading = 'eager';
+        try { await image.decode(); if (image.naturalWidth > 0) count++; } catch {}
+      }
+      return count;
+    });
+    assert.equal(decoded, 143, 'All genuine EPUB illustrations must decode');
+  }
   const option = await select.locator('option').evaluateAll((opts) => opts.find(o => o.textContent.includes('Bab 4 —'))?.value);
   assert.ok(option); await select.selectOption(option);
   await page.waitForTimeout(500);
   assert.equal(await page.evaluate(() => localStorage.getItem('lhs.vod.music.chapterProgress.v1')), '4');
   assert.equal(downloads, 1);
+  const bookmark = page.locator('[data-epub-bookmark]');
+  await bookmark.click();
+  assert.equal(await bookmark.getAttribute('aria-pressed'), 'true');
   await page.screenshot({ path: '/tmp/season2-reader-mobile.png' });
   await page.locator('#epubReader [data-epub-back]').click();
   await page.locator('#epubBookCard-voices-of-dawn-s02').click();
@@ -96,11 +133,20 @@ try {
   await page.locator('#epubBookCard-voices-of-dawn-s02').click();
   await page.locator('#epubReader [data-epub-status]').waitFor({ state: 'hidden', timeout: 120000 });
   assert.equal(downloads, 2, 'A different authorized account must not reuse the first account cache');
+  assert.notEqual(await select.inputValue(), option, 'Another account must not inherit the original reading position');
+  await select.selectOption(option);
+  assert.equal(await bookmark.getAttribute('aria-pressed'), 'false', 'Another account must not inherit the original bookmark');
   await page.locator('#epubReader [data-epub-back]').click();
   accountId = 'mock-account';
   await page.locator('#epubBookCard-voices-of-dawn-s02').click();
   await page.locator('#epubReader [data-epub-status]').waitFor({ state: 'hidden', timeout: 120000 });
   assert.equal(downloads, 2, 'Returning to the first account should reuse its own cache');
+  assert.equal(await select.inputValue(), option, 'Original account must resume its own chapter');
+  assert.equal(await bookmark.getAttribute('aria-pressed'), 'true', 'Original account must retain its own bookmark');
   assert.deepEqual(errors, []);
   console.log(`PASS: mocked Drive with ${fixture ? 'supplied' : 'synthetic'} EPUB, 7-section navigation, 143 images, mobile, resume and isolated Season I progress`);
-} finally { await browser.close(); }
+} finally {
+  await browser.close();
+  fixtureServer?.closeAllConnections();
+  fixtureServer?.close();
+}
