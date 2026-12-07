@@ -1,4 +1,4 @@
-// The host must inject private file IDs; public source control must not contain them.
+// Private file references are resolved from the owner's Drive at runtime.
 export function createSeason2Book(config = {}) { return Object.freeze({
   id: 'voices-of-dawn-s02',
   bookKey: 'voices-of-dawn-s02-act1-id-v1',
@@ -18,4 +18,4 @@ export function createSeason2Book(config = {}) { return Object.freeze({
     { id: 'VOD-S02-A1E', title: '留白之間' }
   ])
 }); }
-export const season2Book = createSeason2Book(globalThis.lhsSeason2PrivateConfig);
+export const season2Book = createSeason2Book();

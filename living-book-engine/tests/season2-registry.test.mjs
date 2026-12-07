@@ -1,0 +1,25 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { resolveSeason2Registry } from '../season2-registry.mjs';
+const session = { token: 'mock-token', accountId: 'mock-account' };
+const md5 = 'a'.repeat(32);
+const registry = { schemaVersion: 1, bookId: 'voices-of-dawn-s02', edition: 'act1-id-v1', epubFileId: 'mock-epub', epubMd5: md5 };
+function mock({ list = { files: [{ id: 'mock-registry' }] }, content = registry, meta = { id: 'mock-epub', mimeType: 'application/epub+zip', md5Checksum: md5 }, status = 200 } = {}) {
+  return async (url, opts) => {
+    assert.equal(opts.headers.Authorization, 'Bearer mock-token');
+    if (status !== 200) return new Response('', { status });
+    const payload = url.includes('/mock-registry?') ? content : url.includes('/mock-epub?') ? meta : list;
+    return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+}
+test('resolves an approved, account-scoped Drive registry', async () => {
+  const result = await resolveSeason2Registry({ session, fetchImpl: mock() });
+  assert.deepEqual(result, { epubFileId: 'mock-epub', pdfFileId: '', version: md5, accountId: 'mock-account' });
+});
+test('rejects missing, ambiguous, invalid, changed, or unauthorized registries', async () => {
+  await assert.rejects(resolveSeason2Registry({ session, fetchImpl: mock({ list: { files: [] } }) }), /not found uniquely/);
+  await assert.rejects(resolveSeason2Registry({ session, fetchImpl: mock({ list: { files: [{ id:'a' }, { id:'b' }] } }) }), /not found uniquely/);
+  await assert.rejects(resolveSeason2Registry({ session, fetchImpl: mock({ content: { ...registry, bookId: 'other' } }) }), /invalid format/);
+  await assert.rejects(resolveSeason2Registry({ session, fetchImpl: mock({ meta: { id: 'mock-epub', mimeType: 'application/epub+zip', md5Checksum: 'b'.repeat(32) } }) }), /no longer matches/);
+  await assert.rejects(resolveSeason2Registry({ session, fetchImpl: mock({ status: 403 }) }), e => e.code === 'AUTH_REQUIRED' && e.status === 403);
+});

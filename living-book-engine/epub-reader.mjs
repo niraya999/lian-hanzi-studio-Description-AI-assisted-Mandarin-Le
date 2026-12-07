@@ -1,5 +1,6 @@
 import { createDriveAuthorization } from './drive-auth.mjs';
 import { season2Book } from './season2-book.mjs';
+import { resolveSeason2Registry } from './season2-registry.mjs';
 
 const EPUB_BOOKS = {
   act1: {
@@ -125,6 +126,7 @@ style.textContent = [
   '.epub-music-controls[hidden]{display:none}',
   '.epub-temporary-cover{position:absolute;inset:0;display:grid;place-items:center;padding:12px;text-align:center;font:600 16px/1.5 Georgia,serif;color:#e5c88d}',
   '.epub-offline-link{display:inline-block;margin:0 0 12px 133px;color:#e5c88d;font:12px system-ui,sans-serif}',
+  '.epub-offline-link[hidden]{display:none}',
   '@media(max-width:760px){.epub-offline-link{margin-left:84px}}',
   '.epub-music-controls button{display:grid;place-items:center;flex:0 0 38px;width:38px;height:36px;padding:0!important;border-radius:8px;font:18px/1 system-ui,sans-serif!important}',
   '.epub-music-controls button:disabled{opacity:.4;cursor:default}',
@@ -172,7 +174,8 @@ function addShelfCard() {
         if (!window.confirm('Remove the saved offline copy of "' + book.title + '"? Other books and the reading position will stay unchanged.')) return;
         clearButton.disabled = true;
         try {
-          const removed = await clearCachedEpub(book);
+          const scopedBook = book.id === season2Book.id ? await resolvePrivateBook() : book;
+          const removed = await clearCachedEpub(scopedBook);
           const status = document.getElementById(cardId + '-status');
           if (status) status.textContent = removed
             ? 'Offline copy removed. It will download again when opened.'
@@ -185,10 +188,10 @@ function addShelfCard() {
         }
       });
       wrapper.append(clearButton);
-      if (book.pdfFileId) {
+      if (book.id === season2Book.id) {
         const link = document.createElement('a');
         link.className = 'epub-offline-link';
-        link.href = 'https://drive.google.com/file/d/' + encodeURIComponent(book.pdfFileId) + '/view';
+        link.hidden = true;
         link.target = '_blank'; link.rel = 'noopener noreferrer';
         link.textContent = 'Buka PDF di Google Drive';
         wrapper.append(link);
@@ -500,6 +503,17 @@ async function loadEpubScript() {
 const EPUB_DB = 'lhs-epub-offline-v1';
 const EPUB_STORE = 'books';
 
+async function resolvePrivateBook() {
+  let session;
+  // Re-read the broker session so an account switch cannot reuse a previous identity.
+  auth.clear();
+  try { session = await auth.getAccessToken(); }
+  catch (error) { if (error.code !== 'AUTH_REQUIRED') throw error; session = await auth.connect(); }
+  const registry = await resolveSeason2Registry({ session });
+  return { ...season2Book, fileId: registry.epubFileId, pdfFileId: registry.pdfFileId,
+    cacheKey: JSON.stringify([season2Book.bookKey, registry.accountId, registry.version]) };
+}
+
 function openEpubCache() {
   return new Promise((resolve, reject) => {
     if (!globalThis.indexedDB) return reject(new Error('IndexedDB is unavailable.'));
@@ -535,7 +549,7 @@ async function clearCachedEpub(book) {
       request.onsuccess = () => {
         const cursor = request.result;
         if (!cursor) return;
-        if (cursor.value?.fileId === book.fileId) {
+        if (book.id === season2Book.id ? cursor.value?.key === book.cacheKey : cursor.value?.fileId === book.fileId) {
           cursor.delete();
           removed += 1;
         }
@@ -563,7 +577,7 @@ async function saveCachedEpub(bytes) {
 }
 
 async function loadEpubBytes(onProgress) {
-  if (!activeBook.fileId) throw new Error('Season II is not configured. A private EPUB file reference is required from the LHS host.');
+  if (!activeBook.fileId) throw new Error('The private Season II EPUB reference is unavailable.');
   try {
     const cached = await readCachedEpub();
     if (cached?.bytes) { onProgress?.({ phase: 'device' }); return { bytes: cached.bytes, source: 'device' }; }
@@ -1295,6 +1309,15 @@ async function openReader(book = EPUB_BOOKS.act1) {
     });
   };
   try {
+    if (book.id === season2Book.id) {
+      setStatus('Checking the private Season II registry and Drive access…');
+      activeBook = await resolvePrivateBook();
+      const link = document.querySelector('#epubBookCard-' + CSS.escape(season2Book.id) + '-wrap .epub-offline-link');
+      if (link && activeBook.pdfFileId) {
+        link.href = 'https://drive.google.com/file/d/' + encodeURIComponent(activeBook.pdfFileId) + '/view';
+        link.hidden = false;
+      }
+    }
     const [loaded] = await Promise.all([loadEpubBytes(updateDownloadStatus), loadEpubScript()]);
     if (view.hidden) return;
     setStatus(loaded.source === 'device' ? 'Preparing the saved EPUB…' : 'Download complete. Preparing the book…', {
