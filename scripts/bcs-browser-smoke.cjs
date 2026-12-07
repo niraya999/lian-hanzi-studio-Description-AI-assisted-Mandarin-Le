@@ -9,7 +9,10 @@ const assert = require('node:assert/strict');
     await page.goto('http://127.0.0.1:8765/', { waitUntil: 'domcontentloaded' });
     // Verify the actual Home gear Browse click handler runs on mobile, without Google OAuth.
     await page.locator('#hub .hub-card-more').first().click();
-    await page.locator('.hub-card-dialog').waitFor({ state: 'visible' });
+    await page.locator('.hub-card-dialog').waitFor({ state: 'visible' }).catch(async error => {
+      console.error('Home settings diagnostic:', JSON.stringify({ errors, state: await page.locator('#hub .hub-card-more').first().evaluate(el => ({ html: el.outerHTML, handler: typeof el.onclick, connected: el.isConnected })), dialogs: await page.locator('dialog').count() }));
+      throw error;
+    });
     await page.locator('.hub-card-dialog').getByRole('button', { name: 'Apply to this device' }).waitFor({ state: 'visible' });
     assert.equal(await page.locator('.hub-card-dialog').getByRole('button', { name: 'Apply to this device' }).isVisible(), true);
     assert.equal(await page.locator('.hub-card-dialog').getByRole('button', { name: 'Reset local image' }).isVisible(), true);
