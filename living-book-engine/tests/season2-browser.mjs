@@ -27,6 +27,7 @@ const errors = [];
 let downloads = 0;
 let denyAccess = false;
 let failDiscovery = false;
+let accountId = 'mock-account';
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
   const page = await context.newPage();
@@ -38,7 +39,7 @@ try {
   });
   await page.route('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', r => r.fulfill({ path: jszip, contentType: 'application/javascript' }));
   await page.route('https://www.googleapis.com/**', r => {
-    if (r.request().url().includes('/about?')) return r.fulfill({ json: { user: { permissionId: 'mock-account' } } });
+    if (r.request().url().includes('/about?')) return r.fulfill({ json: { user: { permissionId: accountId } } });
     if (r.request().url().includes('/files?')) return r.fulfill({ json: { files: failDiscovery ? [] : [{ id: 'mock-registry' }] } });
     if (r.request().url().includes('/mock-registry?fields=')) return r.fulfill({ json: { id: 'mock-registry', name: 'LHS-VoiceOfDawn-S02-ActI-Private-Registry-v1.json', mimeType: 'application/json', trashed: false } });
     if (r.request().url().includes('/mock-registry?')) return r.fulfill({ json: { schemaVersion: 1, bookId: 'voices-of-dawn-s02', edition: 'act1-id-v1', epubFileId: 'mock-season2-epub', pdfFileId: 'mock-season2-pdf', epubMd5: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } });
@@ -90,6 +91,16 @@ try {
   await page.locator('#epubBookCard-voices-of-dawn-s02').click();
   await page.locator('#epubReader [data-epub-status]').waitFor({ state: 'hidden', timeout: 120000 });
   assert.equal(downloads, 1, 'Validated manual registry selection should reuse the same account cache');
+  await page.locator('#epubReader [data-epub-back]').click();
+  failDiscovery = false; accountId = 'other-mock-account';
+  await page.locator('#epubBookCard-voices-of-dawn-s02').click();
+  await page.locator('#epubReader [data-epub-status]').waitFor({ state: 'hidden', timeout: 120000 });
+  assert.equal(downloads, 2, 'A different authorized account must not reuse the first account cache');
+  await page.locator('#epubReader [data-epub-back]').click();
+  accountId = 'mock-account';
+  await page.locator('#epubBookCard-voices-of-dawn-s02').click();
+  await page.locator('#epubReader [data-epub-status]').waitFor({ state: 'hidden', timeout: 120000 });
+  assert.equal(downloads, 2, 'Returning to the first account should reuse its own cache');
   assert.deepEqual(errors, []);
   console.log(`PASS: mocked Drive with ${fixture ? 'supplied' : 'synthetic'} EPUB, 7-section navigation, 143 images, mobile, resume and isolated Season I progress`);
 } finally { await browser.close(); }
