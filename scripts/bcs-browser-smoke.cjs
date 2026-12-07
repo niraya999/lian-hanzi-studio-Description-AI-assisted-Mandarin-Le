@@ -76,7 +76,9 @@ const assert = require('node:assert/strict');
       window.lhsBcsGallery.refresh();
     });
     assert.equal(await desktop.getByRole('button', { name: 'Testing' }).count(), 0, 'Non-deity collections must be excluded');
+    await desktop.getByRole('button', { name: 'Green Tara', exact: true }).scrollIntoViewIfNeeded();
     await desktop.locator('#bcsGallery .dg-cover img').first().waitFor();
+    await desktop.getByRole('button', { name: 'Nested Deity' }).scrollIntoViewIfNeeded();
     await desktop.getByRole('button', { name: 'Nested Deity' }).locator('img').waitFor();
     // Cache must survive a gallery refresh without downloading artwork again.
     const beforeRefresh = await desktop.evaluate(() => window.__bcsBlobCalls);
