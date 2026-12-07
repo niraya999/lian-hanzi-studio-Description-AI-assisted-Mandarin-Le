@@ -13,7 +13,7 @@ const fs = require('node:fs');
     page.on('framenavigated', frame => { if (frame === page.mainFrame()) diagnostics.navigations.push(frame.url()); });
   };
   try {
-    traceContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    traceContext = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
     await traceContext.tracing.start({ screenshots: true, snapshots: true, sources: true });
     const page = await traceContext.newPage();
     diagnosticPage = page;
