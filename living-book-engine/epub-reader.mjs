@@ -146,7 +146,11 @@ document.head.append(style);
 function addShelfCard() {
   const shelf = $('.shelf');
   if (!shelf) return;
-  for (const book of [EPUB_BOOKS.act1, EPUB_BOOKS.act2, EPUB_BOOKS.season2]) {
+  // This switch controls discovery only. Google Drive permissions authorize the book.
+  const pilotEnabled = new URLSearchParams(window.location.search).get('season2Pilot') === '1';
+  const books = [EPUB_BOOKS.act1, EPUB_BOOKS.act2];
+  if (pilotEnabled) books.push(EPUB_BOOKS.season2);
+  for (const book of books) {
     const cardId = 'epubBookCard-' + book.id;
     let card = document.getElementById(cardId);
     let wrapper = document.getElementById(cardId + '-wrap');
@@ -227,7 +231,7 @@ function addShelfCard() {
     }
   }
   const count = shelf.querySelector('.shelf-count');
-  if (count) count.textContent = '03 BOOKS';
+  if (count) count.textContent = String(books.length).padStart(2, '0') + ' BOOKS';
   // Keep the separate Voices reader connect prompt for the existing browser flow.
 }
 function createReader() {
