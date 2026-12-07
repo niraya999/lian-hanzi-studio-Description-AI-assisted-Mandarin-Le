@@ -122,6 +122,7 @@ style.textContent = [
   '.epub-controls{display:flex;align-items:center;justify-content:center;gap:18px;padding:10px 14px max(10px,env(safe-area-inset-bottom));background:#182522;border-top:1px solid #394640;font:14px system-ui,sans-serif}',
   '.epub-location{min-width:110px;text-align:center;color:#c8c1b3}',
   '.epub-toolbar{display:none}',
+  '@media(max-width:520px){.epub-view[data-private-edition] .epub-controls{flex-wrap:wrap}}',
   '.epub-controls{gap:clamp(3px,1vw,10px);flex-wrap:nowrap;min-width:0;padding:8px max(6px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left))}',
   '.epub-controls button,.epub-toc-button{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;padding:0;border:1px solid #4b5b52;border-radius:8px;background:#263630;color:inherit;font:20px/1 system-ui,sans-serif;cursor:pointer}',
   '.epub-toc-button{position:relative;overflow:hidden}',
@@ -1393,6 +1394,7 @@ async function openReader(book = EPUB_BOOKS.act1) {
   isLoading = true;
   showOnlyEpub();
   const view = createReader();
+  view.toggleAttribute('data-private-edition', activeBook.id === season2Book.id);
   view.querySelector('.epub-music-controls').hidden = activeBook.id === season2Book.id;
   syncSeason2Bookmarks();
   const privatePdf = book.id === season2Book.id

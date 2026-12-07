@@ -86,8 +86,12 @@ try {
   const frame = page.frameLocator('[data-epub-frame]');
   assert.equal(await frame.locator('img').count(), 143);
   assert.equal(await frame.locator('meta[http-equiv="Content-Security-Policy"]').count(), 1);
-  assert.ok(await page.locator('#epubReader .epub-controls').evaluate(nav => nav.scrollWidth <= nav.clientWidth + 2),
-    'Mobile reader controls must fit without horizontal overflow');
+  for (const width of [390, 412, 360, 320]) {
+    await page.setViewportSize({width, height:844});
+    assert.ok(await page.locator('#epubReader .epub-controls').evaluate(nav => nav.scrollWidth <= nav.clientWidth + 2),
+      'Mobile reader controls must fit without horizontal overflow at ' + width + 'px');
+  }
+  await page.setViewportSize({width:390, height:844});
   if (fixture) {
     // Force lazy illustrations to decode only in this local real-EPUB test.
     const decoded = await frame.locator('img').evaluateAll(async images => {
