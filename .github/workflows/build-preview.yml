@@ -74,7 +74,7 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Browser smoke test (mobile viewport)
         run: |
-          npm install --no-save playwright
+          npm install --no-save playwright@1.65.2
           npx playwright install --with-deps chromium
           python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/lhs-http.log 2>&1 &
           node scripts/bcs-browser-smoke.cjs
@@ -87,6 +87,9 @@ jobs:
           path: |
             /tmp/lhs-bcs-mobile.png
             /tmp/lhs-bcs-desktop.png
+            /tmp/lhs-bcs-failure.png
+            /tmp/lhs-bcs-diagnostic.json
+            /tmp/lhs-bcs-trace.zip
           if-no-files-found: warn
       - name: Stage build artifact and embed source commit
         run: |

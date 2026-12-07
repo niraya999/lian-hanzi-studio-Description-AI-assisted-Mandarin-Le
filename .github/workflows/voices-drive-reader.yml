@@ -17,7 +17,7 @@ jobs:
         run: node --test living-book-engine/tests/engine.test.mjs living-book-engine/tests/drive-auth.test.mjs living-book-engine/tests/drive-assets.test.mjs living-book-engine/tests/chapter-document.test.mjs living-book-engine/tests/voices-prologue.test.mjs
       - name: Install Playwright
         run: |
-          npm install --no-save playwright
+          npm install --no-save playwright@1.65.2
           npx playwright install --with-deps chromium
       - name: Test browser with mocked Drive responses
         env:

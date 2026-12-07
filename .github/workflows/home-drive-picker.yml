@@ -15,7 +15,7 @@ jobs:
           node-version: 22
       - name: Install Playwright
         run: |
-          npm install --no-save playwright
+          npm install --no-save playwright@1.65.2
           npx playwright install --with-deps chromium
       - name: Run Home Drive OAuth regression
         run: |

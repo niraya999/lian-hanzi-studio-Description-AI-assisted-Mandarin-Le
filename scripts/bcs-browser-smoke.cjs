@@ -1,11 +1,24 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 (async () => {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.LHS_CHROMIUM_PATH || undefined, args: ['--no-sandbox'] });
+  const diagnostics = { pageErrors: [], consoleErrors: [], failedRequests: [], navigations: [] };
+  let traceContext;
+  let diagnosticPage;
+  const attachDiagnostics = page => {
+    page.on('pageerror', error => diagnostics.pageErrors.push(error.message));
+    page.on('console', message => { if (message.type() === 'error') diagnostics.consoleErrors.push(message.text()); });
+    page.on('requestfailed', request => diagnostics.failedRequests.push({ url: request.url(), error: request.failure()?.errorText }));
+    page.on('framenavigated', frame => { if (frame === page.mainFrame()) diagnostics.navigations.push(frame.url()); });
+  };
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    const errors = [];
-    page.on('pageerror', e => errors.push(e.message));
+    traceContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await traceContext.tracing.start({ screenshots: true, snapshots: true, sources: true });
+    const page = await traceContext.newPage();
+    diagnosticPage = page;
+    attachDiagnostics(page);
+    const errors = diagnostics.pageErrors;
     await page.goto('http://127.0.0.1:8765/', { waitUntil: 'domcontentloaded' });
     // Verify the actual Home gear Browse click handler runs on mobile, without Google OAuth.
     await page.locator('#hub .hub-card-more').first().click();
@@ -47,7 +60,10 @@ const assert = require('node:assert/strict');
     }
     assert.deepEqual(errors, [], 'Unexpected browser errors');
     await page.screenshot({ path: '/tmp/lhs-bcs-mobile.png', fullPage: true });
-    const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const desktop = await traceContext.newPage();
+    await desktop.setViewportSize({ width: 1440, height: 900 });
+    diagnosticPage = desktop;
+    attachDiagnostics(desktop);
     const navigations = [];
     desktop.on('framenavigated', frame => {
       if (frame === desktop.mainFrame()) navigations.push(frame.url());
@@ -74,9 +90,14 @@ const assert = require('node:assert/strict');
       window.lhsBcsDrive.connected = () => true;
       window.lhsBcsDrive.identity = async () => 'smoke@example.com';
       window.__bcsBlobCalls = 0;
-      window.lhsBcsDrive.list = async id => folders[id === '16E4O7n0oVTVOXqXg4ff_Vz6TxK-qdJv1' ? 'root' : id] || [];
+      window.__lhsBcsSmoke = { mockInitialized: true, mockListCalls: [], refreshCompleted: false };
+      const listMock = async id => { window.__lhsBcsSmoke.mockListCalls.push(id); return folders[id === '16E4O7n0oVTVOXqXg4ff_Vz6TxK-qdJv1' ? 'root' : id] || []; };
+      window.lhsBcsDrive.list = listMock;
       window.lhsBcsDrive.blob = async id => { window.__bcsBlobCalls++; return id === 'text1' ? new Blob(['Tara research notes'], {type:'text/plain'}) : new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="green"/></svg>'], {type:'image/svg+xml'}); };
-      window.lhsBcsGallery.refresh();
+      window.lhsBcsGallery.refresh().then(() => {
+        window.__lhsBcsSmoke.refreshCompleted = true;
+        window.__lhsBcsSmoke.renderedCards = [...document.querySelectorAll('#bcsGallery .dg-card')].map(card => card.getAttribute('aria-label'));
+      });
     });
     assert.equal(await desktop.getByRole('button', { name: 'Testing' }).count(), 0, 'Non-deity collections must be excluded');
     await desktop.getByRole('button', { name: 'Green Tara', exact: true }).scrollIntoViewIfNeeded();
@@ -116,5 +137,23 @@ const assert = require('node:assert/strict');
     await desktop.screenshot({ path: '/tmp/lhs-bcs-desktop.png', fullPage: true });
 
     console.log('Mobile and desktop BCS navigation smoke tests passed');
-  } finally { await browser.close(); }
+  } catch (error) {
+    if (diagnosticPage) {
+      try {
+        await diagnosticPage.screenshot({ path: '/tmp/lhs-bcs-failure.png', fullPage: true });
+        const state = await diagnosticPage.evaluate(() => ({
+          url: location.href, readyState: document.readyState, title: document.title,
+          mock: window.__lhsBcsSmoke || null,
+          drive: { exists: !!window.lhsBcsDrive, connected: typeof window.lhsBcsDrive?.connected === 'function' ? window.lhsBcsDrive.connected() : null, listType: typeof window.lhsBcsDrive?.list },
+          gallery: { exists: !!document.querySelector('#bcsGallery'), hidden: document.querySelector('#bcsGallery')?.hidden ?? null, visible: !!document.querySelector('#bcsGallery') && !!document.querySelector('#bcsGallery').getClientRects().length, cardCount: document.querySelectorAll('#bcsGallery .dg-card').length, labels: [...document.querySelectorAll('#bcsGallery .dg-card')].map(card => card.getAttribute('aria-label')) },
+          bcs: { rootHidden: document.querySelector('#bcsRoot')?.hidden ?? null, body: document.body.innerHTML.slice(0, 60000) }
+        }));
+        fs.writeFileSync('/tmp/lhs-bcs-diagnostic.json', JSON.stringify({ error: { name: error.name, message: error.message, stack: error.stack }, diagnostics, state }, null, 2));
+      } catch (captureError) { console.error('Diagnostic capture failed:', captureError.message); }
+    }
+    throw error;
+  } finally {
+    if (traceContext) await traceContext.tracing.stop({ path: '/tmp/lhs-bcs-trace.zip' }).catch(error => console.error('Trace capture failed:', error.message));
+    await browser.close();
+  }
 })().catch(err => { console.error(err); process.exitCode = 1; });
