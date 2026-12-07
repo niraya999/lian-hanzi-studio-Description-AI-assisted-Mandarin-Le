@@ -1,0 +1,27 @@
+# Season II Act I integration — draft
+
+This branch prepares a distinct Indonesian reading edition through the existing EPUB reader. After login via the LHS Drive broker, the reader locates an owner-controlled private JSON registry by its fixed name using Drive `files.list`, reads it with the same access token and verifies EPUB MIME and MD5 against authenticated Drive metadata. If discovery fails, the owner can register the private registry's Drive link on the bookshelf; the selection is validated with Drive and saved in local browser storage separately for each account. No private file references, manuscript or image bytes are committed to this public repository. Missing, ambiguous, invalid or unauthorized registries fail closed. The Season II cache key includes the Drive account ID and registered file version, and the reader rechecks Drive access before using cached bytes. A typographic card is used until a book cover is approved. Season I cache keys, positions, music unlock state and artwork are not reused for Season II. Unlike the older EPUB cache, Season II requires an active Drive authorization to reopen cached data.
+
+The authoritative edition is the 7-section Indonesian EPUB identified in the Project Checkpoint. Its checked source documents contain 143 image placements in canonical order. The EPUB is a presentation derivative with embedded compressed images; those occurrences are not independently fetched by original Drive asset IDs in the current reader.
+
+## Runtime contract and limitations
+
+The production shelf uses `epub-reader.mjs`, not the sample `book-manifest.json` renderer. The EPUB parser reads container.xml, OPF manifest/spine, navigation XHTML and referenced assets, then constructs a sandboxed document. It does not consume the project's heterogeneous source chapter manifests. It does not preserve or expose original page/block/sentence IDs, source vocabulary annotations or Unicode offsets. The reader exposes the Indonesian edition only; no Traditional Chinese, Pinyin, English or vocabulary completeness is asserted. No Season II audio is configured. The PDF link opens the private Drive item and is subject to the user's Google Drive authorization. EPUB progress and caching are separate from Season I; cached Season II bytes require renewed authorization and file metadata validation before use.
+
+**Not complete for release:** a manifest adapter preserving all stable IDs, per-asset Drive references, approved multilingual and vocabulary metadata, Unicode offsets, and a live authenticated LHS browser test are still required. The 143-image statement is source EPUB coverage, not a claim that the runtime has validated each asset against its original Drive ID. The application must not be merged or deployed on the strength of this preview alone.
+
+## Source manifest status
+
+Drive manifests are authoritative; no historical version fields are rewritten. CH03 and CH04 v1.0 release status is established by the owner authorization and release record, not by changing their legacy internal fields. CH01's located historical manifest contains six assets while its final reader contains twelve image placements; its correspondence to the final release remains unresolved. CH02's located manifest is historical. Final manifest references for the remaining chapters and A1E are in the private Project Checkpoint and Canon Lock Report. This branch does not parse these manifests. Source reports remain the authority for approved language and visual availability.
+
+## Existing CI failures against main
+
+The baseline `main` source does not contain the timezone literal required by `LHS Build Preview`. The `Living Book Engine Preview` smoke test tries to click `#bookCard`, which `main` already marks `hidden`. The `Voices of Dawn Drive Reader` test waits for `#voicesConnect`, but `main` does not load `voices-reader.mjs` in the reader index. These observations compare unchanged baseline files to the failing test expectations; they do not establish that other behavior is correct. None of the tests was disabled, skipped, or weakened.
+
+## Limited pilot release gates
+
+The limited release is the Indonesian EPUB only. Stable source IDs and multilingual/lesson layers remain outside this pilot. The visibility flag is not access control: Google Drive ACLs decide who may retrieve the registry and book. Sign in with the existing Drive flow on LHS Home, using the pilot query on Home so the embedded reader inherits visibility. Exact private file IDs are never published.
+
+Season II progress and chapter bookmarks are scoped by verified Drive account, book key and approved EPUB checksum. The previous unscoped pilot position is intentionally not migrated. The embedded frame blocks external resource loads for Season II, and closes the private reader on an LHS Drive disconnect. A reconnect is required to use even a previously cached copy. Season I storage keys remain unchanged.
+
+Production host confirmed: GitHub Pages, `main` branch root, `github-pages` environment, custom domain `lhs.installindonesia.org`. The separate 'Validate Lian Hanzi Studio Site' workflow does not publish. If this change needs rollback, submit a revert of the merged PR through the supported repository workflow, preserve unrelated later changes, and verify the resulting Pages deployment and service-worker/cache generation change. Do not force-push or change DNS. The service-worker browser test covers forward and reverse cache migration in an isolated browser, not an actual production revert.

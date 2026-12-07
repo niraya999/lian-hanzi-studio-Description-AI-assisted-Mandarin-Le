@@ -1,4 +1,6 @@
 import { createDriveAuthorization } from './drive-auth.mjs';
+import { season2Book } from './season2-book.mjs';
+import { resolveSeason2Registry } from './season2-registry.mjs';
 
 const EPUB_BOOKS = {
   act1: {
@@ -11,10 +13,25 @@ const EPUB_BOOKS = {
     // Bump this key when replacing the Drive EPUB so stale IndexedDB bytes are ignored.
     bookKey: 'vod-act2-mobile-v1-1', cacheKey: 'vod-act2-mobile-v1-4', cover: 'assets/act2-cover.jpg', title: 'Voices of Dawn — Act II',
     edition: 'ACT II · EPUB EDITION'
-  }
+  },
+  season2: season2Book
 };
 let activeBook = EPUB_BOOKS.act1;
-const positionKey = () => 'lhs.epub.position.' + activeBook.bookKey + '.html-v2';
+// Leave existing Season I keys untouched. Never migrate the shared pilot record.
+const privateReadingKey = (kind, book = activeBook) =>
+  book.id === season2Book.id && book.cacheKey ? 'lhs.epub.season2.' + kind + '.' + book.cacheKey : null;
+const positionKey = () => activeBook.id === season2Book.id ? privateReadingKey('position')
+  : 'lhs.epub.position.' + activeBook.bookKey + '.html-v2';
+function readReadingState(key, fallback) {
+  if (!key) return fallback;
+  try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; }
+  catch { return fallback; }
+}
+function writeReadingState(key, value) {
+  if (!key) return false;
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+  catch { return false; }
+}
 const JSZIP_URL = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
 const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -98,11 +115,14 @@ style.textContent = [
   '.epub-frame{display:block;width:100%;height:100%;border:0;background:#f4eddd;overscroll-behavior:contain}',
   '.epub-status{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:28px;color:#eadfca;background:#111b19e8;z-index:2;font:16px/1.5 system-ui,sans-serif}',
   '.epub-status[hidden]{display:none}',
+  '[data-epub-bookmark]{position:absolute;z-index:2;top:8px;right:8px;min-width:44px;min-height:44px;border:1px solid #4b5b52;border-radius:8px;background:#263630;color:#f3eddf;font-size:22px;cursor:pointer}',
+  '[data-epub-bookmark][hidden]{display:none}',
   '.epub-status progress{width:min(76vw,360px);height:10px;accent-color:#d4b879;border:0;border-radius:999px;overflow:hidden}',
   '.epub-download-detail{font:13px/1.4 system-ui,sans-serif;color:#c8c1b3}',
   '.epub-controls{display:flex;align-items:center;justify-content:center;gap:18px;padding:10px 14px max(10px,env(safe-area-inset-bottom));background:#182522;border-top:1px solid #394640;font:14px system-ui,sans-serif}',
   '.epub-location{min-width:110px;text-align:center;color:#c8c1b3}',
   '.epub-toolbar{display:none}',
+  '@media(max-width:520px){.epub-view[data-private-edition] .epub-controls{flex-wrap:wrap}}',
   '.epub-controls{gap:clamp(3px,1vw,10px);flex-wrap:nowrap;min-width:0;padding:8px max(6px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left))}',
   '.epub-controls button,.epub-toc-button{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;padding:0;border:1px solid #4b5b52;border-radius:8px;background:#263630;color:inherit;font:20px/1 system-ui,sans-serif;cursor:pointer}',
   '.epub-toc-button{position:relative;overflow:hidden}',
@@ -120,6 +140,11 @@ style.textContent = [
   '.epub-font-panel button{min-width:40px;height:38px;padding:0 8px;font:600 14px system-ui,sans-serif}',
   '.epub-font-value{min-width:44px;text-align:center;color:#eadfca;font:12px system-ui,sans-serif}',
   '.epub-music-controls{display:flex;align-items:center;gap:7px;min-width:0;padding:5px 8px;background:#14211f;border-top:1px solid #394640}',
+  '.epub-music-controls[hidden]{display:none}',
+  '.epub-temporary-cover{position:absolute;inset:0;display:grid;place-items:center;padding:12px;text-align:center;font:600 16px/1.5 Georgia,serif;color:#e5c88d}',
+  '.epub-offline-link{display:inline-block;margin:0 0 12px 133px;color:#e5c88d;font:12px system-ui,sans-serif}',
+  '.epub-offline-link[hidden]{display:none}',
+  '@media(max-width:760px){.epub-offline-link{margin-left:84px}}',
   '.epub-music-controls button{display:grid;place-items:center;flex:0 0 38px;width:38px;height:36px;padding:0!important;border-radius:8px;font:18px/1 system-ui,sans-serif!important}',
   '.epub-music-controls button:disabled{opacity:.4;cursor:default}',
   '.epub-music-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#eadfca;text-align:center;font:12px system-ui,sans-serif}',
@@ -138,7 +163,14 @@ document.head.append(style);
 function addShelfCard() {
   const shelf = $('.shelf');
   if (!shelf) return;
-  for (const book of [EPUB_BOOKS.act1, EPUB_BOOKS.act2]) {
+  // This switch controls discovery only. Google Drive permissions authorize the book.
+  const flag = url => new URLSearchParams(url).get('season2Pilot') === '1';
+  let pilotEnabled = flag(window.location.search);
+  // The pilot link can open LHS Home first, keeping its existing Drive broker.
+  try { pilotEnabled ||= window.parent !== window && flag(window.parent.location.search); } catch {}
+  const books = [EPUB_BOOKS.act1, EPUB_BOOKS.act2];
+  if (pilotEnabled) books.push(EPUB_BOOKS.season2);
+  for (const book of books) {
     const cardId = 'epubBookCard-' + book.id;
     let card = document.getElementById(cardId);
     let wrapper = document.getElementById(cardId + '-wrap');
@@ -152,7 +184,8 @@ function addShelfCard() {
         card.className = 'book-card epub-shelf-card';
         card.id = cardId;
         card.setAttribute('aria-describedby', cardId + '-status');
-        card.innerHTML = '<span class="card-cover" aria-hidden="true"><img class="epub-cover-image" src="./' + book.cover + '" alt=""><span class="card-spine"></span></span><span class="card-info"><span class="card-tag">MOBILE READING EDITION</span><strong></strong><span class="epub-card-status"></span><span class="card-meta"><span>Google Drive</span><span>·</span><span>EPUB</span></span><span class="resume-line">Open book <span aria-hidden="true">↗</span></span></span>';
+        const cover = book.cover ? '<img class="epub-cover-image" src="./' + book.cover + '" alt="">' : '<span class="epub-temporary-cover">破曉之聲 II<br>AFTERMATH</span>';
+        card.innerHTML = '<span class="card-cover" aria-hidden="true">' + cover + '<span class="card-spine"></span></span><span class="card-info"><span class="card-tag">MOBILE READING EDITION</span><strong></strong><span class="epub-card-status"></span><span class="card-meta"><span>Google Drive</span><span>·</span><span>EPUB</span></span><span class="resume-line">Open book <span aria-hidden="true">↗</span></span></span>';
       }
       wrapper.append(card);
       const clearButton = document.createElement('button');
@@ -165,7 +198,8 @@ function addShelfCard() {
         if (!window.confirm('Remove the saved offline copy of "' + book.title + '"? Other books and the reading position will stay unchanged.')) return;
         clearButton.disabled = true;
         try {
-          const removed = await clearCachedEpub(book);
+          const scopedBook = book.id === season2Book.id ? await resolvePrivateBook() : book;
+          const removed = await clearCachedEpub(scopedBook);
           const status = document.getElementById(cardId + '-status');
           if (status) status.textContent = removed
             ? 'Offline copy removed. It will download again when opened.'
@@ -178,6 +212,31 @@ function addShelfCard() {
         }
       });
       wrapper.append(clearButton);
+      if (book.id === season2Book.id) {
+        const register = document.createElement('button');
+        register.type = 'button'; register.className = 'epub-clear-cache-button';
+        register.textContent = 'Daftarkan registri Drive privat';
+        register.addEventListener('click', async () => {
+          const status = document.getElementById(cardId + '-status');
+          try {
+            const session = await privateSession();
+            const input = window.prompt('Tempel tautan file registri privat Season II dari Google Drive:');
+            if (input === null) return;
+            const match = input.trim().match(/^(?:https:\/\/drive\.google\.com\/file\/d\/)?([A-Za-z0-9_-]+)(?:\/.*)?$/);
+            if (!match) throw new Error('Tautan registri tidak valid.');
+            await resolveSeason2Registry({ session, registryId: match[1] });
+            localStorage.setItem(registryPreferenceKey(session.accountId), match[1]);
+            status.textContent = 'Registri tersimpan untuk akun ini. Buku siap dibuka.';
+          } catch (error) { status.textContent = error.message; }
+        });
+        wrapper.append(register);
+        const link = document.createElement('a');
+        link.className = 'epub-offline-link';
+        link.hidden = true;
+        link.target = '_blank'; link.rel = 'noopener noreferrer';
+        link.textContent = 'Buka PDF di Google Drive';
+        wrapper.append(link);
+      }
       shelf.insertBefore(wrapper, shelf.querySelector('.privacy-note'));
     }
     card = wrapper.querySelector('#' + CSS.escape(cardId));
@@ -191,6 +250,8 @@ function addShelfCard() {
       card.dataset.epubOpenBound = 'true';
     }
   }
+  const count = shelf.querySelector('.shelf-count');
+  if (count) count.textContent = String(books.length).padStart(2, '0') + ' BOOKS';
   // Keep the separate Voices reader connect prompt for the existing browser flow.
 }
 function createReader() {
@@ -202,6 +263,19 @@ function createReader() {
   view.hidden = true;
   view.innerHTML = '<section class="epub-stage"><div class="epub-content" data-epub-content><iframe class="epub-frame" data-epub-frame title="Voice of Dawn book pages" sandbox="allow-same-origin"></iframe></div><div class="epub-visual-ambience" data-vod-visual-ambience aria-hidden="true" hidden></div><div class="epub-fullscreen-message" data-epub-fullscreen-message role="status" hidden></div><div class="epub-status" data-epub-status role="status" aria-live="polite">Preparing the EPUB reader…</div></section><nav class="epub-music-controls" aria-label="Musik untuk bab ini"><button type="button" data-vod-music-prev aria-label="Track sebelumnya" title="Track sebelumnya" disabled>‹</button><span class="epub-music-label" data-vod-music-label>♫ Pilih bab untuk musik</span><button type="button" data-vod-music-next aria-label="Track berikutnya" title="Track berikutnya" disabled>›</button><button type="button" data-vod-music-play aria-label="Buka pemutar Suno" title="Buka pemutar Suno" disabled>▶</button></nav><nav class="epub-controls" aria-label="EPUB navigation"><button type="button" data-epub-back aria-label="Kembali ke rak buku" title="Kembali ke rak buku">⌂</button><button type="button" data-epub-prev aria-label="Bab sebelumnya" title="Bab sebelumnya">←</button><label class="epub-toc-button" title="Daftar isi"><span aria-hidden="true">☰</span><select class="epub-toc" data-epub-toc aria-label="Daftar isi" disabled><option>Contents</option></select></label><button type="button" class="epub-font-toggle" data-epub-font-toggle aria-label="Atur ukuran huruf" title="Atur ukuran huruf" aria-expanded="false">Aa</button><button type="button" class="epub-ambience-toggle" data-epub-ambience-toggle aria-label="Pengaturan efek visual" title="Pengaturan efek visual" aria-expanded="false">🌳</button><span class="epub-location" data-epub-location aria-label="Posisi bab">—</span><button type="button" data-epub-autoscroll aria-label="Mulai scroll otomatis" title="Mulai scroll otomatis" aria-pressed="false">▶</button><select class="epub-scroll-speed" data-epub-scroll-speed aria-label="Kecepatan scroll otomatis" title="Kecepatan scroll otomatis"><option value="0.025">0.025×</option><option value="0.05" selected>0.05×</option><option value="0.075">0.075×</option><option value="0.1">0.1×</option><option value="0.125">0.125×</option><option value="0.15">0.15×</option><option value="0.175">0.175×</option><option value="0.2">0.2×</option><option value="0.225">0.225×</option><option value="0.25">0.25×</option></select><button type="button" data-epub-next aria-label="Bab berikutnya" title="Bab berikutnya">→</button><button type="button" data-epub-fullscreen aria-label="Layar penuh" title="Layar penuh" aria-pressed="false">⛶</button></nav><div class="epub-suno-panel" data-vod-suno-panel hidden><div class="epub-suno-head"><span data-vod-suno-title>Pemutar Suno</span><button type="button" data-vod-suno-close aria-label="Tutup pemutar Suno" title="Tutup pemutar Suno">×</button></div><iframe class="epub-suno-embed" data-vod-suno-embed title="Suno music player" allow="autoplay; encrypted-media; clipboard-write" referrerpolicy="strict-origin-when-cross-origin"></iframe><p class="epub-suno-status" data-vod-suno-status>Player Suno siap.</p></div><div class="epub-ambience-panel" data-epub-ambience-panel hidden role="group" aria-label="Pengaturan efek visual"><label><span>Efek visual</span><input type="checkbox" data-epub-ambience-enabled checked></label><label><span>Durasi efek</span><select data-epub-ambience-duration aria-label="Durasi efek"><option value="0">Selama bab</option><option value="10">10 detik</option><option value="20">20 detik</option><option value="30">30 detik</option><option value="60">60 detik</option></select></label><p class="epub-ambience-note" data-epub-ambience-note>Memeriksa efek untuk bab ini…</p></div><div class="epub-font-panel" data-epub-font-panel hidden role="group" aria-label="Ukuran huruf"><button type="button" data-epub-font-down aria-label="Kecilkan huruf" title="Kecilkan huruf">A−</button><button type="button" class="epub-font-value" data-epub-font-reset aria-label="Kembalikan ukuran huruf ke 18 piksel" title="Kembalikan ke 18 piksel">18 px</button><button type="button" data-epub-font-up aria-label="Besarkan huruf" title="Besarkan huruf">A+</button></div>';
   document.body.append(view);
+  const bookmark = document.createElement('button');
+  bookmark.type = 'button';
+  bookmark.dataset.epubBookmark = '';
+  bookmark.hidden = true;
+  bookmark.addEventListener('click', () => {
+    const key = privateReadingKey('bookmarks');
+    const id = epubToc[epubTocIndex]?.id;
+    if (!key || !id || !epubFrame) return;
+    const ids = readSeason2Bookmarks();
+    const next = ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id];
+    if (writeReadingState(key, next)) syncSeason2Bookmarks();
+  });
+  view.querySelector('.epub-stage').append(bookmark);
   view.querySelector('[data-epub-back]').addEventListener('click', closeReader);
   view.querySelector('[data-epub-fullscreen]').addEventListener('click', toggleEpubFullscreen);
   view.querySelector('[data-epub-autoscroll]').addEventListener('click', toggleAutoScroll);
@@ -442,6 +516,28 @@ async function toggleEpubFullscreen() {
   syncEpubFullscreen();
 }
 
+function readSeason2Bookmarks() {
+  const saved = readReadingState(privateReadingKey('bookmarks'), []);
+  return Array.isArray(saved) ? saved : [];
+}
+
+function syncSeason2Bookmarks() {
+  const control = $('#epubReader [data-epub-bookmark]');
+  if (!control) return;
+  const id = epubToc[epubTocIndex]?.id;
+  const ids = readSeason2Bookmarks();
+  const saved = !!id && ids.includes(id);
+  control.hidden = !privateReadingKey('bookmarks') || !id;
+  control.textContent = saved ? '★' : '☆';
+  control.title = saved ? 'Hapus penanda bab' : 'Tandai bab';
+  control.setAttribute('aria-label', control.title);
+  control.setAttribute('aria-pressed', String(saved));
+  for (const option of $('#epubReader [data-epub-toc]').options) {
+    const entry = epubToc.find(item => item.id === option.value);
+    if (entry) option.textContent = (ids.includes(entry.id) ? '★ ' : '') + entry.label;
+  }
+}
+
 function closeReader() {
   const view = $('#epubReader');
   if (!view) return;
@@ -453,6 +549,7 @@ function closeReader() {
   for (const url of epubObjectUrls) URL.revokeObjectURL(url);
   epubObjectUrls = [];
   epubToc = [];
+  syncSeason2Bookmarks();
   view.hidden = true;
   $('#library').hidden = false;
   document.querySelector('#epubBookCard-' + activeBook.id)?.focus();
@@ -482,6 +579,27 @@ async function loadEpubScript() {
 
 const EPUB_DB = 'lhs-epub-offline-v1';
 const EPUB_STORE = 'books';
+
+const registryPreferenceKey = accountId => JSON.stringify(['lhs.s02.privateRegistry', accountId]);
+async function privateSession() {
+  let session;
+  // Re-read the broker session so an account switch cannot reuse a previous identity.
+  auth.clear();
+  try { session = await auth.getAccessToken(); }
+  catch (error) { if (error.code !== 'AUTH_REQUIRED') throw error; session = await auth.connect(); }
+  return session;
+}
+async function resolvePrivateBookState() {
+  const session = await privateSession();
+  let registryId = '';
+  try { registryId = localStorage.getItem(registryPreferenceKey(session.accountId)) || ''; } catch {}
+  const registry = await resolveSeason2Registry({ session, registryId });
+  return { session, book: { ...season2Book, fileId: registry.epubFileId, pdfFileId: registry.pdfFileId,
+    cacheKey: JSON.stringify([season2Book.bookKey, registry.accountId, registry.version]) } };
+}
+async function resolvePrivateBook() {
+  return (await resolvePrivateBookState()).book;
+}
 
 function openEpubCache() {
   return new Promise((resolve, reject) => {
@@ -518,7 +636,7 @@ async function clearCachedEpub(book) {
       request.onsuccess = () => {
         const cursor = request.result;
         if (!cursor) return;
-        if (cursor.value?.fileId === book.fileId) {
+        if (book.id === season2Book.id ? cursor.value?.key === book.cacheKey : cursor.value?.fileId === book.fileId) {
           cursor.delete();
           removed += 1;
         }
@@ -545,7 +663,8 @@ async function saveCachedEpub(bytes) {
   } finally { db.close(); }
 }
 
-async function loadEpubBytes(onProgress) {
+async function loadEpubBytes(onProgress, privateDownloadSession) {
+  if (!activeBook.fileId) throw new Error('The private Season II EPUB reference is unavailable.');
   try {
     const cached = await readCachedEpub();
     if (cached?.bytes) { onProgress?.({ phase: 'device' }); return { bytes: cached.bytes, source: 'device' }; }
@@ -554,12 +673,13 @@ async function loadEpubBytes(onProgress) {
   }
 
   onProgress?.({ phase: 'download', percent: null, detail: 'Connecting to Google Drive…' });
-  let session;
-  try {
-    session = await auth.getAccessToken();
-  } catch (error) {
-    if (error.code !== 'AUTH_REQUIRED') throw error;
-    session = await auth.connect();
+  let session = privateDownloadSession;
+  if (!session) {
+    try { session = await auth.getAccessToken(); }
+    catch (error) {
+      if (error.code !== 'AUTH_REQUIRED') throw error;
+      session = await auth.connect();
+    }
   }
   const response = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(activeBook.fileId) + '?alt=media', {
     headers: { Authorization: 'Bearer ' + session.token },
@@ -635,7 +755,7 @@ function epubMime(path) {
   return ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', woff: 'font/woff', woff2: 'font/woff2', otf: 'font/otf', ttf: 'font/ttf' })[ext] || 'application/octet-stream';
 }
 
-async function loadEpubHtml(bytes, onProgress) {
+async function loadEpubHtml(bytes, onProgress, { privateEdition = false } = {}) {
   const zip = await globalThis.JSZip.loadAsync(bytes);
   const containerFile = zip.file('META-INF/container.xml');
   if (!containerFile) throw new Error('The EPUB package file is missing.');
@@ -674,6 +794,7 @@ async function loadEpubHtml(bytes, onProgress) {
   for (const page of pages) {
     const doc = page.doc;
     doc.querySelectorAll('script, iframe, object, embed').forEach(node => node.remove());
+    if (privateEdition) doc.querySelectorAll('base, meta[http-equiv], form').forEach(node => node.remove());
     for (const node of doc.querySelectorAll('[id]')) {
       const original = node.id;
       const rewritten = page.sectionId + '--' + original;
@@ -682,6 +803,7 @@ async function loadEpubHtml(bytes, onProgress) {
     }
     for (const anchor of doc.querySelectorAll('a[href]')) {
       const href = anchor.getAttribute('href') || '';
+      if (privateEdition && !href.trim().startsWith('#')) anchor.removeAttribute('href');
       if (/^(https?:|mailto:|tel:|data:|blob:|javascript:)/i.test(href)) {
         if (/^\s*javascript:/i.test(href)) anchor.removeAttribute('href');
         continue;
@@ -689,7 +811,7 @@ async function loadEpubHtml(bytes, onProgress) {
       const url = new URL(href, 'https://epub.invalid/' + page.path);
       const targetPath = decodeURIComponent(url.pathname.replace(/^\//, ''));
       const targetPage = pageByPath.get(targetPath);
-      if (!targetPage) continue;
+      if (!targetPage || (privateEdition && url.origin !== 'https://epub.invalid')) continue;
       let targetId = targetPage.sectionId;
       if (url.hash) {
         let originalId = url.hash.slice(1);
@@ -796,6 +918,12 @@ async function loadEpubHtml(bytes, onProgress) {
   body.append(scrollSurface);
 
   const head = content.querySelector('head') || content.documentElement.insertBefore(content.createElement('head'), body);
+  if (privateEdition) {
+    const csp = content.createElement('meta');
+    csp.setAttribute('http-equiv', 'Content-Security-Policy');
+    csp.setAttribute('content', "default-src 'none'; img-src blob: data:; style-src 'unsafe-inline'; font-src blob: data:; base-uri 'none'; form-action 'none'");
+    head.prepend(csp);
+  }
   for (const page of pages.slice(1)) {
     page.doc.querySelectorAll('head style').forEach(styleNode => head.append(styleNode.cloneNode(true)));
   }
@@ -853,7 +981,7 @@ function updateVodChapterProgressFromScroll() {
   epubTocIndex = currentIndex;
   const entry = epubToc[currentIndex];
   const chapter = parseVodChapterLabel(entry?.label);
-  if (chapter) recordVodChapterProgress(chapter);
+  if (chapter && activeBook.id !== season2Book.id) recordVodChapterProgress(chapter);
   syncVodMusicForChapter(chapter);
   const toc = $('#epubReader [data-epub-toc]');
   if (toc && entry) toc.value = entry.id;
@@ -1242,11 +1370,12 @@ function navigateEpub(target) {
   const top = Math.max(0, node.getBoundingClientRect().top + win.scrollY);
   win.scrollTo({ top, behavior: 'auto' });
   const index = epubToc.findIndex(item => item.id === node.id);
-  if (index >= 0) { epubTocIndex = index; const chapter = parseVodChapterLabel(epubToc[index]?.label); recordVodChapterProgress(chapter); syncVodMusicForChapter(chapter); }
+  if (index >= 0) { epubTocIndex = index; const chapter = parseVodChapterLabel(epubToc[index]?.label); if (activeBook.id !== season2Book.id) recordVodChapterProgress(chapter); syncVodMusicForChapter(chapter); }
   const toc = $('#epubReader [data-epub-toc]');
   if (toc && epubToc[epubTocIndex]) toc.value = epubToc[epubTocIndex].id;
   $('#epubReader [data-epub-location]').textContent = (epubTocIndex + 1) + ' / ' + Math.max(1, epubToc.length);
-  try { localStorage.setItem(positionKey(), JSON.stringify({ id: node.id, top: win.scrollY })); } catch {}
+  syncSeason2Bookmarks();
+  writeReadingState(positionKey(), { id: node.id, top: win.scrollY });
 }
 
 function navigateEpubStep(delta) {
@@ -1265,6 +1394,12 @@ async function openReader(book = EPUB_BOOKS.act1) {
   isLoading = true;
   showOnlyEpub();
   const view = createReader();
+  view.toggleAttribute('data-private-edition', activeBook.id === season2Book.id);
+  view.querySelector('.epub-music-controls').hidden = activeBook.id === season2Book.id;
+  syncSeason2Bookmarks();
+  const privatePdf = book.id === season2Book.id
+    ? document.querySelector('#epubBookCard-' + CSS.escape(season2Book.id) + '-wrap .epub-offline-link') : null;
+  if (privatePdf) { privatePdf.hidden = true; privatePdf.removeAttribute('href'); }
   const cardStatus = $('#' + 'epubBookCard-' + activeBook.id + '-status');
   cardStatus.textContent = 'Loading EPUB…';
   setStatus('Checking for a saved EPUB on this device…');
@@ -1276,14 +1411,31 @@ async function openReader(book = EPUB_BOOKS.act1) {
     });
   };
   try {
-    const [loaded] = await Promise.all([loadEpubBytes(updateDownloadStatus), loadEpubScript()]);
+    let privateDownloadSession;
+    if (book.id === season2Book.id) {
+      setStatus('Checking the private Season II registry and Drive access…');
+      const resolved = await resolvePrivateBookState();
+      if (view.hidden) return;
+      activeBook = resolved.book;
+      privateDownloadSession = resolved.session;
+      const link = document.querySelector('#epubBookCard-' + CSS.escape(season2Book.id) + '-wrap .epub-offline-link');
+      if (link && activeBook.pdfFileId) {
+        link.href = 'https://drive.google.com/file/d/' + encodeURIComponent(activeBook.pdfFileId) + '/view';
+        link.hidden = false;
+      }
+    }
+    const [loaded] = await Promise.all([loadEpubBytes(updateDownloadStatus, privateDownloadSession), loadEpubScript()]);
     if (view.hidden) return;
     setStatus(loaded.source === 'device' ? 'Preparing the saved EPUB…' : 'Download complete. Preparing the book…', {
       progress: { percent: null, detail: 'Extracting the table of contents and chapters…' }
     });
     const rendered = await loadEpubHtml(loaded.bytes, progress => setStatus('Preparing ' + activeBook.title + '…', {
       progress: { percent: progress.percent, detail: progress.detail }
-    }));
+    }), { privateEdition: book.id === season2Book.id });
+    if (view.hidden) {
+      for (const url of rendered.objectUrls) URL.revokeObjectURL(url);
+      return;
+    }
     for (const url of epubObjectUrls) URL.revokeObjectURL(url);
     epubObjectUrls = rendered.objectUrls;
     epubToc = rendered.toc;
@@ -1319,20 +1471,26 @@ async function openReader(book = EPUB_BOOKS.act1) {
       event.preventDefault();
       navigateEpub(entry.id);
     });
-    const saved = (() => { try { return JSON.parse(localStorage.getItem(positionKey()) || 'null'); } catch { return null; } })();
+    const position = positionKey();
+    const saved = readReadingState(position, null);
     const target = saved?.id && epubFrame.contentDocument.getElementById(saved.id) ? saved.id : 'epub-contents';
     navigateEpub(target);
     if (saved?.top > 0 && target === saved.id) epubFrame.contentWindow.scrollTo(0, saved.top);
-    epubFrame.contentWindow.addEventListener('scroll', () => {
+    const openedFrame = epubFrame;
+    const openedDocument = openedFrame.contentDocument;
+    openedFrame.contentWindow.addEventListener('scroll', () => {
+      if (openedFrame !== epubFrame || openedFrame.contentDocument !== openedDocument || view.hidden) return;
       updateVodChapterProgressFromScroll();
-      try { localStorage.setItem(positionKey(), JSON.stringify({ id: epubToc[epubTocIndex]?.id || target, top: epubFrame.contentWindow.scrollY })); } catch {}
+      writeReadingState(position, { id: epubToc[epubTocIndex]?.id || target, top: openedFrame.contentWindow.scrollY });
     }, { passive: true });
     updateVodChapterProgressFromScroll();
     clearStatus();
-    cardStatus.textContent = loaded.source === 'device' ? 'Opened from this device. Available offline.' : loaded.source === 'downloaded' ? 'Saved on this device for your next visit.' : 'Opened online. Local saving is unavailable on this device.';
+    cardStatus.textContent = loaded.source === 'device' ? (activeBook.id === season2Book.id
+      ? 'Opened from this device after checking Google Drive access.' : 'Opened from this device. Available offline.') : loaded.source === 'downloaded' ? 'Saved on this device for your next visit.' : 'Opened online. Local saving is unavailable on this device.';
     document.querySelector('#epubBookCard-' + activeBook.id + ' .resume-line').innerHTML = 'Open book <span aria-hidden="true">↗</span>';
     view.focus?.();
   } catch (error) {
+    if (privatePdf) { privatePdf.hidden = true; privatePdf.removeAttribute('href'); }
     for (const url of epubObjectUrls) URL.revokeObjectURL(url);
     epubObjectUrls = [];
     if (epubFrame) epubFrame.srcdoc = '';
@@ -1350,5 +1508,15 @@ async function openReader(book = EPUB_BOOKS.act1) {
     cardStatus.textContent = 'Unable to open. Tap to retry.';
   } finally { isLoading = false; }
 }
+
+// LHS already signals a Drive disconnect to the embedded reader.
+window.addEventListener('message', event => {
+  if (event.source !== window.parent || event.origin !== window.location.origin ||
+      event.data?.type !== 'lhs-drive-disconnected') return;
+  auth.clear();
+  const link = document.querySelector('#epubBookCard-' + CSS.escape(season2Book.id) + '-wrap .epub-offline-link');
+  if (link) { link.hidden = true; link.removeAttribute('href'); }
+  if (activeBook.id === season2Book.id && !$('#epubReader')?.hidden) closeReader();
+});
 
 addShelfCard();

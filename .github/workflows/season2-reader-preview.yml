@@ -1,0 +1,29 @@
+name: Season II Reader Preview
+on:
+  pull_request:
+    paths:
+      - 'living-book-engine/**'
+      - 'sw.js'
+      - '.github/workflows/season2-reader-preview.yml'
+permissions:
+  contents: read
+jobs:
+  mocked-browser:
+    runs-on: ubuntu-latest
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save playwright@1.65.2 jszip@3.10.1
+      - run: node --test living-book-engine/tests/season2-book.test.mjs living-book-engine/tests/season2-registry.test.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: python3 -m http.server 4173 --bind 127.0.0.1 --directory living-book-engine &
+      - run: node living-book-engine/tests/season2-browser.mjs
+      - run: |
+          git fetch --depth=1 origin "$BASE_SHA"
+          git show "$BASE_SHA:sw.js" > /tmp/lhs-previous-sw.js
+          git show "$BASE_SHA:living-book-engine/index.html" > /tmp/lhs-previous-reader.html
+          node living-book-engine/tests/season2-sw-update.mjs /tmp/lhs-previous-sw.js /tmp/lhs-previous-reader.html

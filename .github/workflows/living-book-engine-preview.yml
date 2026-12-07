@@ -17,10 +17,10 @@ jobs:
           node-version: 22
       - name: Install browser smoke-test runner
         run: |
-          npm install --no-save playwright
+          npm install --no-save playwright@1.65.2 jszip
           npx playwright install chromium
       - name: Run unit and integration tests
-        run: node --test living-book-engine/tests/engine.test.mjs living-book-engine/tests/drive-auth.test.mjs living-book-engine/tests/drive-assets.test.mjs living-book-engine/tests/chapter-document.test.mjs living-book-engine/tests/voices-prologue.test.mjs living-book-engine/tests/audiobook.test.mjs
+        run: node --test living-book-engine/tests/engine.test.mjs living-book-engine/tests/drive-auth.test.mjs living-book-engine/tests/drive-assets.test.mjs living-book-engine/tests/chapter-document.test.mjs living-book-engine/tests/voices-prologue.test.mjs living-book-engine/tests/audiobook.test.mjs living-book-engine/tests/season2-book.test.mjs living-book-engine/tests/season2-registry.test.mjs
       - name: Serve the standalone reader
         run: |
           python3 -m http.server 4173 --bind 127.0.0.1 --directory living-book-engine >/tmp/living-book-http.log 2>&1 &
@@ -42,6 +42,8 @@ jobs:
         env:
           LIVING_BOOK_URL: http://127.0.0.1:4173/
         run: node living-book-engine/tests/voices-browser.test.mjs
+      - name: Exercise Season II reader with mocked Drive and synthetic content
+        run: node living-book-engine/tests/season2-browser.mjs
       - name: Upload review screenshots
         if: always()
         uses: actions/upload-artifact@v4
