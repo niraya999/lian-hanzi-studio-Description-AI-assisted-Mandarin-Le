@@ -74,7 +74,7 @@ const fs = require('node:fs');
     assert.equal(await desktop.locator('#bcsGallery').isVisible(), true, 'Desktop deity gallery must be visible');
     assert.ok(navigations.every(url => !url.includes('buddhist-content-studio.mrtnhasen.chatgpt.site')), 'BCS must remain inside LHS');
     // Mock read-only Drive data: deterministic UI coverage without external OAuth.
-    await desktop.evaluate(() => {
+    await desktop.evaluate(async () => {
       const folders = {
         root: [{id:'tara',name:'Green Tara',mimeType:'application/vnd.google-apps.folder'},{id:'testing',name:'Testing',mimeType:'application/vnd.google-apps.folder'},{id:'nestedDeity',name:'Nested Deity',mimeType:'application/vnd.google-apps.folder'}],
         tara: [
@@ -94,11 +94,16 @@ const fs = require('node:fs');
       const listMock = async id => { window.__lhsBcsSmoke.mockListCalls.push(id); return folders[id === '16E4O7n0oVTVOXqXg4ff_Vz6TxK-qdJv1' ? 'root' : id] || []; };
       window.lhsBcsDrive.list = listMock;
       window.lhsBcsDrive.blob = async id => { window.__bcsBlobCalls++; return id === 'text1' ? new Blob(['Tara research notes'], {type:'text/plain'}) : new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="green"/></svg>'], {type:'image/svg+xml'}); };
-      window.lhsBcsGallery.refresh().then(() => {
-        window.__lhsBcsSmoke.refreshCompleted = true;
-        window.__lhsBcsSmoke.renderedCards = [...document.querySelectorAll('#bcsGallery .dg-card')].map(card => card.getAttribute('aria-label'));
-      });
+      if (!window.lhsBcsGallery?.refresh) throw new Error('BCS gallery refresh API was not initialized.');
+      await window.lhsBcsGallery.refresh();
+      window.__lhsBcsSmoke.refreshCompleted = true;
+      window.__lhsBcsSmoke.renderedCards = [...document.querySelectorAll('#bcsGallery .dg-card')].map(card => card.getAttribute('aria-label'));
     });
+    const galleryReadiness = await desktop.evaluate(() => window.__lhsBcsSmoke);
+    console.log('BCS mock gallery readiness:', JSON.stringify(galleryReadiness));
+    assert.equal(galleryReadiness.mockInitialized, true, 'Drive mock must be initialized before gallery assertions');
+    assert.equal(galleryReadiness.refreshCompleted, true, 'Mock gallery refresh must finish before locating rendered deities');
+    assert.ok(galleryReadiness.renderedCards.includes('Green Tara'), 'Green Tara must be present after the mocked root listing completes');
     assert.equal(await desktop.getByRole('button', { name: 'Testing' }).count(), 0, 'Non-deity collections must be excluded');
     await desktop.getByRole('button', { name: 'Green Tara', exact: true }).scrollIntoViewIfNeeded();
     await desktop.locator('#bcsGallery .dg-cover img').first().waitFor();
