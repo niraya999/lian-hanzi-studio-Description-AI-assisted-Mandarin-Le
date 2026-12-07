@@ -189,6 +189,23 @@ function addShelfCard() {
       });
       wrapper.append(clearButton);
       if (book.id === season2Book.id) {
+        const register = document.createElement('button');
+        register.type = 'button'; register.className = 'epub-clear-cache-button';
+        register.textContent = 'Daftarkan registri Drive privat';
+        register.addEventListener('click', async () => {
+          const status = document.getElementById(cardId + '-status');
+          try {
+            const session = await privateSession();
+            const input = window.prompt('Tempel tautan file registri privat Season II dari Google Drive:');
+            if (input === null) return;
+            const match = input.trim().match(/^(?:https:\/\/drive\.google\.com\/file\/d\/)?([A-Za-z0-9_-]+)(?:\/.*)?$/);
+            if (!match) throw new Error('Tautan registri tidak valid.');
+            await resolveSeason2Registry({ session, registryId: match[1] });
+            localStorage.setItem(registryPreferenceKey(session.accountId), match[1]);
+            status.textContent = 'Registri tersimpan untuk akun ini. Buku siap dibuka.';
+          } catch (error) { status.textContent = error.message; }
+        });
+        wrapper.append(register);
         const link = document.createElement('a');
         link.className = 'epub-offline-link';
         link.hidden = true;
@@ -503,13 +520,20 @@ async function loadEpubScript() {
 const EPUB_DB = 'lhs-epub-offline-v1';
 const EPUB_STORE = 'books';
 
-async function resolvePrivateBook() {
+const registryPreferenceKey = accountId => JSON.stringify(['lhs.s02.privateRegistry', accountId]);
+async function privateSession() {
   let session;
   // Re-read the broker session so an account switch cannot reuse a previous identity.
   auth.clear();
   try { session = await auth.getAccessToken(); }
   catch (error) { if (error.code !== 'AUTH_REQUIRED') throw error; session = await auth.connect(); }
-  const registry = await resolveSeason2Registry({ session });
+  return session;
+}
+async function resolvePrivateBook() {
+  const session = await privateSession();
+  let registryId = '';
+  try { registryId = localStorage.getItem(registryPreferenceKey(session.accountId)) || ''; } catch {}
+  const registry = await resolveSeason2Registry({ session, registryId });
   return { ...season2Book, fileId: registry.epubFileId, pdfFileId: registry.pdfFileId,
     cacheKey: JSON.stringify([season2Book.bookKey, registry.accountId, registry.version]) };
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveSeason2Registry } from '../season2-registry.mjs';
+import { resolveSeason2Registry, REGISTRY_NAME } from '../season2-registry.mjs';
 const session = { token: 'mock-token', accountId: 'mock-account' };
 const md5 = 'a'.repeat(32);
 const registry = { schemaVersion: 1, bookId: 'voices-of-dawn-s02', edition: 'act1-id-v1', epubFileId: 'mock-epub', epubMd5: md5 };
@@ -22,4 +22,14 @@ test('rejects missing, ambiguous, invalid, changed, or unauthorized registries',
   await assert.rejects(resolveSeason2Registry({ session, fetchImpl: mock({ content: { ...registry, bookId: 'other' } }) }), /invalid format/);
   await assert.rejects(resolveSeason2Registry({ session, fetchImpl: mock({ meta: { id: 'mock-epub', mimeType: 'application/epub+zip', md5Checksum: 'b'.repeat(32) } }) }), /no longer matches/);
   await assert.rejects(resolveSeason2Registry({ session, fetchImpl: mock({ status: 403 }) }), e => e.code === 'AUTH_REQUIRED' && e.status === 403);
+});
+test('manual registry selection validates the actual Drive file before reading it', async () => {
+  const fetchImpl = async url => {
+    if (url.includes('/mock-registry?fields=')) return Response.json({ id: 'mock-registry', name: REGISTRY_NAME, mimeType: 'application/json', trashed: false });
+    if (url.includes('/mock-registry?alt=')) return Response.json(registry);
+    if (url.includes('/mock-epub?')) return Response.json({ id: 'mock-epub', mimeType: 'application/epub+zip', md5Checksum: md5 });
+    throw new Error('unexpected URL');
+  };
+  assert.equal((await resolveSeason2Registry({ session, registryId: 'mock-registry', fetchImpl })).epubFileId, 'mock-epub');
+  await assert.rejects(resolveSeason2Registry({ session, registryId: '../invalid', fetchImpl }), /reference is invalid/);
 });
