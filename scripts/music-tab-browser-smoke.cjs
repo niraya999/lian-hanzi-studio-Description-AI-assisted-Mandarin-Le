@@ -19,12 +19,13 @@ async function runMusicTabSmoke(browser) {
   async function assertCentered(page){
     const rects=await page.evaluate(()=>{
       const box=id=>{const r=document.getElementById(id).getBoundingClientRect();return {x:r.x,width:r.width}};
-      return {viewport:innerWidth,scrollWidth:document.documentElement.scrollWidth,main:box('playerMain'),signin:box('lhsDriveEntry')};
+      return {viewport:innerWidth,scrollWidth:document.documentElement.scrollWidth,main:box('playerMain'),signin:box('lhsDriveEntry'),header:box('studioAutoHeader')};
     });
-    for(const panel of [rects.main,rects.signin]){
+    for(const panel of [rects.main,rects.signin,rects.header]){
       assert.ok(panel.width>100 && Math.abs(panel.x+panel.width/2-rects.viewport/2)<2,JSON.stringify(rects));
     }
     assert.ok(Math.abs(rects.main.width-rects.signin.width)<2,'Music and sign-in should share the same column');
+    assert.ok(Math.abs(rects.main.width-rects.header.width)<2,'Music and header should share the same column');
     assert.equal(rects.scrollWidth,rects.viewport);
   }
   for (const width of [390, 1440]) {

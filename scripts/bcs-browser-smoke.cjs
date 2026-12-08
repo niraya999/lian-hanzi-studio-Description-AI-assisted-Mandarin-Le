@@ -21,6 +21,19 @@ const { runMusicTabSmoke } = require('./music-tab-browser-smoke.cjs');
     attachDiagnostics(page);
     const errors = diagnostics.pageErrors;
     await page.goto('http://127.0.0.1:8765/', { waitUntil: 'domcontentloaded' });
+    // Compare actual outer edges, including the desktop shell cap and mobile gutters.
+    for (const [width,height] of [[320,740],[390,844],[844,390],[1024,768],[1665,900],[1920,1080]]) {
+      await page.setViewportSize({width,height});
+      const boxes=await page.evaluate(()=>{
+        const box=selector=>{const b=document.querySelector(selector).getBoundingClientRect();return [b.left,b.right]};
+        return {hub:box('#hub'),header:box('#studioAutoHeader'),entry:box('#lhsDriveEntry'),overflow:document.documentElement.scrollWidth>innerWidth};
+      });
+      assert.deepEqual(boxes.header,boxes.hub,`Header must match Apps at ${width}px`);
+      assert.deepEqual(boxes.entry,boxes.hub,`Drive banner must match Apps at ${width}px`);
+      assert.equal(boxes.overflow,false,`No horizontal overflow at ${width}px`);
+    }
+    await page.setViewportSize({width:390,height:844});
+
     // Verify the actual Home gear Browse click handler runs on mobile, without Google OAuth.
     await page.locator('#hub .hub-card-more').first().click();
     await page.locator('.hub-card-dialog').waitFor({ state: 'visible' }).catch(async error => {
