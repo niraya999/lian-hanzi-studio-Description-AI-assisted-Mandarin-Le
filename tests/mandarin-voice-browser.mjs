@@ -42,6 +42,18 @@ try {
  await audio.click();
  await page.getByRole('status').filter({hasText:'Suara Mandarin yang dipilih tidak tersedia.'}).waitFor();
  assert.equal((await page.evaluate(()=>window.fixtureVoice.captured)).length,calls.length);
+ await page.evaluate(()=>{
+   // The hidden settings controls feed the same production listeners as click/change.
+   for(const id of ['kuraAnnounceTabs','kuraChatter']){
+    const input=document.getElementById(id);input.checked=false;input.dispatchEvent(new Event('change',{bubbles:true}));
+   }
+   window.fixtureVoice.load();
+ });
+ await audio.click();
+ await page.waitForFunction(count=>window.fixtureVoice.captured.length===count+1,calls.length);
+ const before=await page.evaluate(()=>window.fixtureVoice.captured.length);
+ await page.evaluate(()=>document.dispatchEvent(new CustomEvent('lhs:tab-change',{detail:{tab:'hub'}})));
+ assert.equal(await page.evaluate(()=>window.fixtureVoice.captured.length),before,'Disabling Kura voice suppresses Kura without disabling manual Word of the Day');
  assert.deepEqual(errors,[]);
  console.log('PASS: real Learn button and Kura dialog share the pinned Mandarin voice; no fallback');
 } finally {await browser.close();}
