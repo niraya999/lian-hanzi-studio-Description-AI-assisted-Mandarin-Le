@@ -4,6 +4,13 @@ const views = [['list', 'List'], ['covers', 'Covers'], ['bookshelf', 'Bookshelf'
 const facets = [['year', 'Published Year'], ['genre', 'Genre'], ['language', 'Language']];
 const collator = new Intl.Collator(undefined, {numeric:true, sensitivity:'base'});
 const viewKey = 'lhs.livingBook.shelfView.v1';
+function normalizeLanguage(value) {
+  const tag=String(value||'').trim().replaceAll('_','-');
+  if (!tag || /^(?:und(?:-.*)?|unknown|not specified)$/i.test(tag)) return '';
+  if (/^(?:id(?:-.*)?|in(?:-.*)?|ind|indonesian|bahasa indonesia)$/i.test(tag)) return 'id';
+  try { return Intl.getCanonicalLocales(tag)[0] || ''; } catch { return tag; }
+}
+
 const css = `
 .shelf-controls{max-width:760px;display:flex;justify-content:space-between;align-items:end;gap:10px 14px;flex-wrap:wrap;padding:13px 0 5px;color:var(--ink,#e8e4d9)}
 #library .shelf-controls + .shelf{margin-top:18px!important}
@@ -85,9 +92,11 @@ export function mountShelfControls({root = document.querySelector('#library')} =
   }
   function values(card,facet) {
     const str = facet==='genre' ? card.dataset.bookGenres : facet==='year' ? card.dataset.bookYear : card.dataset.bookLanguage;
+    if (facet==='language') return [normalizeLanguage(str)].filter(Boolean);
     return String(str || '').split(facet==='genre'?';':'\u0000').map(x=>x.trim()).filter(x=>x && (facet!=='year'||/^\d{4}$/.test(x)));
   }
   function languageLabel(value) {
+    if (value==='id') return 'Bahasa Indonesia';
     try { const names = new Intl.DisplayNames(['en'],{type:'language',fallback:'none'}); return names.of(value) || value; }
     catch { return value; }
   }

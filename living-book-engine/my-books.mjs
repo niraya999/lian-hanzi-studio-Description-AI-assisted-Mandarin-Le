@@ -1,3 +1,4 @@
+import { effects, suggestEffect, chapterTarget, chapterKey, cleanExperience, previewEffect } from './chapter-experience.mjs?v=1';
 import { createBookAction } from './book-actions.mjs?v=1';
 
 const DRIVE = 'https://www.googleapis.com/drive/v3/';
@@ -91,7 +92,7 @@ export function createMyBooksStore({fetchImpl=fetch} = {}) {
     const files=await enumerate(session,"trashed = false and 'me' in owners and "+CATALOG,'id,mimeType,ownedByMe,shared,size,appProperties');
     const byFile=new Map();
     for(const f of files) {
-      if(f.ownedByMe!==true||f.shared!==false||f.mimeType!=='application/json'||!VALID_ID.test(f.id||'')||+f.size>54000||
+      if(f.ownedByMe!==true||f.shared!==false||f.mimeType!=='application/json'||!VALID_ID.test(f.id||'')||+f.size>325000||
         !VALID_ID.test(f.appProperties?.lhsEpub||'')) continue;
       try{
         const v=await (await request(session,'files/'+f.id+'?alt=media')).json();
@@ -103,7 +104,7 @@ export function createMyBooksStore({fetchImpl=fetch} = {}) {
   }
   function safe(v) {
     return {version:1,fileId:v.fileId,title:clean(v.title,150),language:clean(v.language,32),year:publishedYear(v.year),genres:genres(v.genres),
-      cover:typeof v.cover==='string'&&v.cover.length<=48000&&coverPattern.test(v.cover)?v.cover:''};
+      experience:cleanExperience(v.experience),cover:typeof v.cover==='string'&&v.cover.length<=48000&&coverPattern.test(v.cover)?v.cover:''};
   }
   async function add(session, record) {
     const v=safe(record);
@@ -220,10 +221,60 @@ export async function inspectPersonalEpub(bytes, fallback, JSZip) {
       }
     }
   } catch { /* missing/invalid cover uses a placeholder */ }
-  return {title,language,year,genres:subjects,cover};
+  const chapters=[];
+  try {
+    const manifest=elems(opf,'item');
+    const items=new Map(manifest.map(n=>[n.getAttribute('id'),n]));
+    const spine=elems(opf,'itemref').map(n=>items.get(n.getAttribute('idref'))).filter(n=>n&&/\.(xhtml|html?)$/i.test(n.getAttribute('href')||''));
+    const navItem=manifest.find(n=>(n.getAttribute('properties')||'').split(/\s+/).includes('nav'));
+    const paths=new Set(spine.filter(n=>n!==navItem).map(n=>chapterTarget(path,n.getAttribute('href'))?.path).filter(Boolean));
+    const cache=new Map();
+    async function getDoc(file){
+      if(cache.has(file))return cache.get(file);
+      const entry=zip.file(file);
+      const source=entry?await entry.async('text'):'';
+      // Parse into an inert XML document, not an HTML context which might fetch resources.
+      const doc=source.length<=512000&&!/<!ENTITY|<!DOCTYPE[^>]*\[/i.test(source)?new DOMParser().parseFromString(source.replace(/<!DOCTYPE[^>]*>/ig,''),'application/xhtml+xml'):null;
+      const valid=doc?.querySelector('parsererror')?null:doc;
+      cache.set(file,valid);return valid;
+    }
+    async function add(target,label){
+      if(!target?.key||target.key.length>360||!paths.has(target.path)||chapters.some(c=>c.key===target.key)||chapters.length>=120)return;
+      const doc=await getDoc(target.path);
+      const anchor=target.fragment?doc?.getElementById(target.fragment):null;
+      if(target.fragment&&!anchor)return;
+      // Limit a chapter range to before the next same-level heading where possible.
+      let excerpt='';
+      if(anchor){
+        const heading=/^h[1-6]$/i.test(anchor.localName)?anchor:anchor.closest('h1,h2,h3,h4,h5,h6');
+        if(heading){
+          for(let node=heading.nextElementSibling;node&&excerpt.length<6400;node=node.nextElementSibling){
+            if(/^h[1-6]$/i.test(node.localName)&&+node.localName.slice(1)<=+heading.localName.slice(1))break;
+            if(!/^(script|style)$/i.test(node.localName))excerpt+=' '+node.textContent.slice(0,6400);
+          }
+        }
+      }else{
+        const body=elems(doc||{getElementsByTagName:()=>[]},'body')[0];
+        body?.querySelectorAll('script,style').forEach(n=>n.remove());
+        excerpt=body?.textContent?.slice(0,6400)||'';
+      }
+      const name=clean(label,130)||'Section '+(chapters.length+1);
+      chapters.push({key:target.key,label:name,suggestion:suggestEffect(name,excerpt)});
+    }
+    const navPath=navItem&&chapterTarget(path,navItem.getAttribute('href'))?.path;
+    const navs=navPath?elems(await getDoc(navPath)||{getElementsByTagName:()=>[]},'nav'):[];
+    const nav=navs.find(n=>n.getAttribute('epub:type')==='toc'||n.getAttributeNS('http://www.idpf.org/2007/ops','type')==='toc')||navs[0];
+    if(nav)for(const link of elems(nav,'a').slice(0,120)){const href=link.getAttribute('href');if(href)await add(chapterTarget(navPath,href),link.textContent);}
+    if(!chapters.length)for(const file of [...paths].slice(0,120)){
+      const doc=await getDoc(file);
+      const heading=doc?.querySelector('h1,h2,h3');
+      if(heading)await add({path:file,fragment:'',key:chapterKey(file)},heading.textContent);
+    }
+  } catch { /* A book can still be added without chapter experience. */ }
+  return {title,language,year,genres:subjects,cover,chapters};
 }
 
-export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved,requestDriveSave,store=createMyBooksStore()}) {
+export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved,requestDriveSave,musicLibrary,store=createMyBooksStore()}) {
   if (!shelf && !settings) return {reset(){},refresh(){}};
   const root=document.createElement('section');
   if (settings) {
@@ -239,7 +290,7 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
   }
   const sheet=document.createElement('dialog');
   sheet.className='my-books-share';
-  sheet.innerHTML='<h2>Add EPUB from Drive</h2><div class="mb-actions"><label>Find an EPUB <input type="search" placeholder="File name" data-mb-search maxlength="90"></label><button type="button" data-mb-find>Search</button></div><div data-mb-list></div><div data-mb-edit hidden><img data-mb-cover alt="" hidden><label>Book title <input data-mb-title maxlength="150"></label><label>Language <input data-mb-language placeholder="e.g. id or zh-Hant" maxlength="32"></label><label>Published year <input data-mb-year inputmode="numeric" placeholder="Optional" maxlength="4"></label><label>Genre <input data-mb-genres placeholder="Optional, separated by commas" maxlength="180"></label><div class="mb-actions"><button type="button" data-mb-save>Add to Shelf</button><button type="button" data-mb-permission hidden>Authorize Drive save</button></div></div><p data-mb-note role="status" aria-live="polite"></p><button type="button" data-mb-close>Close</button>';
+  sheet.innerHTML='<h2>Add EPUB from Drive</h2><div class="mb-actions"><label>Find an EPUB <input type="search" placeholder="File name" data-mb-search maxlength="90"></label><button type="button" data-mb-find>Search</button></div><div data-mb-list></div><div data-mb-edit hidden><img data-mb-cover alt="" hidden><label>Book title <input data-mb-title maxlength="150"></label><label>Language <input data-mb-language placeholder="e.g. id or zh-Hant" maxlength="32"></label><label>Published year <input data-mb-year inputmode="numeric" placeholder="Optional" maxlength="4"></label><label>Genre <input data-mb-genres placeholder="Optional, separated by commas" maxlength="180"></label><details data-mb-experience hidden><summary>Chapter Experience</summary><p>Pick music and effects for each chapter, or suggest effects based on its atmosphere.</p><label>Chapter <select aria-label="Chapter" data-mb-chapter></select></label><div class="mb-actions"><button type="button" data-mb-auto>Auto-assign animations</button><button type="button" data-mb-preview>Preview effect</button></div><label>Visual effect <select aria-label="Visual effect" data-mb-effect></select></label><div data-mb-visual hidden aria-hidden="true"></div><label>Music album <select aria-label="Music album" data-mb-album></select></label><label>Track <select aria-label="Track" data-mb-track></select></label><p data-mb-experience-status role="status"></p></details><div class="mb-actions"><button type="button" data-mb-save>Add to Shelf</button><button type="button" data-mb-permission hidden>Authorize Drive save</button></div></div><p data-mb-note role="status" aria-live="polite"></p><button type="button" data-mb-close>Close</button>';
   if (settings) document.body.append(sheet);
   const q=(s)=>sheet.querySelector(s);
   const state=root.querySelector('[data-mb-state]');
@@ -250,8 +301,73 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
   let account='', epoch=0, pending, dialogVersion=0, refreshVersion=0;
   const isCurrent=(s,v)=>v===epoch&&s.accountId===account;
   const mkButton=(text,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;return b;};
+  const expStatus=q('[data-mb-experience-status]');
+  const chapterSelect=q('[data-mb-chapter]'), effectSelect=q('[data-mb-effect]'), albumSelect=q('[data-mb-album]'), trackSelect=q('[data-mb-track]');
+  let expChoices=new Map(), trackEpoch=0, libraryEpoch=0;
+  const options=(select,items,empty)=>select.replaceChildren(new Option(empty,''),...items.map(x=>new Option(x.label,x.id)));
+  const choice=()=>{
+    if(!expChoices.has(chapterSelect.value))expChoices.set(chapterSelect.value,{effect:'',music:null});
+    return expChoices.get(chapterSelect.value);
+  };
+  options(effectSelect,Object.entries(effects).map(([id,label])=>({id,label})),'No effect');
+  function renderExperience() {
+    ++libraryEpoch;++trackEpoch;
+    expChoices=new Map();
+    q('[data-mb-experience]').hidden=!pending?.chapters?.length;
+    q('[data-mb-experience]').open=false;
+    chapterSelect.replaceChildren(...(pending?.chapters??[]).map(c=>new Option(c.label,c.key)));
+    showExperience();
+    expStatus.textContent='';
+  }
+  async function fillTracks(selected=''){
+    const version=++trackEpoch, key=chapterSelect.value, album=albumSelect.value;
+    options(trackSelect,[],'No music');
+    trackSelect.disabled=true;
+    if(!album)return;
+    try {
+      const list=await musicLibrary()?.tracks(album);
+      if(version!==trackEpoch||chapterSelect.value!==key||!sheet.open)return;
+      options(trackSelect,(list||[]).map(x=>({id:x.id,label:x.name})),'No music');
+      trackSelect.value=selected;
+      trackSelect.disabled=false;
+      expStatus.textContent=list?.length?'':'No selectable tracks in this album.';
+    }catch{if(version===trackEpoch)expStatus.textContent='Could not load tracks. Reconnect Google Drive and try again.';}
+  }
+  function showExperience(){
+    const chosen=expChoices.get(chapterSelect.value);
+    effectSelect.value=chosen?.effect||'';
+    previewEffect(q('[data-mb-visual]'),'');
+    albumSelect.value=chosen?.music?.albumId||'';
+    void fillTracks(chosen?.music?.trackId||'');
+  }
+  q('[data-mb-experience]').addEventListener('toggle',async()=>{
+    if(!q('[data-mb-experience]').open||!pending||!musicLibrary)return;
+    const v=++libraryEpoch;
+    try{
+      const albums=await musicLibrary()?.albums();
+      if(v!==libraryEpoch||!sheet.open)return;
+      options(albumSelect,(albums||[]).map(x=>({id:x.id,label:x.name})),'No music');
+      showExperience();
+    }catch{if(v===libraryEpoch)expStatus.textContent='Could not load Music Library.';}
+  });
+  chapterSelect.onchange=showExperience;
+  albumSelect.onchange=()=>{choice().music=null;void fillTracks();};
+  trackSelect.onchange=()=>{choice().music=trackSelect.value?{albumId:albumSelect.value,trackId:trackSelect.value,label:trackSelect.selectedOptions[0].textContent}:null;};
+  effectSelect.onchange=()=>{Object.assign(choice(),{effect:effectSelect.value,manual:true});previewEffect(q('[data-mb-visual]'),'');};
+  q('[data-mb-auto]').onclick=()=>{
+    let count=0;
+    for(const c of pending?.chapters??[]){
+      const previous=expChoices.get(c.key);
+      if(previous?.manual||!c.suggestion)continue;
+      expChoices.set(c.key,{...previous,effect:c.suggestion});count++;
+    }
+    effectSelect.value=expChoices.get(chapterSelect.value)?.effect||'';
+    previewEffect(q('[data-mb-visual]'),'');
+    expStatus.textContent=count?count+' animation suggestions applied. Review or change any chapter before saving.':'No new confident matches. Choose an effect manually if you like.';
+  };
+  q('[data-mb-preview]').onclick=()=>{previewEffect(q('[data-mb-visual]'),effectSelect.value);if(!effectSelect.value)expStatus.textContent='Choose an effect to preview.';};
   function cleanDialog(){
-    dialogVersion++;pending=null;edit.hidden=true;note.textContent='';select.replaceChildren();
+    dialogVersion++;pending=null;renderExperience();edit.hidden=true;note.textContent='';select.replaceChildren();
     for(const field of ['search','title','language','year','genres'])q('[data-mb-'+field+']').value='';
     const cover=q('[data-mb-cover]');cover.hidden=true;cover.removeAttribute('src');
     q('[data-mb-permission]').hidden=true;
@@ -331,13 +447,14 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
   }
   async function choose(file,s,v){
     const d=++dialogVersion;
-    pending=null;edit.hidden=true;q('[data-mb-permission]').hidden=true;note.textContent='Reading the EPUB title and cover…';
+    pending=null;renderExperience();edit.hidden=true;q('[data-mb-permission]').hidden=true;note.textContent='Reading the EPUB title and cover…';
     try{
       const {bytes}=await store.download(s,file.id);
       const lib=await loadZip();
       const metadata=await inspectPersonalEpub(bytes,file.name,lib);
       if(d!==dialogVersion||!isCurrent(s,v)||!sheet.open)return;
       pending={...metadata,fileId:file.id,accountId:s.accountId};
+      renderExperience();
       q('[data-mb-title]').value=metadata.title;q('[data-mb-language]').value=metadata.language;
       q('[data-mb-year]').value=metadata.year; q('[data-mb-genres]').value=metadata.genres.replaceAll(';',', ');
       const cover=q('[data-mb-cover]');cover.hidden=!metadata.cover;
@@ -369,7 +486,7 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
       if(d!==dialogVersion||before.accountId!==s.accountId||!isCurrent(s,v))throw new Error('Your Google Drive account changed. Select the book again.');
       const year=q('[data-mb-year]').value.trim();
       if(year&&!publishedYear(year))throw new Error('Enter a four-digit publication year, or leave it blank.');
-      await store.add(s,{...before,title:q('[data-mb-title]').value,language:q('[data-mb-language]').value,year,genres:q('[data-mb-genres]').value});
+      await store.add(s,{...before,experience:Array.from(expChoices,([key,v])=>({key,...v})),title:q('[data-mb-title]').value,language:q('[data-mb-language]').value,year,genres:q('[data-mb-genres]').value});
       if(d!==dialogVersion||!isCurrent(s,v))return;
       sheet.close();state.textContent='Book added. Open Living Book to read it.';onSaved?.();
     }catch(error){

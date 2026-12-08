@@ -66,6 +66,22 @@ try {
  await page.evaluate(()=>document.querySelector('[data-mb-items]').replaceChildren());
  await page.locator('[data-book-title="Aftermath"]').waitFor();
  assert.equal(await genre.inputValue(),'');
+ await page.evaluate(()=>{
+   const section=document.querySelector('[data-mb-items]');
+   for(const [title,tag] of [['Imported Bahasa','Bahasa Indonesia'],['Untagged book','und'],['Imported id','id']]){
+     const card=document.createElement('div');card.className='mb-book-row';
+     Object.assign(card.dataset,{bookTitle:title,bookLanguage:tag});
+     card.textContent=title;section.append(card);
+   }
+ });
+ await language.selectOption({label:'Bahasa Indonesia'});
+ for(const title of ['Aftermath','Imported Bahasa','Imported id'])
+   assert.equal(await page.locator('[data-book-title="'+title+'"]').isVisible(),true);
+ assert.equal(await language.getByRole('option',{name:'Bahasa Indonesia',exact:true}).count(),1);
+ await language.selectOption({label:'Not specified'});
+ assert.equal(await page.locator('[data-book-title="Untagged book"]').isVisible(),true);
+ assert.equal(await page.locator('[data-book-title="Aftermath"]').isVisible(),false);
+
  await page.reload();
  await page.waitForFunction(()=>document.querySelector('#library').dataset.shelfView==='bookshelf');
  await controls.getByRole('button',{name:'List',exact:true}).click();

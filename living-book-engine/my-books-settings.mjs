@@ -1,5 +1,5 @@
 import { createDriveAuthorization } from './drive-auth.mjs';
-import { mountMyBooks } from './my-books.mjs?v=3';
+import { mountMyBooks } from './my-books.mjs?v=4';
 
 const settings = document.querySelector('#settings .studio-settings-grid');
 if (settings) {
@@ -9,6 +9,7 @@ if (settings) {
     '.my-books-share label{display:grid;gap:4px;margin:8px 0;min-width:0}.my-books-share input{box-sizing:border-box;max-width:100%;width:100%;background:#151a23;color:#fff;border:1px solid #7c899a;border-radius:6px;padding:8px}' +
     '.my-books-share button{margin:0;padding:7px 11px;min-height:36px;border-radius:8px}.my-books-share img{width:90px;height:auto;display:block}.my-books-share img[hidden]{display:none}.my-books-share h2{margin:0 0 10px}' +
     '.my-books-share [data-mb-list]{max-height:180px;overflow:auto;display:grid;gap:4px}.my-books-share .mb-actions{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.my-books-share .mb-actions label{flex:1;min-width:130px}';
+  style.textContent += '.my-books-share [data-mb-experience]{margin:12px 0;padding:10px;border:1px solid #596275;border-radius:8px}.my-books-share summary{cursor:pointer;font-weight:650}.my-books-share select{width:100%;max-width:100%;padding:8px;border:1px solid #7c899a;border-radius:6px;background:#151a23;color:#fff}.my-books-share [data-mb-visual][hidden]{display:none}';
   document.head.append(style);
   const auth = createDriveAuthorization();
   let zipScript;
@@ -26,7 +27,7 @@ if (settings) {
     return zipScript;
   }
   const actions = mountMyBooks({
-    settings, loadZip,
+    settings, loadZip, musicLibrary:()=>window.lhsMusicForBooks,
     getSession:async(allowPrompt)=>{
       auth.clear();
       try { return await auth.getAccessToken(); }
@@ -42,3 +43,8 @@ if (settings) {
   });
   window.addEventListener('lhs-drive-disconnected',()=>{auth.clear();actions.reset();});
 }
+
+const bookTab=document.querySelector('#livingBookFrame')?.closest('section');
+if(bookTab) new MutationObserver(()=>{
+  if(bookTab.hidden)bookTab.querySelector('#livingBookFrame')?.contentWindow?.postMessage({type:'lhs-book-tab-hidden'},location.origin);
+}).observe(bookTab,{attributes:true,attributeFilter:['hidden']});
