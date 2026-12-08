@@ -24,7 +24,7 @@ jobs:
           assert 'word-of-the-day.js' in html and 'word-of-the-day.js' in sw
           print('Static source checks passed')
           PY
-          node --test tests/word-of-the-day-timezone.test.mjs
+          node --test tests/word-of-the-day-timezone.test.mjs tests/mandarin-voice.test.mjs
       - name: Validate BCS integration and JavaScript syntax
         run: |
           python3 - <<'PY'
@@ -61,7 +61,7 @@ jobs:
                   file = Path(tmp) / f'inline-{i}.js'
                   file.write_text(script)
                   subprocess.run(['node','--check',str(file)],check=True)
-          for path in ('bcs/bcs-native.js','bcs/deity-gallery.js','sw.js','word-of-the-day.js','verified-words.js','audio-recording-ui.js','audio-capture.worklet.js','mp3-encoder.worker.js'):
+          for path in ('bcs/bcs-native.js','bcs/deity-gallery.js','sw.js','mandarin-voice.js','word-of-the-day.js','verified-words.js','audio-recording-ui.js','audio-capture.worklet.js','mp3-encoder.worker.js'):
               subprocess.run(['node','--check',path],check=True)
           subprocess.run(['node','--check','audio-recording-engine.mjs'],check=True)
           assert 'id="enableAudioRecording"' in html
@@ -78,6 +78,7 @@ jobs:
           npx playwright install --with-deps chromium
           python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/lhs-http.log 2>&1 &
           node scripts/bcs-browser-smoke.cjs
+          node tests/mandarin-voice-browser.mjs
           node scripts/recording-browser-smoke.cjs
       - name: Upload mobile browser screenshot
         if: always()
@@ -96,7 +97,7 @@ jobs:
           export SOURCE_SHA="$(git rev-parse HEAD)"
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
           mkdir -p dist
-          cp index.html word-of-the-day.js verified-words.js sw.js manifest.webmanifest icon.svg landscape.svg audio-recording-ui.js audio-recording-engine.mjs audio-capture.worklet.js mp3-encoder.worker.js dist/
+          cp index.html mandarin-voice.js word-of-the-day.js verified-words.js sw.js manifest.webmanifest icon.svg landscape.svg audio-recording-ui.js audio-recording-engine.mjs audio-capture.worklet.js mp3-encoder.worker.js dist/
           mkdir -p dist/vendor/audio
           cp vendor/audio/lamejs.iife.js vendor/audio/LGPL-3.0.txt dist/vendor/audio/
           mkdir -p dist/bcs

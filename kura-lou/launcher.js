@@ -7,7 +7,7 @@ const portraits=[...root.querySelectorAll('.kuraPortrait')],labels={standby:'Sta
 const animations={wag:[14,82],thinking:[12,91],answered:[11,84],cheer:[11,88]};
 const reduce=matchMedia('(prefers-reduced-motion: reduce)'),images=new Map();
 let state='standby',request=null,lastReply='',seq=0,raf=0,tapped=false,lastTap='',answeredTimer=0,nudgeTimer=0;
-let wordMotion=null,accentMotion=null,tabUtterance=null,restTimer=0,gestureTimer=0,lastGesture=0,tabGestureIndex=0,idleVariant=0;
+let wordMotion=null,accentMotion=null,restTimer=0,gestureTimer=0,lastGesture=0,tabGestureIndex=0,idleVariant=0;
 const tabLabels={hub:'首頁',library:'音樂庫',player:'播放器',learn:'每日一詞',writing:'漢字書寫',reader:'歌詞閱讀',bcs:'本尊工作室',settings:'設定',lcf:'蓮創作工坊','living-book':'活書閱讀器'};
 const chatterLines=[
  ['你好呀！今天想用中文聊什麼？','wave'],
@@ -47,26 +47,12 @@ if(chatterSetting){
  });
 }
 function stopTabSpeech(){
- if(!tabUtterance)return;
- tabUtterance=null;speechKind='';
- window.speechSynthesis?.cancel();
+ window.lhsMandarinVoice?.cancel('kura-lou');
+ speechKind='';
 }
-function speakLou(label,kind='tab',language='zh-TW'){
- if(!tabVoiceOn||!window.speechSynthesis||!window.SpeechSynthesisUtterance)return;
- try{
-  const replaced=!!tabUtterance;
-  stopTabSpeech();
-  const synth=window.speechSynthesis;
-  if(!replaced&&(synth.speaking||synth.pending))return;
-  const u=new window.SpeechSynthesisUtterance(label);u.lang=language;u.rate=kind==='wag'?.94:.88;u.pitch=kind==='wag'?1.25:1.1;u.volume=.72;
-  const voices=synth.getVoices?.()||[];
-  const preferred=language==='en-US'
-   ? voices.find(v=>/^en[-_]US\b/i.test(v.lang))||voices.find(v=>/^en(?:[-_]|$)/i.test(v.lang))
-   : voices.find(v=>/^zh[-_](TW|Hant)\b/i.test(v.lang))||voices.find(v=>/^zh[-_]/i.test(v.lang));
-  if(preferred){u.voice=preferred;u.lang=preferred.lang;}
-  u.onend=u.onerror=()=>{if(tabUtterance===u){tabUtterance=null;speechKind='';}};
-  tabUtterance=u;speechKind=kind;synth.speak(u);
- }catch{tabUtterance=null;speechKind='';}
+function speakLou(label,kind='tab'){
+ if(!tabVoiceOn)return;
+ if(window.lhsMandarinVoice?.speak(label,{owner:'kura-lou',onSettled:()=>{speechKind='';}}))speechKind=kind;
 }
 const wordNudge=document.createElement('p');wordNudge.className='kuraWordNudge';wordNudge.setAttribute('role','status');root.append(wordNudge);
 function clearWordNudge(){clearTimeout(nudgeTimer);wordNudge.textContent='';}
@@ -237,7 +223,7 @@ function tapMotion(){
  tapped=true;lastTap=name;gesture(name==='wag'?'wag':name==='answered'?'nod':'bounce',{manual:true});
  if(name==='wag'){
   if(!panel.hidden)bubble('No, no!');
-  speakLou('No, no!','wag','en-US');
+  speakLou('No, no!','wag');
  }
 }
 function setState(name){
@@ -297,7 +283,7 @@ form.addEventListener('submit',async e=>{
  }catch{if(request===active){scope.textContent='Qwen belum bisa dijangkau. Coba lagi sebentar.';setState('standby');}}
  finally{clearTimeout(timer);if(request===active){request=null;field.disabled=send.disabled=false;field.focus();}}
 });
-document.addEventListener('lhs:daily-word-activate',e=>{if(e.detail?.kind==='listen'){tabUtterance=null;speechKind='';scheduleChatter();}greetWord(e.detail?.kind);});
+document.addEventListener('lhs:daily-word-activate',e=>{if(e.detail?.kind==='listen'){scheduleChatter();}greetWord(e.detail?.kind);});
 document.addEventListener('lhs:tab-change',e=>reactToTab(e.detail?.tab));
 toggle.addEventListener('click',()=>{open();tapMotion();});
 avatar.addEventListener('click',tapMotion);
