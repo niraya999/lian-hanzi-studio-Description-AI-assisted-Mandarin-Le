@@ -1,5 +1,5 @@
 import { createDriveAuthorization } from './drive-auth.mjs';
-import { season2Book } from './season2-book.mjs';
+import { season2Book } from './season2-book.mjs?v=2';
 import { resolveSeason2Registry } from './season2-registry.mjs';
 
 const EPUB_BOOKS = {

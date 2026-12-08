@@ -75,7 +75,10 @@ try {
   pilotUrl.searchParams.set('season2Pilot', '1');
   await page.goto(pilotUrl.href);
   for (const id of ['act1', 'act2', 'voices-of-dawn-s02']) await page.locator(`#epubBookCard-${id}`).waitFor();
-  assert.equal(await page.locator('#epubBookCard-voices-of-dawn-s02 .epub-cover-image').count(), 0);
+  const cover = page.locator('#epubBookCard-voices-of-dawn-s02 .epub-cover-image');
+  await cover.evaluate(img => img.decode());
+  assert.match(await cover.getAttribute('src'), /\/season2-cover\.jpg$/);
+  assert.ok(await cover.evaluate(img => img.naturalWidth > 0));
   await page.locator('#epubBookCard-voices-of-dawn-s02').click();
   await page.locator('#epubReader [data-epub-status]').waitFor({ state: 'hidden', timeout: 120000 });
   const select = page.locator('#epubReader [data-epub-toc]');

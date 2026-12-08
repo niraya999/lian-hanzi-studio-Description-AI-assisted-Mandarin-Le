@@ -10,7 +10,7 @@ test('Season II registration is separate and contains the seven canonical sectio
     'VOD-S02-CH05', 'VOD-S02-CH06', 'VOD-S02-A1E'
   ]);
   assert.equal(season2Book.language, 'id-ID');
-  assert.equal(season2Book.cover, null);
+  assert.equal(season2Book.cover, 'assets/season2-cover.jpg');
   assert.equal(season2Book.fileId, '');
   assert.equal(season2Book.pdfFileId, '');
   const configured = createSeason2Book({ epubFileId: 'test-private-epub', pdfFileId: 'test-private-pdf' });
