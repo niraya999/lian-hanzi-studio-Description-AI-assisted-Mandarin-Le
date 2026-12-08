@@ -33,3 +33,12 @@ test('manual registry selection validates the actual Drive file before reading i
   assert.equal((await resolveSeason2Registry({ session, registryId: 'mock-registry', fetchImpl })).epubFileId, 'mock-epub');
   await assert.rejects(resolveSeason2Registry({ session, registryId: '../invalid', fetchImpl }), /reference is invalid/);
 });
+
+test('private spine is optional and does not affect EPUB authorization or version', async () => {
+  const valid = await resolveSeason2Registry({ session, fetchImpl: mock({content:{...registry,spineFileId:'fixture-spine'}}) });
+  assert.equal(valid.spineFileId,'fixture-spine');
+  assert.equal(valid.version,md5);
+  const invalid = await resolveSeason2Registry({ session, fetchImpl: mock({content:{...registry,spineFileId:'../bad'}}) });
+  assert.equal(invalid.spineFileId,undefined);
+  assert.equal(invalid.epubFileId,'mock-epub');
+});
