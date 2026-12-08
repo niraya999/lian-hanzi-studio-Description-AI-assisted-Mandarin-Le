@@ -1,6 +1,7 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { runMusicTabSmoke } = require('./music-tab-browser-smoke.cjs');
 (async () => {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.LHS_CHROMIUM_PATH || undefined, args: ['--no-sandbox'] });
   const diagnostics = { pageErrors: [], consoleErrors: [], failedRequests: [], navigations: [] };
@@ -61,7 +62,7 @@ const fs = require('node:fs');
       } else {
         await page.locator('#studioTabs [data-tab="' + tab + '"]').click();
       }
-      const visiblePanel = tab === 'bcs' ? '#bcsGallery' : '#' + tab;
+      const visiblePanel = tab === 'bcs' ? '#bcsGallery' : tab === 'library' ? '#player' : '#' + tab;
       assert.equal(await page.locator(visiblePanel).isVisible(), true, tab + ' must be visible');
     }
     assert.deepEqual(errors, [], 'Unexpected browser errors');
@@ -148,6 +149,7 @@ const fs = require('node:fs');
     await desktop.screenshot({ path: '/tmp/lhs-bcs-desktop.png', fullPage: true });
 
     console.log('Mobile and desktop BCS navigation smoke tests passed');
+    await runMusicTabSmoke(browser);
   } catch (error) {
     if (diagnosticPage) {
       try {
