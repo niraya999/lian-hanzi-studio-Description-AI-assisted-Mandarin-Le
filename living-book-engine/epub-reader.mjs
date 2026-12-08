@@ -1,7 +1,8 @@
 import { createDriveAuthorization } from './drive-auth.mjs';
 import { season2Book } from './season2-book.mjs?v=2';
 import { resolveSeason2Registry } from './season2-registry.mjs';
-import { boundedEpubEntries, createMyBooksStore, guardEpubZip, mountMyBooks, shareDriveBook, showShareLink } from './my-books.mjs?v=1';
+import { mountShelfControls } from './shelf-controls.mjs?v=1';
+import { boundedEpubEntries, createMyBooksStore, guardEpubZip, mountMyBooks, shareDriveBook, showShareLink } from './my-books.mjs?v=2';
 
 const EPUB_BOOKS = {
   act1: {
@@ -38,6 +39,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 
 const style = document.createElement('style');
 style.textContent = [
+  '#library>.app-footer{position:static;margin:24px 0 72px}#library{padding-bottom:1px}',
   '.my-books{margin-top:24px}.my-books button,.my-books-share button{border:1px solid #647366;background:#24382e;color:#fff4de;border-radius:8px;padding:7px 11px;min-height:36px;cursor:pointer}',
   '.my-books-share{border:1px solid #607669;border-radius:14px;background:#192923;color:#fff4de;padding:20px;width:min(520px,90vw);max-height:84vh;overflow:auto}.my-books-share::backdrop{background:#0c1713b8}',
   '.my-books-share label{display:grid;gap:4px;margin:8px 0;min-width:0}.my-books-share input{box-sizing:border-box;max-width:100%;width:100%;background:#101d18;color:#fff4de;border:1px solid #6f887b;border-radius:6px;padding:8px}',
@@ -180,6 +182,7 @@ function addShelfCard() {
       wrapper = document.createElement('div');
       wrapper.className = 'epub-card-wrap';
       wrapper.id = cardId + '-wrap';
+      Object.assign(wrapper.dataset,{bookTitle:book.title,bookLanguage:book.language || '',bookYear:'',bookGenres:''});
       if (!card) {
         card = document.createElement('button');
         card.type = 'button';
@@ -1570,9 +1573,11 @@ let personalFocus = null;
 addShelfCard();
 const myBooks = mountMyBooks({
   shelf:$('.shelf'), getSession:privateSession, store:personalStore,
-  loadZip:async()=>{ await loadEpubScript();return globalThis.JSZip; },
   openBook:(book,button)=>{personalFocus=button;openReader(book);}
 });
+mountShelfControls();
 myBooks.refresh();
-try { if (window.parent!==window) window.parent.addEventListener('lhs-drive-connected',()=>{myBooks.refresh();}); } catch {}
+try { if (window.parent!==window) {
+  for (const name of ['lhs-drive-connected','lhs-my-books-updated']) window.parent.addEventListener(name,()=>myBooks.refresh());
+} } catch {}
 window.addEventListener('pageshow',()=>myBooks.refresh());
