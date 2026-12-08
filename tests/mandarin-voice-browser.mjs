@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+
+const bin=process.env.PLAYWRIGHT_EXECUTABLE_PATH;
+const browser=await chromium.launch(bin?{executablePath:bin}:{});
+const base=process.env.LHS_MANDARIN_TEST_URL||'http://127.0.0.1:8765/';
+try {
+ const context=await browser.newContext({serviceWorkers:'block'});
+ await context.route('**/*',route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():route.abort());
+ await context.addInitScript(()=>{
+  const events=new EventTarget();
+  const female={name:'Microsoft HsiaoChen',lang:'zh-TW',voiceURI:'female',localService:true};
+  const male={name:'Microsoft YunJhe',lang:'zh-TW',voiceURI:'male',localService:true};
+  let voices=[];let speaking=false;let timer;
+  const captured=[];
+  Object.defineProperty(window,'speechSynthesis',{value:{
+   addEventListener:events.addEventListener.bind(events),getVoices:()=>voices,
+   get speaking(){return speaking;},pending:false,
+   cancel(){speaking=false;clearTimeout(timer);},
+   speak(u){captured.push({text:u.text,voice:u.voice.voiceURI,rate:u.rate,pitch:u.pitch});speaking=true;timer=setTimeout(()=>{speaking=false;u.onend?.();},40);}
+  },configurable:true});
+  Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class{constructor(text){this.text=text;}},configurable:true});
+  window.fixtureVoice={captured,load(reverse=false){voices=reverse?[female,male]:[male,female];events.dispatchEvent(new Event('voiceschanged'));},english(){voices=[{name:'English',lang:'en-US',voiceURI:'English'}];events.dispatchEvent(new Event('voiceschanged'));}};
+ });
+ const page=await context.newPage();
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(base,{waitUntil:'domcontentloaded'});
+ await page.locator('#openLearn').click();
+ const audio=page.getByRole('button',{name:'Dengarkan kata'});
+ await audio.click();
+ // Explicit pronunciation defers until the Mandarin list arrives.
+ await page.evaluate(()=>window.fixtureVoice.load());
+ await page.waitForFunction(()=>window.fixtureVoice.captured.length===1);
+ await page.evaluate(()=>window.fixtureVoice.load(true));
+ await page.locator('#lhsKuraToggle').click();
+ await page.waitForFunction(()=>window.fixtureVoice.captured.some(call=>call.text==='No, no!'));
+ const calls=await page.evaluate(()=>window.fixtureVoice.captured);
+ assert.ok(calls.length>=2);
+ assert.ok(calls.every(v=>v.voice==='female'&&v.rate===.88&&v.pitch===1.1));
+ await page.locator('#lhsKuraClose').click();
+ await page.evaluate(()=>window.fixtureVoice.english());
+ await audio.click();
+ await page.getByRole('status').filter({hasText:'Suara Mandarin yang dipilih tidak tersedia.'}).waitFor();
+ assert.equal((await page.evaluate(()=>window.fixtureVoice.captured)).length,calls.length);
+ assert.deepEqual(errors,[]);
+ console.log('PASS: real Learn button and Kura dialog share the pinned Mandarin voice; no fallback');
+} finally {await browser.close();}

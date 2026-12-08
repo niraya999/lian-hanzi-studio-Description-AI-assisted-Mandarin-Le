@@ -45,7 +45,7 @@ function dailySlots(today,list){
  if(JSON.stringify(assignments)!==before)try{localStorage.setItem(HISTORY_KEY,JSON.stringify(assignments))}catch{}
  return slots;
 }
-function speak(word){if(!('speechSynthesis'in window))return;window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(word);u.lang='zh-CN';u.rate=.85;window.speechSynthesis.speak(u)}
+function speak(word,onUnavailable){const voice=window.lhsMandarinVoice;if(!voice){onUnavailable('Audio Mandarin tidak tersedia.');return}voice.speak(word,{owner:'daily-word',interrupt:true,wait:true,onUnavailable})}
 const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x};
 let detailDay=0,renderDay=null,midnightTimer;
 function reactToWord(kind='word'){document.dispatchEvent(new CustomEvent('lhs:daily-word-activate',{detail:{kind}}));}
@@ -54,8 +54,8 @@ function showWord(item,day){const root=$('dailyWord');root.replaceChildren();if(
  const hanzi=el('button','daily-hanzi daily-word-trigger',item.word);hanzi.type='button';hanzi.lang='zh';hanzi.setAttribute('aria-label','Kura Lou: '+item.word);hanzi.onclick=()=>reactToWord();
  root.onclick=e=>{if(!e.target.closest('button,a'))reactToWord();};
  root.append(hanzi,el('div','daily-pinyin',(typeof window.pinyinPro?.pinyin==='function'?window.pinyinPro.pinyin(item.word,{toneType:'symbol'}):item.pinyin||'Pinyin tidak tersedia')),el('div','daily-meaning',item.meaning),el('p','daily-lyric',item.line),el('p','daily-source','Sumber: '+item.title));
- const actions=el('div','daily-actions');const audio=el('button','','▶ Dengarkan kata');audio.type='button';audio.onclick=()=>{speak(item.word);reactToWord('listen')};actions.append(audio);
- const source=el('button','','Buka lagu sumber');source.type='button';source.onclick=()=>{if(typeof window.lhsOpenTrack==='function')window.lhsOpenTrack(item.trackId,item.title);else window.showTab('library')};actions.append(source);root.append(actions);
+ const actions=el('div','daily-actions');const audio=el('button','','▶ Dengarkan kata');audio.type='button';const audioNote=el('p','daily-audio-note','');audioNote.hidden=true;audioNote.setAttribute('role','status');audio.onclick=()=>{audioNote.hidden=true;audioNote.textContent='';speak(item.word,message=>{audioNote.textContent=message;audioNote.hidden=false});reactToWord('listen')};actions.append(audio);
+ const source=el('button','','Buka lagu sumber');source.type='button';source.onclick=()=>{if(typeof window.lhsOpenTrack==='function')window.lhsOpenTrack(item.trackId,item.title);else window.showTab('library')};actions.append(source);root.append(actions,audioNote);
 }
 function render(){
  const root=$('dailyWord');if(!root)return;
