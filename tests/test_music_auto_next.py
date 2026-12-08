@@ -9,7 +9,9 @@ class AutoNextTests(unittest.TestCase):
   self.assertIn("if(el('autoNextEnabled').checked)next()",PAGE)
   self.assertIn("i+1>=q.length",PAGE)
  def test_queue_is_album_scoped(self):
-  self.assertIn("window.lhsAlbumQueue=a.filter(f=>f.mimeType===folder)",PAGE)
+  self.assertIn("const queue=playableAlbumFolders(id,a)",PAGE)
+  self.assertIn("window.lhsAlbumQueue=album.queue",PAGE)
+  self.assertIn("run(()=>playTrack(f.id,f.name,{id,name,queue}))",PAGE)
   self.assertIn("window.lhsCurrentTrackId=id",PAGE)
   self.assertIn("window.lhsOpenTrack?.(item.id,item.name)",PAGE)
  def test_no_double_audio_and_cleanup(self):
