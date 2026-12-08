@@ -7,8 +7,9 @@ import { guardEpubZip } from '../my-books.mjs';
 const fixture=new JSZip();
 fixture.file('mimetype','application/epub+zip');
 fixture.file('META-INF/container.xml','<container><rootfiles><rootfile full-path="EPUB/book.opf"/></rootfiles></container>');
-fixture.file('EPUB/book.opf','<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>My fixture</dc:title><dc:language>zh-Hant</dc:language><dc:date>2024-03-18</dc:date><dc:subject>Fantasy</dc:subject></metadata><manifest><item id="a" href="chapter.xhtml" media-type="application/xhtml+xml"/><item id="c" href="cover.png" media-type="image/png" properties="cover-image"/></manifest><spine><itemref idref="a"/></spine></package>');
-fixture.file('EPUB/chapter.xhtml','<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Sample</title></head><body><h1>Chapter 1</h1><p>Private test paragraph.</p><script>throw Error("script should be removed");</script><img src="https://example.invalid/beacon" /></body></html>');
+fixture.file('EPUB/book.opf','<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>My fixture</dc:title><dc:language>zh-Hant</dc:language><dc:date>2024-03-18</dc:date><dc:subject>Fantasy</dc:subject></metadata><manifest><item id="a" href="chapter.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c" href="cover.png" media-type="image/png" properties="cover-image"/></manifest><spine><itemref idref="a"/></spine></package>');
+fixture.file('EPUB/nav.xhtml','<html xmlns="http://www.w3.org/1999/xhtml"><body><nav><a href="chapter.xhtml#first">Chapter 1</a><a href="chapter.xhtml#second">Chapter 2</a><a href="chapter.xhtml#third">Chapter 3</a></nav></body></html>');
+fixture.file('EPUB/chapter.xhtml','<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Sample</title></head><body><h1 id="first">Chapter 1</h1><p>Private test paragraph. Rain fell all night. The rain grew louder.</p><h1 id="second">Chapter 2</h1><p>They waited quietly.</p><h1 id="third">Chapter 3</h1><p>Petals came loose. Petals filled the courtyard.</p><script>throw Error("script should be removed");</script><img src="https://example.invalid/beacon" /></body></html>');
 fixture.file('EPUB/cover.png',Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACgAAAA8AQMAAAAud2qjAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGUExURWYgMv///+CXbLQAAAABYktHRAH/Ai3eAAAAB3RJTUUH6gwIADIspOdvOAAAAA1JREFUGNNjYBgF9AAAAWgAAdm2FbQAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTItMDhUMDA6NTA6NDQrMDA6MDAd/xghAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTEyLTA4VDAwOjUwOjQ0KzAwOjAwbKKgnQAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMi0wOFQwMDo1MDo0NCswMDowMDu3gUIAAAAASUVORK5CYII=','base64'));
 const bytes=await fixture.generateAsync({type:'nodebuffer'});
 guardEpubZip(Uint8Array.from(bytes).buffer);
@@ -26,6 +27,14 @@ async function device(who) {
  const page=await context.newPage();
  await page.addInitScript(account=>{
    if(window!==window.top)return;
+   Object.defineProperty(window,'lhsMusicForBooks',{configurable:true,get:()=>({
+     albums:async()=>[{id:'album-001',name:'Fixture Album'}],
+     tracks:async id=>id==='album-001'?[{id:'track-001',name:'Fixture Track'}]:[],
+     resolve:async (album,track,token)=>{
+       if(album!=='album-001'||track!=='track-001'||token!=='owner-one')throw Error('Music denied');
+       return {audioId:'music-audio-001'};
+     }
+   }),set(){}});
    const broker=()=>({token:account,expires:Date.now()+600000});
    Object.defineProperty(window,'lhsDriveBroker',{configurable:true,
      get:()=>({getAccessToken:async()=>broker(),requestAccessToken:async()=>broker(),connected:()=>true,identity:async()=>account}),set(){}});
@@ -34,6 +43,7 @@ async function device(who) {
  await page.route('https://example.invalid/**',r=>{leakedRequest++;return r.abort();});
  await page.route('https://www.googleapis.com/**',route=>{
    const req=route.request(),u=new URL(req.url()),account=req.headers().authorization?.split(' ')[1];
+   if(u.pathname.endsWith('/music-audio-001'))return account==='owner-one'?route.fulfill({body:Buffer.from([73,68,51,4,0,0,0,0,0,0]),contentType:'audio/mpeg'}):route.fulfill({status:403,body:''});
    if(u.pathname.endsWith('/about'))return route.fulfill({json:{user:{permissionId:account}}});
    if(u.pathname.startsWith('/upload/')) {
      assert.equal(account,'owner-one');
@@ -44,6 +54,9 @@ async function device(who) {
      assert.equal(record.title,'My edited title');
      assert.equal(record.year,'2024');
      assert.equal(record.genres,'Fantasy');
+     assert.equal(record.experience.length,2);
+     assert.deepEqual(record.experience.find(x=>JSON.parse(x.key)[1]==='first'),{key:'["EPUB/chapter.xhtml","first"]',effect:'rain',music:{albumId:'album-001',trackId:'track-001',label:'Fixture Track'}});
+     assert.equal(record.experience.find(x=>JSON.parse(x.key)[1]==='third').effect,'mist');
      assert.match(record.cover,/^data:image\/jpeg;base64,/);
      saved.push({account,info,record});
      return route.fulfill({json:{id:'catalog-0001'}});
@@ -85,6 +98,19 @@ try {
  assert.equal(await a.getByLabel('Language',{exact:true}).inputValue(),'zh-Hant');
  assert.equal(await a.getByLabel('Published year').inputValue(),'2024');
  assert.equal(await a.getByLabel('Genre',{exact:true}).inputValue(),'Fantasy');
+ await a.getByText('Chapter Experience',{exact:true}).click();
+ await a.getByLabel('Chapter',{exact:true}).selectOption({label:'Chapter 3'});
+ await a.getByLabel('Visual effect').selectOption('mist');
+ await a.getByRole('button',{name:'Auto-assign animations'}).click();
+ assert.equal(await a.getByLabel('Visual effect').inputValue(),'mist');
+ await a.getByLabel('Chapter',{exact:true}).selectOption({label:'Chapter 2'});
+ assert.equal(await a.getByLabel('Visual effect').inputValue(),'');
+ await a.getByLabel('Chapter',{exact:true}).selectOption({label:'Chapter 1'});
+ assert.equal(await a.getByLabel('Visual effect').inputValue(),'rain');
+ await a.getByRole('button',{name:'Preview effect'}).click();
+ assert.equal(await a.locator('[data-mb-visual]').isVisible(),true);
+ await a.getByLabel('Music album',{exact:true}).selectOption({label:'Fixture Album'});
+ await a.getByLabel('Track',{exact:true}).selectOption({label:'Fixture Track'});
  await a.getByLabel('Book title').fill('My edited title');
  await a.getByRole('button',{name:'Add to Shelf',exact:true}).click();
  await a.getByText('Book added. Open Living Book to read it.',{exact:true}).waitFor();
@@ -107,7 +133,18 @@ try {
  assert.equal(await second.getByLabel('Book link').inputValue(),'https://drive.google.com/file/d/'+id+'/view');
  await second.getByRole('button',{name:'Close',exact:true}).click();
  await second.getByRole('button',{name:/My edited title/}).click();
- await second.frameLocator('[data-epub-frame]').getByText('Private test paragraph.').waitFor();
+ await second.frameLocator('[data-epub-frame]').getByText('Private test paragraph.',{exact:false}).waitFor({timeout:8000}).catch(async error=>{console.error(await second.locator('body').innerText());throw error;});
+ const toc=second.locator('[data-epub-toc]');
+ await toc.selectOption({label:'Chapter 1'});
+ await second.locator('[data-vod-visual-ambience][data-effect="rain"]').waitFor();
+ const music=second.getByRole('button',{name:/Fixture Track/});
+ await music.click();
+ await second.locator('[data-chapter-music-panel] audio[src^="blob:"]').waitFor();
+ await toc.selectOption({label:'Chapter 2'});
+ assert.equal(await music.isVisible(),false);
+ assert.equal(await second.locator('[data-chapter-music-panel] audio').getAttribute('src'),null);
+ await toc.selectOption({label:'Chapter 3'});
+ await second.locator('[data-vod-visual-ambience][data-effect="mist"]').waitFor();
  assert.equal(leakedRequest,0);
  assert.equal(await second.locator('#epubReader .epub-music-controls').isVisible(),false);
  await second.locator('#epubReader [data-epub-back]').click();

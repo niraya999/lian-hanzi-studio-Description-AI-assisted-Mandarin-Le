@@ -311,6 +311,40 @@ let cursor=0;async function worker(){while(cursor<jobs.length&&available()){awai
 function playableAlbumFolders(id,files){
  return files.filter(f=>f.mimeType===folder).map(f=>({id:f.id,name:f.name})).filter(f=>{const gate=window.lhsVodTrackGate?.(id,f.id,f.name);return !gate?.hidden&&(!gate||gate.allowed)}).sort((x,y)=>x.name.localeCompare(y.name,undefined,{numeric:true}));
 }
+// Read-only access to the same Music Library, including its chapter locks.
+const bookMusicSession=()=>{if(!token||Date.now()>=expires-60000)throw Error('Reconnect Google Drive.');return token};
+async function bookMusicAlbums(){
+ const t=bookMusicSession(), files=await list(root);
+ if(t!==bookMusicSession())throw Error('Google Drive account changed.');
+ return files.filter(f=>f.mimeType===folder&&!['Singer','Production Templates'].includes(f.name)).map(({id,name})=>({id,name}));
+}
+async function bookMusicTracks(albumId){
+ const t=bookMusicSession();
+ if(!(await bookMusicAlbums()).some(f=>f.id===albumId))return [];
+ const files=await list(albumId);
+ if(t!==bookMusicSession())throw Error('Google Drive account changed.');
+ return playableAlbumFolders(albumId,files);
+}
+window.lhsMusicForBooks=Object.freeze({
+ albums:bookMusicAlbums,tracks:bookMusicTracks,
+ async resolve(albumId,trackId,expectedToken){
+  const t=bookMusicSession();
+  if(t!==expectedToken)throw Error('Google Drive account changed.');
+  const track=(await bookMusicTracks(albumId)).find(f=>f.id===trackId);
+  if(!track)throw Error('This track is unavailable or locked.');
+  const files=await list(trackId);
+  if(t!==bookMusicSession())throw Error('Google Drive account changed.');
+  const audio=chooseAudio(files);
+  if(audio&&/^[\w-]{5,180}$/.test(audio.id))return {audioId:audio.id};
+  const link=files.find(f=>/^suno\.txt$/i.test(f.name));
+  if(!link)throw Error('This track has no MP3 or Suno source.');
+  const u=new URL((await readText(link)).trim());
+  if(t!==bookMusicSession())throw Error('Google Drive account changed.');
+  const match=/^\/(?:song|embed)\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})\/?$/i.exec(u.pathname);
+  if(u.protocol!=='https:'||!['suno.com','www.suno.com'].includes(u.hostname)||u.port||u.username||u.password||!match)throw Error('Unsupported Suno link.');
+  return {embedId:match[1]};
+ }
+});
 let albumStripAttempt=0,albumBrowseEpoch=0;
 function albumStripStatus(message=''){const out=el('musicAlbumSliderStatus');out.textContent=message;out.hidden=!message}
 function clearAlbumStrip(){++albumStripAttempt;el('musicAlbumStrip').replaceChildren();el('musicAlbumSlider').hidden=true;albumStripStatus()}
@@ -550,4 +584,4 @@ window.addEventListener('pagehide',cleanup);
  update();
 })();
 </script><script src="./vod-track-gates.js?v=1"></script><script src="./verified-words.js?v=065"></script><script src="./mandarin-voice.js?v=1"></script><script src="./word-of-the-day.js?v=067"></script><script>(()=>{const get=n=>document.querySelector('meta[name="'+n+'"]')?.content?.trim()||'';const sha=get('lhs-commit');const date=get('lhs-build-date');const version=document.getElementById('buildVersion').textContent;document.getElementById('buildCommit').textContent=/^[a-f0-9]{7,40}$/i.test(sha)?sha.slice(0,12):'Not embedded';document.getElementById('buildDate').textContent=date||'Not embedded';document.getElementById('copyBuildInfo').onclick=async()=>{const message='Lian Universe Hub | '+version+' | commit: '+(sha||'not embedded')+' | built: '+(date||'not embedded');try{await navigator.clipboard.writeText(message);document.getElementById('buildCopyStatus').textContent='Build information copied.'}catch{document.getElementById('buildCopyStatus').textContent='Copy unavailable on this device.'}}})();</script><script src="./home-card-images.js?v=14"></script><script src="./mudra/deity-drafts.js?v=2"></script><script src="./bcs/bcs-native.js?v=2.3"></script><script src="./bcs/deity-gallery.js?v=2.4"></script><script type="module" src="./audio-recording-ui.js?v=1"></script><script>(()=>{const button=document.getElementById('logoutGoogleDrive'),status=document.getElementById('googleDriveAccountStatus'),settings=document.getElementById('settings');if(!button||!status||!settings)return;let generation=0;async function refresh(){if(settings.hidden)return;const current=++generation,broker=window.lhsDriveBroker;if(!broker?.connected?.()){status.textContent='Not connected to Google Drive in this tab.';return}status.textContent='Checking connected account…';try{const email=await broker.identity();if(current===generation)status.textContent=email?'Connected as '+email:'Connected to Google Drive.'}catch{if(current===generation)status.textContent='Google Drive is connected, but the account could not be identified.'}}window.lhsRefreshDriveAccountStatus=refresh;window.addEventListener('lhs-drive-connected',refresh);window.addEventListener('lhs-drive-disconnected',refresh);button.addEventListener('click',async()=>{if(button.disabled)return;if(!window.confirm('Log out of Google Drive in LHS on this tab? Music and Living Book Engine will disconnect. You will remain signed in to Google in this browser.'))return;button.disabled=true;status.textContent='Disconnecting Google Drive…';try{await window.lhsDriveBroker?.logout?.();status.textContent='Google Drive disconnected from LHS. You can reconnect and choose another account.'}catch(error){status.textContent='Could not finish disconnecting Google Drive: '+error.message}finally{button.disabled=false}});if(!settings.hidden)refresh()})();</script><div id="lhsKuraLauncher" data-chat-mode="off"><button type="button" id="lhsKuraToggle" aria-label="Kura Lou" title="Kura Lou" aria-expanded="false" aria-controls="lhsKuraPanel"><span class="kuraPortrait" aria-hidden="true"><img src="./kura-lou/poses/rest.webp" width="152" height="152" decoding="async" alt=""></span></button><div id="lhsKuraPanel" role="region" aria-labelledby="lhsKuraTitle" hidden><div class="lhsKuraTop"><button id="lhsKuraExpand" type="button" aria-label="Animate Kura Lou" title="Animate Kura Lou"><span class="kuraPortrait" aria-hidden="true"><img src="./kura-lou/poses/rest.webp" width="152" height="152" decoding="async" alt=""></span></button><div class="lhsKuraLabel"><h2 id="lhsKuraTitle">Kura Lou</h2><p class="kuraTag" role="status">Standby</p></div><button type="button" id="lhsKuraClose" aria-label="Close Kura Lou">✕</button></div><div class="kuraChat"><div class="kuraLog" role="log" aria-label="Percakapan Kura Lou" aria-live="polite"></div><div class="kuraTools"><p class="kuraHint" aria-live="polite"></p></div><form class="kuraSendRow"><input type="text" maxlength="220" aria-label="Pesan ke Kura Lou" placeholder="Type a message" disabled required><button type="submit" aria-label="Send message" disabled><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M2 21 23 12 2 3v7l15 2-15 2z"></path></svg></button></form></div></div></div><script defer src="./kura-lou/launcher.js?v=14"></script>
-<script type="module" src="./living-book-engine/my-books-settings.mjs?v=2"></script></html>
+<script type="module" src="./living-book-engine/my-books-settings.mjs?v=3"></script></html>
