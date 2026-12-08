@@ -5,20 +5,20 @@ import { season2Book } from './season2-book.mjs?v=2';
 import { resolveSeason2Registry } from './season2-registry.mjs?v=3';
 import { createDriveAssetLoader } from './drive-assets.mjs';
 import { mountShelfSpines } from './shelf-spines.mjs?v=2';
-import { mountShelfControls } from './shelf-controls.mjs?v=2';
+import { mountShelfControls } from './shelf-controls.mjs?v=3';
 import { boundedEpubEntries, createMyBooksStore, guardEpubZip, mountMyBooks, shareDriveBook, showShareLink } from './my-books.mjs?v=4';
 
 const EPUB_BOOKS = {
   act1: {
     id: 'act1', fileId: '1XJvgYxgAeAGjScbHi24dBVHzLd3ovPxD',
     bookKey: 'vod-act1-mobile-v1-8', cover: 'assets/act1-cover.jpg', title: 'Voices of Dawn — Act I',
-    edition: 'ACT I · EPUB EDITION'
+    edition: 'ACT I · EPUB EDITION', language:'id'
   },
   act2: {
     id: 'act2', fileId: '1iw-BuK8DxQkjVTZgSCIJ8DvhySLBVNqd',
     // Bump this key when replacing the Drive EPUB so stale IndexedDB bytes are ignored.
     bookKey: 'vod-act2-mobile-v1-1', cacheKey: 'vod-act2-mobile-v1-4', cover: 'assets/act2-cover.jpg', title: 'Voices of Dawn — Act II',
-    edition: 'ACT II · EPUB EDITION'
+    edition: 'ACT II · EPUB EDITION', language:'id'
   },
   season2: season2Book
 };

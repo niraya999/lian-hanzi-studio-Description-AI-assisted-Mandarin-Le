@@ -89,6 +89,12 @@ try {
  const a=await device('owner-one');
  const initial=await openShelf(a);
  assert.equal(await initial.getByRole('button',{name:'＋ Add Book',exact:true}).count(),0);
+ const bookLang=initial.getByLabel('Language',{exact:true});
+ await bookLang.selectOption({label:'Bahasa Indonesia'});
+ for(const bid of ['act1','act2'])
+   assert.equal(await initial.locator('#epubBookCard-'+bid+'-wrap').isVisible(),true);
+ assert.equal(await bookLang.getByRole('option',{name:'Not specified',exact:true}).count(),0);
+ await bookLang.selectOption('');
  await topNav(a).getByRole('button',{name:'Home',exact:true}).click();
  await a.locator('#openSettings').click();
  await a.locator('#settings').getByRole('button',{name:'＋ Add Book',exact:true}).click();
