@@ -39,5 +39,8 @@ export async function resolveSeason2Registry({ session, registryId = '', fetchIm
   if (metadata.id !== registry.epubFileId || metadata.mimeType !== 'application/epub+zip' || metadata.md5Checksum !== registry.epubMd5) {
     throw new Error('The Season II EPUB no longer matches its registered approved version.');
   }
-  return { epubFileId: registry.epubFileId, pdfFileId: registry.pdfFileId || '', version: registry.epubMd5, accountId: session.accountId };
+  const result = { epubFileId: registry.epubFileId, pdfFileId: registry.pdfFileId || '', version: registry.epubMd5, accountId: session.accountId };
+  // An absent or invalid optional spine never blocks the approved reading edition.
+  if (typeof registry.spineFileId === 'string' && /^[A-Za-z0-9_-]{5,180}$/.test(registry.spineFileId)) result.spineFileId = registry.spineFileId;
+  return result;
 }

@@ -1,5 +1,7 @@
-const selector = '#epubBookCard-act1, #epubBookCard-act2';
-export function mountShelfSpines({root=document.querySelector('#library'),load,release}) {
+const seasonOne = '#epubBookCard-act1, #epubBookCard-act2';
+const aftermath = '#epubBookCard-voices-of-dawn-s02';
+const selector = seasonOne + ', ' + aftermath;
+export function mountShelfSpines({root=document.querySelector('#library'),load,loadAftermath,release}) {
   if(!root||typeof load!=='function'||typeof release!=='function')return {refresh(){},clear(){}};
   const doc=root.ownerDocument;
   if(!doc.getElementById('lhs-shelf-spines-style')){
@@ -12,7 +14,8 @@ export function mountShelfSpines({root=document.querySelector('#library'),load,r
   hint.className='lhs-spine-note';hint.hidden=true;hint.setAttribute('role','status');
   const controls=root.querySelector('.shelf-controls');
   controls?.after(hint);
-  let generation=0,currentUrl='';
+  let generation=0;
+  const urls=new Set();
   const onBookshelf=()=>root.dataset.shelfView==='bookshelf';
   function clear() {
     generation++;
@@ -20,18 +23,19 @@ export function mountShelfSpines({root=document.querySelector('#library'),load,r
       card.removeAttribute('data-original-spine-ready');
       card.querySelector('.lhs-original-spine')?.remove();
     }
-    if(currentUrl){release(currentUrl);currentUrl='';}
+    for(const url of urls)release(url);
+    urls.clear();
     hint.hidden=true;hint.textContent='';
   }
-  async function refresh() {
-    clear();
-    if(!onBookshelf())return;
-    const ticket=generation;
+  async function populate(ticket,fetchSpine,cards,announceFailure=false) {
+    if(typeof fetchSpine!=='function')return;
+    let url;
     try {
-      const url=await load();
+      url=await fetchSpine();
+      if(!url)return;
       if(ticket!==generation||!onBookshelf()){release(url);return;}
-      currentUrl=url;
-      const images=[...root.querySelectorAll(selector)].map(card=>{
+      urls.add(url);
+      const images=[...root.querySelectorAll(cards)].map(card=>{
         const img=doc.createElement('img');
         img.className='lhs-original-spine';
         img.alt='';
@@ -46,13 +50,22 @@ export function mountShelfSpines({root=document.querySelector('#library'),load,r
         card.dataset.originalSpineReady='';
       }
     } catch(error) {
-      if(ticket!==generation||!onBookshelf())return;
-      if(currentUrl){release(currentUrl);currentUrl='';}
+      if(urls.delete(url))release(url);
+      if(!announceFailure||ticket!==generation||!onBookshelf())return;
       hint.hidden=false;
       hint.textContent=error?.code==='AUTH_REQUIRED' && !error.status
         ? 'Connect Google Drive to show the original Voices of Dawn spine.'
         : 'The original Voices of Dawn spine is unavailable for this Google Drive session.';
     }
+  }
+  async function refresh() {
+    clear();
+    if(!onBookshelf())return;
+    const ticket=generation;
+    await Promise.all([
+      populate(ticket,load,seasonOne,true),
+      populate(ticket,loadAftermath,aftermath)
+    ]);
   }
   const observer=new doc.defaultView.MutationObserver(refresh);
   observer.observe(root,{attributes:true,attributeFilter:['data-shelf-view']});
