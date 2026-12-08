@@ -7,7 +7,9 @@ const bin=process.env.PLAYWRIGHT_EXECUTABLE_PATH;
 const browser=await chromium.launch(bin?{executablePath:bin}:{});
 const base=process.env.LIVING_BOOK_URL||'http://127.0.0.1:4173/';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACIAAAC5AQMAAAB3KH8BAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGUExURRIpQP///7wCKQUAAAABYktHRAH/Ai3eAAAAB3RJTUUH6gwIAQcSxnXaEgAAABJJREFUOMtjYBgFo2AUjAJqAgAEVgABoMmnxwAAACV0RVh0ZGF0ZTpjcmVhdGUAMjAyNi0xMi0wOFQwMTowNzoxOCswMDowMNyiEo8AAAAldEVYdGRhdGU6bW9kaWZ5ADIwMjYtMTItMDhUMDE6MDc6MTgrMDA6MDCt/6ozAAAAKHRFWHRkYXRlOnRpbWVzdGFtcAAyMDI2LTEyLTA4VDAxOjA3OjE4KzAwOjAw+uqL7AAAAABJRU5ErkJggg==','base64');
-let media=0,requests=0;
+let media=0,aftermathMedia=0,requests=0;
+const privateSpine='fixture-registered-s2-spine';
+const epubMd5='a'.repeat(32);
 async function tab(signed,allow) {
  const page=await browser.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
  if(signed)await page.addInitScript(()=>{
@@ -27,7 +29,22 @@ async function tab(signed,allow) {
    }
    return route.fulfill({json:{id:fileId,mimeType:'image/png',md5Checksum:'spine-fixture'}});
   }
-  if(u.pathname.endsWith('/files'))return route.fulfill({json:{files:[]}});
+  if(u.pathname.endsWith('/'+privateSpine)){
+   requests++;
+   assert.equal(r.headers().authorization,'Bearer test-owner');
+   if(!allow)return route.fulfill({status:403,body:''});
+   if(u.searchParams.get('alt')==='media'){
+    aftermathMedia++;
+    return route.fulfill({contentType:'image/png',body:png});
+   }
+   return route.fulfill({json:{id:privateSpine,mimeType:'image/png',md5Checksum:'s2-spine-fixture'}});
+  }
+  if(u.pathname.endsWith('/fixture-private-registry'))return route.fulfill({json:{schemaVersion:1,bookId:'voices-of-dawn-s02',edition:'act1-id-v1',epubFileId:'fixture-s2-epub',epubMd5,spineFileId:privateSpine}});
+  if(u.pathname.endsWith('/fixture-s2-epub')){
+   assert.equal(u.searchParams.get('alt'),null,'Bookshelf must not download the novel');
+   return route.fulfill({json:{id:'fixture-s2-epub',mimeType:'application/epub+zip',md5Checksum:epubMd5}});
+  }
+  if(u.pathname.endsWith('/files'))return route.fulfill({json:{files:(u.searchParams.get('q')||'').includes('Private-Registry')?[{id:'fixture-private-registry'}]:[]}});
   return route.fulfill({status:404,body:''});
  });
  await page.goto(base);
@@ -40,11 +57,14 @@ try{
  await user.getByRole('button',{name:'Bookshelf',exact:true}).click();
  await user.locator('#epubBookCard-act1[data-original-spine-ready]').waitFor();
  assert.equal(await user.locator('#epubBookCard-act2 .lhs-original-spine').count(),1);
- assert.equal(await user.locator('#epubBookCard-voices-of-dawn-s02 .lhs-original-spine').count(),0);
+ await user.locator('#epubBookCard-voices-of-dawn-s02[data-original-spine-ready]').waitFor();
+ assert.equal(aftermathMedia,1);
  assert.equal(media,1);
  const image=user.locator('#epubBookCard-act1 .lhs-original-spine');
  assert.equal(await image.evaluate(img=>img.complete&&img.naturalHeight>0),true);
  const url=await image.getAttribute('src');
+ const s2Url=await user.locator('#epubBookCard-voices-of-dawn-s02 .lhs-original-spine').getAttribute('src');
+ assert.notEqual(url,s2Url,'Each season should use its own artwork.');
  await user.evaluate(()=>{window.shelfSigned=false;window.postMessage({type:'lhs-drive-disconnected'},location.origin);});
  await user.waitForFunction(()=>!document.querySelector('.lhs-original-spine'));
  assert.equal(await user.evaluate(async u=>{try{await fetch(u);return false;}catch{return true;}},url),true);
@@ -60,5 +80,6 @@ try{
  await denied.getByText('The original Voices of Dawn spine is unavailable for this Google Drive session.',{exact:true}).waitFor();
  assert.equal(await denied.locator('.lhs-original-spine').count(),0);
  assert.equal(media,1);
- console.log('PASS: existing authenticated spine for both Season I editions, no Season II substitute, logout, anonymous and denied access');
+ assert.equal(aftermathMedia,1);
+ console.log('PASS: distinct authenticated Season I and Season II artwork from their registries, logout, anonymous and denied access');
 }finally{await browser.close();}

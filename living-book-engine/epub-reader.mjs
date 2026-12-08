@@ -1,8 +1,8 @@
 import { createDriveAuthorization } from './drive-auth.mjs';
 import { season2Book } from './season2-book.mjs?v=2';
-import { resolveSeason2Registry } from './season2-registry.mjs';
+import { resolveSeason2Registry } from './season2-registry.mjs?v=2';
 import { createDriveAssetLoader } from './drive-assets.mjs';
-import { mountShelfSpines } from './shelf-spines.mjs?v=1';
+import { mountShelfSpines } from './shelf-spines.mjs?v=2';
 import { mountShelfControls } from './shelf-controls.mjs?v=1';
 import { boundedEpubEntries, createMyBooksStore, guardEpubZip, mountMyBooks, shareDriveBook, showShareLink } from './my-books.mjs?v=2';
 
@@ -609,12 +609,12 @@ async function privateSession(allowPrompt = true) {
   catch (error) { if (!allowPrompt || error.code !== 'AUTH_REQUIRED') throw error; session = await auth.connect(); }
   return session;
 }
-async function resolvePrivateBookState() {
-  const session = await privateSession();
+async function resolvePrivateBookState({allowPrompt=true}={}) {
+  const session = await privateSession(allowPrompt);
   let registryId = '';
   try { registryId = localStorage.getItem(registryPreferenceKey(session.accountId)) || ''; } catch {}
   const registry = await resolveSeason2Registry({ session, registryId });
-  return { session, book: { ...season2Book, fileId: registry.epubFileId, pdfFileId: registry.pdfFileId,
+  return { session, book: { ...season2Book, fileId: registry.epubFileId, pdfFileId: registry.pdfFileId, spineFileId: registry.spineFileId,
     cacheKey: JSON.stringify([season2Book.bookKey, registry.accountId, registry.version]) } };
 }
 async function resolvePrivateBook() {
@@ -1604,6 +1604,20 @@ const shelfSpines=mountShelfSpines({
       if((await spineAuth.getAccessToken()).accountId!==session.accountId)throw new Error('Google Drive account changed.');
       return url;
     } catch(error){spineLoader.release(url);throw error;}
+  },
+  loadAftermath:async()=>{
+    // Discovery follows the owner's authenticated registry, with no sign-in
+    // prompt or private file identifiers exposed in the application source.
+    const {session,book}=await resolvePrivateBookState({allowPrompt:false});
+    if(!book.spineFileId)return null;
+    spineAuth.clear();
+    if((await spineAuth.getAccessToken()).accountId!==session.accountId)throw new Error('Google Drive account changed.');
+    const url=await spineLoader.load({bookId:book.id,fileId:book.spineFileId});
+    try {
+      spineAuth.clear();
+      if((await spineAuth.getAccessToken()).accountId!==session.accountId)throw new Error('Google Drive account changed.');
+      return url;
+    }catch(error){spineLoader.release(url);throw error;}
   },
   release:url=>spineLoader.release(url)
 });
