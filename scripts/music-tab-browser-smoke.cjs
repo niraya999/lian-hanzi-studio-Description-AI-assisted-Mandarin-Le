@@ -16,6 +16,17 @@ async function runMusicTabSmoke(browser) {
     'album-empty': [item('song-empty','Unavailable Song')],
     ...Object.fromEntries(Object.keys(songs).map(id=>[id,[item(id+'-suno','suno.txt','text/plain'),item(id+'-lyrics','Lyrics.txt','text/plain')]]))
   };
+  async function assertCentered(page){
+    const rects=await page.evaluate(()=>{
+      const box=id=>{const r=document.getElementById(id).getBoundingClientRect();return {x:r.x,width:r.width}};
+      return {viewport:innerWidth,scrollWidth:document.documentElement.scrollWidth,main:box('playerMain'),signin:box('lhsDriveEntry')};
+    });
+    for(const panel of [rects.main,rects.signin]){
+      assert.ok(panel.width>100 && Math.abs(panel.x+panel.width/2-rects.viewport/2)<2,JSON.stringify(rects));
+    }
+    assert.ok(Math.abs(rects.main.width-rects.signin.width)<2,'Music and sign-in should share the same column');
+    assert.equal(rects.scrollWidth,rects.viewport);
+  }
   for (const width of [390, 1440]) {
     const context = await browser.newContext({viewport:{width,height:880},serviceWorkers:'block'});
     try {
@@ -56,7 +67,14 @@ async function runMusicTabSmoke(browser) {
       assert.equal(await nav.getByRole('button',{name:'Player',exact:true}).count(),0);
       assert.equal(await music.getAttribute('aria-current'),'true');
       const browse = page.locator('#player #changeSong');
+      await assertCentered(page);
+      if(width===1440){
+        await page.setViewportSize({width:844,height:390});
+        await assertCentered(page);
+        await page.setViewportSize({width,height:880});
+      }
       await browse.click();
+      await assertCentered(page);
       assert.equal(await browse.getAttribute('aria-expanded'),'true');
       assert.equal(await page.locator('#player #library').isVisible(),true);
       await page.locator('#lhsDriveSignIn').click();
@@ -66,6 +84,11 @@ async function runMusicTabSmoke(browser) {
       await page.locator('#trackLyrics').getByText('First song lyrics',{exact:true}).waitFor();
       assert.equal(await browse.getAttribute('aria-expanded'),'false');
       assert.equal(await music.getAttribute('aria-current'),'true');
+      if(width===1440){
+        const player=await page.locator('#playerMain').boundingBox();
+        const lyrics=await page.locator('#lyricsPanel').boundingBox();
+        assert.ok(lyrics.x>=player.x+player.width,'Lyrics and player should use two columns when both are visible');
+      }
       const firstFrame = await page.locator('#sunoFrame').getAttribute('src');
       assert.match(firstFrame,/11111111/);
       const strip=page.locator('#musicAlbumStrip');

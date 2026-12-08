@@ -215,6 +215,10 @@ body.adaptive-player #player .playerHead{display:none!important}
 #studioAutoHeader.header-open #studioHeaderReveal,#studioAutoHeader:hover #studioHeaderReveal{transform:rotate(180deg)}
 #studioAutoHeader img{flex-shrink:0}
 @media(prefers-reduced-motion:reduce){#studioAutoHeader{transition:none}}
+/* Don't reserve a second column until the lyrics panel actually exists on screen. */
+body.adaptive-player #player:not([hidden]):has(> #lyricsPanel[hidden]){grid-template-columns:minmax(0,1fr);justify-items:center}
+body.adaptive-player #player:has(> #lyricsPanel[hidden]) #playerMain{width:min(100%,720px);max-width:720px;margin-inline:auto;position:static}
+body.adaptive-player:has(#player:not([hidden]) > #lyricsPanel[hidden]) #lhsDriveEntry{width:min(100%,720px)}
 /* Center the complete music player when lyrics are collapsed. */
 body.adaptive-player #player.lyrics-collapsed:not([hidden]){grid-template-columns:minmax(0,1fr);justify-items:center;gap:8px}
 body.adaptive-player #player.lyrics-collapsed #playerMain,#player.lyrics-collapsed #playerMain{width:min(100%,720px);max-width:720px;margin-inline:auto;position:static;min-width:0}
