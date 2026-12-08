@@ -62,7 +62,7 @@ export function mountShelfControls({root = document.querySelector('#library')} =
   const filters = new Map();
   for (const [facet,label] of facets) {
     const wrapper = doc.createElement('label'), caption = doc.createElement('span'), select = doc.createElement('select');
-    caption.textContent = label; select.dataset.shelfFacet = facet; wrapper.append(caption,select);
+    caption.textContent = label; select.dataset.shelfFacet = facet; select.setAttribute('aria-label',label); wrapper.append(caption,select);
     controls.querySelector('.shelf-controls__filters').append(wrapper);
     filters.set(facet,select); select.addEventListener('change', apply);
   }
