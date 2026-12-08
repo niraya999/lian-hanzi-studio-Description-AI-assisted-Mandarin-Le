@@ -54,7 +54,13 @@ const fs = require('node:fs');
     await page.locator('#bcsRoot [data-project]').filter({ hasText: 'Smoke Test Project' }).click();
     assert.equal(await page.locator('#bcsRoot [data-field="rawImage"]').inputValue(), 'https://example.com/image');
     for (const tab of ['library', 'learn', 'settings', 'bcs']) {
-      await page.locator('nav [data-tab="' + tab + '"]').click();
+      const homeCard = { learn: '#openLearn', settings: '#openSettings' }[tab];
+      if (homeCard) {
+        await page.locator('#studioTabs [data-tab="hub"]').click();
+        await page.locator('#hub ' + homeCard).click();
+      } else {
+        await page.locator('#studioTabs [data-tab="' + tab + '"]').click();
+      }
       const visiblePanel = tab === 'bcs' ? '#bcsGallery' : '#' + tab;
       assert.equal(await page.locator(visiblePanel).isVisible(), true, tab + ' must be visible');
     }
