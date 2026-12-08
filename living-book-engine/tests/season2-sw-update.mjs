@@ -9,6 +9,11 @@ const candidate = await readFile(new URL('../../sw.js', import.meta.url), 'utf8'
 const unit = script => script.match(/^const C='([^']+)'/)?.[1];
 assert.ok(unit(previous) && unit(candidate));
 assert.notEqual(unit(previous), unit(candidate));
+const readerAsset = script => script.match(/'\.\/(living-book-engine\/epub-reader\.mjs\?v=[^']+)'/)?.[1];
+const htmlReader = html => html.match(/src="(\.\/epub-reader\.mjs\?v=[^"]+)"/)?.[1];
+const candidateReader = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+assert.ok(readerAsset(previous) && readerAsset(candidate));
+assert.ok(htmlReader(previousReader) && htmlReader(candidateReader));
 let script = previous;
 const root = new URL('../../', import.meta.url);
 const driver = `<!doctype html><script>
@@ -56,22 +61,23 @@ try {
     }
     assert.fail('Service worker did not activate expected cache: ' + JSON.stringify({expected, absent, seen}));
   };
-  await active(unit(previous), unit(candidate), '/living-book-engine/epub-reader.mjs?v=61');
+  await active(unit(previous), unit(candidate), '/' + readerAsset(previous));
   script = candidate;
   await page.evaluate(() => { navigator.serviceWorker.ready.then(r => r.update()).catch(() => {}); });
-  await active(unit(candidate), unit(previous), '/living-book-engine/epub-reader.mjs?v=season2-pilot-1');
+  await active(unit(candidate), unit(previous), '/' + readerAsset(candidate));
   const cached = await page.evaluate(async key => {
     const c = await caches.open(key);
     return (await c.keys()).map(r => new URL(r.url).pathname + new URL(r.url).search);
   }, unit(candidate));
-  assert.ok(cached.includes('/living-book-engine/epub-reader.mjs?v=season2-pilot-1'));
+  assert.ok(cached.includes('/' + readerAsset(candidate)));
   assert.ok(cached.includes('/living-book-engine/season2-registry.mjs'));
-  assert.ok(cached.includes('/living-book-engine/season2-book.mjs'));
+  assert.ok(cached.includes('/living-book-engine/season2-book.mjs?v=2'));
+  assert.ok(cached.includes('/living-book-engine/assets/season2-cover.jpg'));
   const reader = () => page.evaluate(async () => (await fetch('/living-book-engine/index.html')).text());
-  assert.ok((await reader()).includes('./epub-reader.mjs?v=season2-pilot-1'));
+  assert.ok((await reader()).includes(htmlReader(candidateReader)));
   script = previous;
   await page.evaluate(() => { navigator.serviceWorker.ready.then(r => r.update()).catch(() => {}); });
-  await active(unit(previous), unit(candidate), '/living-book-engine/epub-reader.mjs?v=61');
-  assert.ok((await reader()).includes('./epub-reader.mjs?v=53'));
+  await active(unit(previous), unit(candidate), '/' + readerAsset(previous));
+  assert.ok((await reader()).includes(htmlReader(previousReader)));
   console.log('PASS: active service worker updates and rolls back; shell cache replaced in both directions');
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

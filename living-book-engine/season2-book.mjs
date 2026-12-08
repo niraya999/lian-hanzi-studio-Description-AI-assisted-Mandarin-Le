@@ -6,7 +6,7 @@ export function createSeason2Book(config = {}) { return Object.freeze({
   pdfFileId: typeof config.pdfFileId === 'string' ? config.pdfFileId.trim() : '',
   title: '破曉之聲 II — Aftermath',
   edition: 'SEASON II · ACT I · BAHASA INDONESIA',
-  cover: null,
+  cover: 'assets/season2-cover.jpg',
   language: 'id-ID',
   chapters: Object.freeze([
     { id: 'VOD-S02-CH01', title: '重複的印記' },
