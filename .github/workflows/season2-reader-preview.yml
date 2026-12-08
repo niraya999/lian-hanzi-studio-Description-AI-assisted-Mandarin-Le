@@ -25,6 +25,7 @@ jobs:
       - run: python3 -m http.server 4174 --bind 127.0.0.1 &
       - run: node living-book-engine/tests/my-books-browser.mjs
       - run: node living-book-engine/tests/shelf-controls-browser.mjs
+      - run: node living-book-engine/tests/shelf-spines-browser.mjs
       - run: |
           git fetch --depth=1 origin "$BASE_SHA"
           git show "$BASE_SHA:sw.js" > /tmp/lhs-previous-sw.js

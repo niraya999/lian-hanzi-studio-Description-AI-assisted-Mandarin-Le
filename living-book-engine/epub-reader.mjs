@@ -1,6 +1,8 @@
 import { createDriveAuthorization } from './drive-auth.mjs';
 import { season2Book } from './season2-book.mjs?v=2';
 import { resolveSeason2Registry } from './season2-registry.mjs';
+import { createDriveAssetLoader } from './drive-assets.mjs';
+import { mountShelfSpines } from './shelf-spines.mjs?v=1';
 import { mountShelfControls } from './shelf-controls.mjs?v=1';
 import { boundedEpubEntries, createMyBooksStore, guardEpubZip, mountMyBooks, shareDriveBook, showShareLink } from './my-books.mjs?v=2';
 
@@ -1566,6 +1568,7 @@ window.addEventListener('message', event => {
   if (link) { link.hidden = true; link.removeAttribute('href'); }
   if ((activeBook.personal || activeBook.id === season2Book.id) && !$('#epubReader')?.hidden) closeReader();
   myBooks.reset();
+  shelfSpines.clear();
 });
 
 const personalStore = createMyBooksStore();
@@ -1576,8 +1579,39 @@ const myBooks = mountMyBooks({
   openBook:(book,button)=>{personalFocus=button;openReader(book);}
 });
 mountShelfControls();
+// The navy/gold artwork is the existing Season I series spine. Never republish
+// the private image, and do not substitute it onto Season II's burgundy edition.
+const spineAuth=createDriveAuthorization();
+const spineLoader=createDriveAssetLoader({
+  getAccessToken:()=>spineAuth.getAccessToken(),
+  cache:{get:async()=>null,put:async()=>{}}
+});
+let spineManifest;
+const shelfSpines=mountShelfSpines({
+  load:async()=>{
+    spineAuth.clear();
+    const session=await spineAuth.getAccessToken();
+    if(!spineManifest) {
+      const response=await fetch('./voices-of-dawn-manifest.json');
+      if(!response.ok)throw new Error('The original spine manifest is unavailable.');
+      const m=await response.json();
+      if(m.bookId!=='voices-of-dawn-v1'||m.assets?.provider!=='google-drive'||!/^[A-Za-z0-9_-]+$/.test(m.assets?.spine||''))throw new Error('The original spine reference is invalid.');
+      spineManifest={bookId:m.bookId,fileId:m.assets.spine};
+    }
+    const url=await spineLoader.load(spineManifest);
+    try {
+      spineAuth.clear();
+      if((await spineAuth.getAccessToken()).accountId!==session.accountId)throw new Error('Google Drive account changed.');
+      return url;
+    } catch(error){spineLoader.release(url);throw error;}
+  },
+  release:url=>spineLoader.release(url)
+});
 myBooks.refresh();
 try { if (window.parent!==window) {
   for (const name of ['lhs-drive-connected','lhs-my-books-updated']) window.parent.addEventListener(name,()=>myBooks.refresh());
+  window.parent.addEventListener('lhs-drive-connected',()=>shelfSpines.refresh());
 } } catch {}
 window.addEventListener('pageshow',()=>myBooks.refresh());
+window.addEventListener('pagehide',()=>shelfSpines.clear());
+window.addEventListener('pageshow',event=>{if(event.persisted)shelfSpines.refresh();});
