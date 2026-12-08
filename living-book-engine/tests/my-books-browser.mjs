@@ -18,8 +18,11 @@ const bin=process.env.PLAYWRIGHT_EXECUTABLE_PATH;
 const browser=await chromium.launch(bin?{executablePath:bin}:{});
 const base=process.env.LHS_SETTINGS_TEST_URL||'http://127.0.0.1:4174/';
 const saved=[];
+const profiles=[];
+let patches=0, rejectEdit=false;
 let deny=false, leakedRequest=0;
 const id='fixture-file-01';
+const publishedId='1XJvgYxgAeAGjScbHi24dBVHzLd3ovPxD';
 const md={id,name:'Fixture.epub',mimeType:'application/epub+zip',size:String(bytes.length),trashed:false,capabilities:{canDownload:true}};
 const require=createRequire(import.meta.url);
 async function device(who) {
@@ -47,9 +50,29 @@ async function device(who) {
    if(u.pathname.endsWith('/about'))return route.fulfill({json:{user:{permissionId:account}}});
    if(u.pathname.startsWith('/upload/')) {
      assert.equal(account,'owner-one');
+     if(req.method()==='PATCH'){
+       assert.match(u.pathname,/\/catalog-0001$/);
+       const record=req.postDataJSON();
+       assert.equal(record.fileId,id);
+       assert.equal(record.title,'My edited title');
+       assert.equal(record.year,'2025');
+       assert.equal(record.experience.find(x=>JSON.parse(x.key)[1]==='first').effect,'petals');
+       saved[0].record=record;
+       patches++;
+       return route.fulfill({json:{id:'catalog-0001'}});
+     }
      const parts=req.postData().split('\r\n\r\n');
      const info=JSON.parse(parts[1].split('\r\n--')[0]);
      const record=JSON.parse(parts[2].split('\r\n--')[0]);
+     if(info.appProperties.lhsKind==='book-profile-v1'){
+       assert.equal(info.appProperties.lhsBook,'act1');
+       assert.equal(record.publishedId,'act1');
+       assert.equal(record.fileId,undefined);
+       assert.equal(record.title,'My Act I label');
+       assert.equal(record.experience.find(x=>JSON.parse(x.key)[1]==='first').effect,'mist');
+       profiles.push({record,info});
+       return route.fulfill({json:{id:'profile-0001'}});
+     }
      assert.equal(info.appProperties.lhsEpub,id);
      assert.equal(record.title,'My edited title');
      assert.equal(record.year,'2024');
@@ -62,13 +85,20 @@ async function device(who) {
      return route.fulfill({json:{id:'catalog-0001'}});
    }
    if(u.pathname.endsWith('/catalog-0001')) {
-     return account==='owner-one'?route.fulfill({json:saved[0].record}):route.fulfill({status:403,body:''});
+     if(account!=='owner-one')return route.fulfill({status:403,body:''});
+     if(u.searchParams.get('alt')==='media')return route.fulfill({json:saved[0].record});
+     return route.fulfill({json:{id:'catalog-0001',mimeType:'application/json',ownedByMe:true,shared:rejectEdit,size:'1200',appProperties:saved[0].info.appProperties}});
    }
+   if(u.pathname.endsWith('/profile-0001'))return account==='owner-one'?route.fulfill({json:profiles[0].record}):route.fulfill({status:403,body:''});
+   if(u.pathname.endsWith('/'+publishedId))return account==='owner-one'
+     ?u.searchParams.get('alt')==='media'?route.fulfill({body:bytes,contentType:'application/epub+zip'}):route.fulfill({json:{...md,id:publishedId}})
+     :route.fulfill({status:403,body:''});
    if(u.pathname.endsWith('/'+id)) {
      if(deny)return route.fulfill({status:403,body:''});
      return u.searchParams.get('alt')==='media'?route.fulfill({body:bytes,contentType:'application/epub+zip'}):route.fulfill({json:md});
    }
    if(u.pathname.endsWith('/files')) {
+     if((u.searchParams.get('q')||'').includes('book-profile-v1'))return route.fulfill({json:{files:account==='owner-one'&&profiles.length?[{id:'profile-0001',mimeType:'application/json',ownedByMe:true,shared:false,size:'500',appProperties:profiles[0].info.appProperties}]:[]}});
      if((u.searchParams.get('q')||'').includes('lhsKind'))return route.fulfill({json:{files:account==='owner-one'&&saved.length?[{id:'catalog-0001',mimeType:'application/json',ownedByMe:true,shared:false,size:'500',appProperties:{lhsEpub:id}}]:[]}});
      return route.fulfill({json:{files:[md]}});
    }
@@ -154,6 +184,42 @@ try {
  assert.equal(leakedRequest,0);
  assert.equal(await second.locator('#epubReader .epub-music-controls').isVisible(),false);
  await second.locator('#epubReader [data-epub-back]').click();
+ await topNav(a).getByRole('button',{name:'Home',exact:true}).click();
+ await a.locator('#openSettings').click();
+ const manage=a.locator('#settings').getByRole('button',{name:'Manage Books'});
+ await manage.click();
+ await a.getByRole('button',{name:'Edit My edited title',exact:true}).click();
+ await a.getByLabel('Published year').fill('2025');
+ await a.getByText('Chapter Experience',{exact:true}).click();
+ assert.equal(await a.getByLabel('Visual effect',{exact:true}).inputValue(),'rain');
+ await a.getByLabel('Visual effect',{exact:true}).selectOption('petals');
+ rejectEdit=true;
+ await a.getByRole('button',{name:'Save changes',exact:true}).click();
+ await a.getByText('This file is not a private settings record you can edit.').waitFor();
+ assert.equal(patches,0);
+ rejectEdit=false;
+ await a.getByRole('button',{name:'Save changes',exact:true}).click();
+ await a.getByText('Book settings saved.',{exact:true}).waitFor();
+ assert.equal(patches,1);
+ await manage.click();
+ await a.getByRole('button',{name:'Edit Voices of Dawn — Act I',exact:true}).click();
+ await a.getByLabel('Book title').fill('My Act I label');
+ await a.getByText('Chapter Experience',{exact:true}).click();
+ await a.getByLabel('Visual effect',{exact:true}).selectOption('mist');
+ await a.getByRole('button',{name:'Save changes',exact:true}).click();
+ await a.getByText('Book settings saved.',{exact:true}).waitFor();
+ assert.equal(profiles.length,1);
+ const updated=await openShelf(a);
+ await updated.getByLabel('Published Year',{exact:true}).selectOption('');
+ await updated.getByLabel('Genre',{exact:true}).selectOption('');
+ await updated.getByRole('button',{name:/My Act I label/}).waitFor();
+ await updated.getByRole('button',{name:/My Act I label/}).click();
+ await updated.locator('[data-epub-toc]').selectOption({label:'Chapter 1'});
+ await updated.locator('[data-vod-visual-ambience][data-effect="mist"]').waitFor();
+ await updated.locator('#epubReader [data-epub-back]').press('Enter');
+ await updated.getByRole('button',{name:/My edited title/}).click();
+ await updated.locator('[data-epub-toc]').selectOption({label:'Chapter 1'});
+ await updated.locator('[data-vod-visual-ambience][data-effect="petals"]').waitFor();
  deny=true;
  await second.getByRole('button',{name:/My edited title/}).click();
  await second.getByText('Google Drive denied access.',{exact:false}).first().waitFor();
@@ -162,6 +228,7 @@ try {
  const other=await openShelf(c);
  await other.getByText('No books yet.',{exact:false}).waitFor();
  assert.equal(await other.getByRole('button',{name:/My edited title/}).count(),0);
+ assert.equal(await other.getByRole('button',{name:/My Act I label/}).count(),0);
  assert.equal(saved.length,1);
  console.log('PASS: Add Book only in Home Settings, updated shelf, cross-device read, Share and account isolation');
 }finally{await browser.close();}

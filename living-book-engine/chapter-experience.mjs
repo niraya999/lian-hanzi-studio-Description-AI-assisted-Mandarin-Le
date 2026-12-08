@@ -39,11 +39,12 @@ export function cleanExperience(value) {
       if(!Array.isArray(tuple)||tuple.length!==2||typeof tuple[0]!=='string'||!tuple[0]||typeof tuple[1]!=='string'||chapterKey(...tuple)!==x.key)return [];
     }catch{return [];}
     used.add(x.key);
-    const effect=Object.hasOwn(effects,x.effect)?x.effect:'';
+    const effect=x.effect==='off'||Object.hasOwn(effects,x.effect)?x.effect:'';
     const m=x.music;
     const music=typeof m?.albumId==='string'&&typeof m?.trackId==='string'&&driveId.test(m.albumId)&&driveId.test(m.trackId)
       ?{albumId:m.albumId,trackId:m.trackId,label:String(m.label??'').slice(0,150)}:null;
-    return effect||music?[{key:x.key,effect,music}]:[];
+    const mute=x.mute===true&&!music;
+    return effect||music||mute?[{key:x.key,effect,music,...(mute?{mute:true}:{})}]:[];
   });
 }
 export function previewEffect(layer,id) {
