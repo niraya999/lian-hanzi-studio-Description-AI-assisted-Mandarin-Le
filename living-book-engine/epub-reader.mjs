@@ -163,13 +163,8 @@ document.head.append(style);
 function addShelfCard() {
   const shelf = $('.shelf');
   if (!shelf) return;
-  // This switch controls discovery only. Google Drive permissions authorize the book.
-  const flag = url => new URLSearchParams(url).get('season2Pilot') === '1';
-  let pilotEnabled = flag(window.location.search);
-  // The pilot link can open LHS Home first, keeping its existing Drive broker.
-  try { pilotEnabled ||= window.parent !== window && flag(window.parent.location.search); } catch {}
-  const books = [EPUB_BOOKS.act1, EPUB_BOOKS.act2];
-  if (pilotEnabled) books.push(EPUB_BOOKS.season2);
+  // The shelf lists all editions. Drive still authorizes access to each private book.
+  const books = [EPUB_BOOKS.act1, EPUB_BOOKS.act2, EPUB_BOOKS.season2];
   for (const book of books) {
     const cardId = 'epubBookCard-' + book.id;
     let card = document.getElementById(cardId);
