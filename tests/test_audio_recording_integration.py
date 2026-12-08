@@ -48,6 +48,8 @@ class AudioRecordingIntegration(unittest.TestCase):
         self.assertIn('id="openLivingBookEngine" data-tab="living-book"', HTML)
         self.assertIn('id="openLcfModule" class="hub-app-card"', HTML)
         self.assertIn('id="openSettings" class="hub-app-card"', HTML)
+        self.assertIn('id="openLearn" class="hub-app-card"', HTML)
+        self.assertIn("window.showTab('learn')", HTML)
         self.assertIn("window.showTab('settings')", HTML)
         LBE = (ROOT / 'living-book-engine' / 'drive-auth.mjs').read_text(encoding='utf-8')
         LBE_HTML = (ROOT / 'living-book-engine' / 'index.html').read_text(encoding='utf-8')
