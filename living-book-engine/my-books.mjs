@@ -1,11 +1,16 @@
-import { effects, suggestEffect, chapterTarget, chapterKey, cleanExperience, previewEffect } from './chapter-experience.mjs?v=1';
+import { effects, suggestEffect, chapterTarget, chapterKey, cleanExperience, previewEffect } from './chapter-experience.mjs?v=2';
+import { publishedBooks } from './published-books.mjs?v=1';
 import { createBookAction } from './book-actions.mjs?v=1';
 
 const DRIVE = 'https://www.googleapis.com/drive/v3/';
-const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
+const UPLOAD_ROOT = 'https://www.googleapis.com/upload/drive/v3/files';
+const UPLOAD = UPLOAD_ROOT+'?uploadType=multipart&fields=id';
 const LIMIT = 96 * 1024 * 1024;
 const ENTRY_LIMIT = 18 * 1024 * 1024;
 const CATALOG = "appProperties has { key='lhsKind' and value='my-book-v1' }";
+const PROFILE = "appProperties has { key='lhsKind' and value='book-profile-v1' }";
+const isPublished = id=>publishedBooks.some(book=>book.id===id);
+const usableCatalog = f=>f.ownedByMe===true&&f.shared===false&&!f.trashed&&f.mimeType==='application/json'&&VALID_ID.test(f.id||'')&&+f.size<=325000;
 const VALID_ID = /^[A-Za-z0-9_-]{5,180}$/;
 const coverPattern = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0,n);
@@ -37,7 +42,7 @@ export async function showShareLink(url) {
 export function createMyBooksStore({fetchImpl=fetch} = {}) {
   async function request(session, path, options = {}) {
     if (!session?.token || !session?.accountId) throw new Error('Sign in with Google to use My Books.');
-    const response = await fetchImpl(path === UPLOAD ? path : DRIVE + path, {
+    const response = await fetchImpl(path.startsWith(UPLOAD_ROOT) ? path : DRIVE + path, {
       ...options, headers:{...options.headers,Authorization:'Bearer ' + session.token}, cache:'no-store'
     });
     if (!response.ok) {
@@ -92,7 +97,7 @@ export function createMyBooksStore({fetchImpl=fetch} = {}) {
     const files=await enumerate(session,"trashed = false and 'me' in owners and "+CATALOG,'id,mimeType,ownedByMe,shared,size,appProperties');
     const byFile=new Map();
     for(const f of files) {
-      if(f.ownedByMe!==true||f.shared!==false||f.mimeType!=='application/json'||!VALID_ID.test(f.id||'')||+f.size>325000||
+      if(!usableCatalog(f)||
         !VALID_ID.test(f.appProperties?.lhsEpub||'')) continue;
       try{
         const v=await (await request(session,'files/'+f.id+'?alt=media')).json();
@@ -106,13 +111,51 @@ export function createMyBooksStore({fetchImpl=fetch} = {}) {
     return {version:1,fileId:v.fileId,title:clean(v.title,150),language:clean(v.language,32),year:publishedYear(v.year),genres:genres(v.genres),
       experience:cleanExperience(v.experience),cover:typeof v.cover==='string'&&v.cover.length<=48000&&coverPattern.test(v.cover)?v.cover:''};
   }
+  async function listProfiles(session) {
+    const files=await enumerate(session,"trashed = false and 'me' in owners and "+PROFILE,'id,mimeType,ownedByMe,shared,size,appProperties');
+    const result=new Map();
+    for(const f of files){
+      const id=f.appProperties?.lhsBook;
+      if(!usableCatalog(f)||f.appProperties?.lhsKind!=='book-profile-v1'||!isPublished(id)||result.has(id))continue;
+      try{
+        const v=await (await request(session,'files/'+f.id+'?alt=media')).json();
+        if(v.version===1&&v.publishedId===id&&clean(v.title,150))result.set(id,{...safe(v),publishedId:id,catalogId:f.id});
+      }catch(error){if(error.status!==403&&error.status!==404&&!(error instanceof SyntaxError))throw error;}
+    }
+    return result;
+  }
+  async function patchCatalog(session,catalogId,key,value,kind,record) {
+    if(!VALID_ID.test(catalogId||''))throw new Error('This book setting is no longer available. Reopen Manage Books.');
+    const meta=await (await request(session,'files/'+catalogId+'?fields=id,mimeType,ownedByMe,shared,trashed,size,appProperties')).json();
+    if(!usableCatalog(meta)||meta.id!==catalogId||meta.appProperties?.lhsKind!==kind||meta.appProperties?.[key]!==value)
+      throw new Error('This file is not a private settings record you can edit.');
+    const response=await request(session,UPLOAD_ROOT+'/'+catalogId+'?uploadType=media&fields=id',{
+      method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(record)
+    });
+    if((await response.json()).id!==catalogId)throw new Error('Drive did not confirm the changes.');
+  }
+  async function update(session,record) {
+    const v=safe(record);
+    if(!v.title||!VALID_ID.test(v.fileId||''))throw new Error('Enter a book title.');
+    await patchCatalog(session,record.catalogId,'lhsEpub',v.fileId,'my-book-v1',v);
+  }
+  async function saveProfile(session,record){
+    const id=record.publishedId;
+    if(!isPublished(id)||!clean(record.title,150))throw new Error('Enter a book title.');
+    const v={...safe({...record,fileId:undefined}),publishedId:id};
+    const existing=(await listProfiles(session)).get(id);
+    if(existing)await patchCatalog(session,existing.catalogId,'lhsBook',id,'book-profile-v1',v);
+    else await createRecord(session,{name:'LHS Book Settings '+id+'.json',mimeType:'application/json',appProperties:{lhsKind:'book-profile-v1',lhsBook:id}},v);
+  }
   async function add(session, record) {
     const v=safe(record);
     if(!v.title || !VALID_ID.test(v.fileId||''))throw new Error('Enter a book title and select an EPUB.');
     await metadata(session,v.fileId);
     if((await list(session)).some(x=>x.fileId===v.fileId))throw new Error('That EPUB is already on My Books.');
+    return createRecord(session,{name:'LHS My Book '+crypto.randomUUID()+'.json',mimeType:'application/json',appProperties:{lhsKind:'my-book-v1',lhsEpub:v.fileId}},v);
+  }
+  async function createRecord(session,meta,v) {
     const boundary='lhs_epub_'+crypto.randomUUID().replaceAll('-','');
-    const meta={name:'LHS My Book '+crypto.randomUUID()+'.json',mimeType:'application/json',appProperties:{lhsKind:'my-book-v1',lhsEpub:v.fileId}};
     const body='--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify(meta)+'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+JSON.stringify(v)+'\r\n--'+boundary+'--\r\n';
     const response=await request(session,UPLOAD,{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});
     const saved=await response.json();
@@ -124,7 +167,7 @@ export function createMyBooksStore({fetchImpl=fetch} = {}) {
     const q="trashed = false and (mimeType = 'application/epub+zip' or name contains '.epub')"+(search?" and name contains '"+search+"'":'');
     return (await enumerate(session,q,'id,name,mimeType,trashed',1)).filter(f=>VALID_ID.test(f.id||'')&&epub(f));
   }
-  return {choices,list,download,add};
+  return {choices,list,download,add,update,listProfiles,saveProfile};
 }
 
 // Check the central directory before JSZip inflates any content. Zero/oversized,
@@ -274,13 +317,13 @@ export async function inspectPersonalEpub(bytes, fallback, JSZip) {
   return {title,language,year,genres:subjects,cover,chapters};
 }
 
-export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved,requestDriveSave,musicLibrary,store=createMyBooksStore()}) {
+export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved,onProfiles,resolvePublishedFile,requestDriveSave,musicLibrary,store=createMyBooksStore()}) {
   if (!shelf && !settings) return {reset(){},refresh(){}};
   const root=document.createElement('section');
   if (settings) {
     root.className='studio-settings-category my-books-settings';
     root.setAttribute('aria-label','Living Book settings');
-    root.innerHTML='<h3 class="studio-settings-category-title">Living Book</h3><div class="settings-group"><p>Add an EPUB from Google Drive to your private shelf.</p><button type="button" data-mb-add>＋ Add Book</button><p data-mb-state role="status"></p><div data-mb-items hidden></div></div>';
+    root.innerHTML='<h3 class="studio-settings-category-title">Living Book</h3><div class="settings-group"><p>Add an EPUB from Google Drive to your private shelf.</p><div class="mb-actions"><button type="button" data-mb-add>＋ Add Book</button><button type="button" data-mb-manage>Manage Books</button></div><p data-mb-state role="status"></p><div data-mb-items hidden></div></div>';
     settings.append(root);
   } else {
     root.className='shelf my-books';
@@ -290,7 +333,7 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
   }
   const sheet=document.createElement('dialog');
   sheet.className='my-books-share';
-  sheet.innerHTML='<h2>Add EPUB from Drive</h2><div class="mb-actions"><label>Find an EPUB <input type="search" placeholder="File name" data-mb-search maxlength="90"></label><button type="button" data-mb-find>Search</button></div><div data-mb-list></div><div data-mb-edit hidden><img data-mb-cover alt="" hidden><label>Book title <input data-mb-title maxlength="150"></label><label>Language <input data-mb-language placeholder="e.g. id or zh-Hant" maxlength="32"></label><label>Published year <input data-mb-year inputmode="numeric" placeholder="Optional" maxlength="4"></label><label>Genre <input data-mb-genres placeholder="Optional, separated by commas" maxlength="180"></label><details data-mb-experience hidden><summary>Chapter Experience</summary><p>Pick music and effects for each chapter, or suggest effects based on its atmosphere.</p><label>Chapter <select aria-label="Chapter" data-mb-chapter></select></label><div class="mb-actions"><button type="button" data-mb-auto>Auto-assign animations</button><button type="button" data-mb-preview>Preview effect</button></div><label>Visual effect <select aria-label="Visual effect" data-mb-effect></select></label><div data-mb-visual hidden aria-hidden="true"></div><label>Music album <select aria-label="Music album" data-mb-album></select></label><label>Track <select aria-label="Track" data-mb-track></select></label><p data-mb-experience-status role="status"></p></details><div class="mb-actions"><button type="button" data-mb-save>Add to Shelf</button><button type="button" data-mb-permission hidden>Authorize Drive save</button></div></div><p data-mb-note role="status" aria-live="polite"></p><button type="button" data-mb-close>Close</button>';
+  sheet.innerHTML='<h2>Add EPUB from Drive</h2><div class="mb-actions" data-mb-search-bar><label>Find an EPUB <input type="search" placeholder="File name" data-mb-search maxlength="90"></label><button type="button" data-mb-find>Search</button></div><div data-mb-list></div><button type="button" data-mb-back hidden>Back to books</button><div data-mb-edit hidden><img data-mb-cover alt="" hidden><label>Book title <input data-mb-title maxlength="150"></label><label>Language <input data-mb-language placeholder="e.g. id or zh-Hant" maxlength="32"></label><label>Published year <input data-mb-year inputmode="numeric" placeholder="Optional" maxlength="4"></label><label>Genre <input data-mb-genres placeholder="Optional, separated by commas" maxlength="180"></label><details data-mb-experience hidden><summary>Chapter Experience</summary><p>Pick music and effects for each chapter, or suggest effects based on its atmosphere.</p><label>Chapter <select aria-label="Chapter" data-mb-chapter></select></label><div class="mb-actions"><button type="button" data-mb-auto>Auto-assign animations</button><button type="button" data-mb-preview>Preview effect</button></div><label>Visual effect <select aria-label="Visual effect" data-mb-effect></select></label><div data-mb-visual hidden aria-hidden="true"></div><label>Music album <select aria-label="Music album" data-mb-album></select></label><label>Track <select aria-label="Track" data-mb-track></select></label><p data-mb-experience-status role="status"></p></details><div class="mb-actions"><button type="button" data-mb-save>Add to Shelf</button><button type="button" data-mb-permission hidden>Authorize Drive save</button></div></div><p data-mb-note role="status" aria-live="polite"></p><button type="button" data-mb-close>Close</button>';
   if (settings) document.body.append(sheet);
   const q=(s)=>sheet.querySelector(s);
   const state=root.querySelector('[data-mb-state]');
@@ -299,6 +342,7 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
   const edit=q('[data-mb-edit]');
   const select=q('[data-mb-list]');
   let account='', epoch=0, pending, dialogVersion=0, refreshVersion=0;
+  let manageMode=false;
   const isCurrent=(s,v)=>v===epoch&&s.accountId===account;
   const mkButton=(text,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;return b;};
   const expStatus=q('[data-mb-experience-status]');
@@ -309,10 +353,11 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
     if(!expChoices.has(chapterSelect.value))expChoices.set(chapterSelect.value,{effect:'',music:null});
     return expChoices.get(chapterSelect.value);
   };
-  options(effectSelect,Object.entries(effects).map(([id,label])=>({id,label})),'No effect');
   function renderExperience() {
+    options(effectSelect,[...(pending?.publishedId?[{id:'off',label:'No effect'}]:[]),...Object.entries(effects).map(([id,label])=>({id,label}))],
+      pending?.publishedId?'Book default':'No effect');
     ++libraryEpoch;++trackEpoch;
-    expChoices=new Map();
+    expChoices=new Map((pending?.experience??[]).map(({key,...choice})=>[key,{...choice,manual:true}]));
     q('[data-mb-experience]').hidden=!pending?.chapters?.length;
     q('[data-mb-experience]').open=false;
     chapterSelect.replaceChildren(...(pending?.chapters??[]).map(c=>new Option(c.label,c.key)));
@@ -323,7 +368,7 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
     const version=++trackEpoch, key=chapterSelect.value, album=albumSelect.value;
     options(trackSelect,[],'No music');
     trackSelect.disabled=true;
-    if(!album)return;
+    if(!album||album==='mute')return;
     try {
       const list=await musicLibrary()?.tracks(album);
       if(version!==trackEpoch||chapterSelect.value!==key||!sheet.open)return;
@@ -337,7 +382,7 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
     const chosen=expChoices.get(chapterSelect.value);
     effectSelect.value=chosen?.effect||'';
     previewEffect(q('[data-mb-visual]'),'');
-    albumSelect.value=chosen?.music?.albumId||'';
+    albumSelect.value=chosen?.mute?'mute':chosen?.music?.albumId||'';
     void fillTracks(chosen?.music?.trackId||'');
   }
   q('[data-mb-experience]').addEventListener('toggle',async()=>{
@@ -346,12 +391,12 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
     try{
       const albums=await musicLibrary()?.albums();
       if(v!==libraryEpoch||!sheet.open)return;
-      options(albumSelect,(albums||[]).map(x=>({id:x.id,label:x.name})),'No music');
+      options(albumSelect,[...(pending?.publishedId?[{id:'mute',label:'No music'}]:[]),...(albums||[]).map(x=>({id:x.id,label:x.name}))],pending?.publishedId?'Book default':'No music');
       showExperience();
     }catch{if(v===libraryEpoch)expStatus.textContent='Could not load Music Library.';}
   });
   chapterSelect.onchange=showExperience;
-  albumSelect.onchange=()=>{choice().music=null;void fillTracks();};
+  albumSelect.onchange=()=>{Object.assign(choice(),{music:null,mute:albumSelect.value==='mute'});void fillTracks();};
   trackSelect.onchange=()=>{choice().music=trackSelect.value?{albumId:albumSelect.value,trackId:trackSelect.value,label:trackSelect.selectedOptions[0].textContent}:null;};
   effectSelect.onchange=()=>{Object.assign(choice(),{effect:effectSelect.value,manual:true});previewEffect(q('[data-mb-visual]'),'');};
   q('[data-mb-auto]').onclick=()=>{
@@ -365,7 +410,7 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
     previewEffect(q('[data-mb-visual]'),'');
     expStatus.textContent=count?count+' animation suggestions applied. Review or change any chapter before saving.':'No new confident matches. Choose an effect manually if you like.';
   };
-  q('[data-mb-preview]').onclick=()=>{previewEffect(q('[data-mb-visual]'),effectSelect.value);if(!effectSelect.value)expStatus.textContent='Choose an effect to preview.';};
+  q('[data-mb-preview]').onclick=()=>{previewEffect(q('[data-mb-visual]'),effectSelect.value);if(!effectSelect.value||effectSelect.value==='off')expStatus.textContent='Choose an effect to preview.';};
   function cleanDialog(){
     dialogVersion++;pending=null;renderExperience();edit.hidden=true;note.textContent='';select.replaceChildren();
     for(const field of ['search','title','language','year','genres'])q('[data-mb-'+field+']').value='';
@@ -373,14 +418,14 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
     q('[data-mb-permission]').hidden=true;
   }
   function reset(){
-    epoch++;refreshVersion++;account='';items.replaceChildren();state.textContent=settings?'':'Connect Google Drive to show your private books.';
+    epoch++;refreshVersion++;account='';onProfiles?.(new Map(),'');items.replaceChildren();state.textContent=settings?'':'Connect Google Drive to show your private books.';
     if(sheet.open)sheet.close();cleanDialog();
     document.querySelectorAll('dialog[data-lhs-book-share][open]').forEach(d=>d.close());
   }
   function useAccount(s){
     if(account!==s.accountId){
       if(account&&sheet.open){sheet.close();cleanDialog();}
-      epoch++;account=s.accountId;items.replaceChildren();
+      epoch++;account=s.accountId;onProfiles?.(new Map(),'');items.replaceChildren();
     }
     return epoch;
   }
@@ -425,8 +470,8 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
       s=await getSession(false);
       if(version!==refreshVersion)return;
       v=useAccount(s);
-      const records=await store.list(s);
-      if(version===refreshVersion&&isCurrent(s,v))render(records,s,v);
+      const [records,profiles]=await Promise.all([store.list(s),onProfiles?store.listProfiles(s).catch(()=>new Map()):null]);
+      if(version===refreshVersion&&isCurrent(s,v)){render(records,s,v);if(profiles)onProfiles(profiles,s.accountId);}
     }catch(error){
       if(version!==refreshVersion)return;
       if(s&&isCurrent(s,v))state.textContent=error.message;
@@ -463,8 +508,67 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
       q('[data-mb-title]').focus();
     }catch(error){if(d===dialogVersion&&sheet.open)note.textContent=error.message;}
   }
+  function showFields(metadata){
+    q('[data-mb-title]').value=metadata.title;q('[data-mb-language]').value=metadata.language||'';
+    q('[data-mb-year]').value=metadata.year||'';q('[data-mb-genres]').value=(metadata.genres||'').replaceAll(';',', ');
+    const cover=q('[data-mb-cover]');cover.hidden=!metadata.cover;
+    if(metadata.cover)cover.src=metadata.cover;else cover.removeAttribute('src');
+    edit.hidden=false;
+  }
+  function setupMode(manage){
+    manageMode=manage;
+    state.textContent='';
+    q('h2').textContent=manage?'Manage Books':'Add EPUB from Drive';
+    q('[data-mb-search-bar]').hidden=manage;
+    q('[data-mb-save]').textContent=manage?'Save changes':'Add to Shelf';
+    q('[data-mb-back]').hidden=true;
+  }
+  async function openEdit(record,s,v){
+    const d=++dialogVersion;
+    pending={...record,accountId:s.accountId};
+    renderExperience();showFields(record);
+    select.hidden=true;q('[data-mb-back]').hidden=false;
+    note.textContent='Loading chapters… You can edit book details now.';
+    q('[data-mb-title]').focus();
+    try{
+      const fileId=record.publishedId?await resolvePublishedFile(record.publishedId,s):record.fileId;
+      const [{file,bytes},lib]=await Promise.all([store.download(s,fileId),loadZip()]);
+      const metadata=await inspectPersonalEpub(bytes,file.name,lib);
+      if(d!==dialogVersion||!isCurrent(s,v)||!sheet.open)return;
+      pending.chapters=metadata.chapters;
+      renderExperience();
+      note.textContent=metadata.chapters.length?'Changes apply to your account only.':'No editable chapter list was found. Existing chapter settings are kept.';
+    }catch(error){
+      if(d===dialogVersion&&sheet.open)note.textContent='Chapter settings could not load: '+error.message+' You can still change the book details.';
+    }
+  }
+  async function listManage(allowPrompt){
+    cleanDialog();setupMode(true);
+    const d=dialogVersion;
+    select.hidden=false;
+    note.textContent='Loading your books…';
+    try{
+      const s=await getSession(allowPrompt);if(d!==dialogVersion||!sheet.open)return;
+      const v=useAccount(s);
+      const [books,profiles]=await Promise.all([store.list(s),store.listProfiles(s)]);
+      if(d!==dialogVersion||!isCurrent(s,v)||!sheet.open)return;
+      const rows=[...publishedBooks.map(book=>({...profiles.get(book.id),title:profiles.get(book.id)?.title||book.title,
+        language:profiles.get(book.id)?.language??book.language,cover:'',publishedId:book.id})),...books];
+      for(const book of rows){
+        const button=mkButton(book.title,()=>openEdit(book,s,v));
+        button.setAttribute('aria-label','Edit '+book.title);
+        select.append(button);
+      }
+      note.textContent='Select a book. Changes apply only to this Google account.';
+    }catch(error){if(d===dialogVersion&&sheet.open)note.textContent=error.message;}
+  }
+  if(settings)root.querySelector('[data-mb-manage]').onclick=()=>{
+    if(!sheet.open)sheet.showModal();
+    void listManage(true);
+  };
+  q('[data-mb-back]').onclick=()=>listManage(false);
   if (settings) root.querySelector('[data-mb-add]').onclick=async()=>{
-    cleanDialog();
+    cleanDialog();setupMode(false);select.hidden=false;
     sheet.showModal();note.textContent='Connecting to Drive…';
     try{
       const s=await getSession(true);
@@ -486,9 +590,12 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
       if(d!==dialogVersion||before.accountId!==s.accountId||!isCurrent(s,v))throw new Error('Your Google Drive account changed. Select the book again.');
       const year=q('[data-mb-year]').value.trim();
       if(year&&!publishedYear(year))throw new Error('Enter a four-digit publication year, or leave it blank.');
-      await store.add(s,{...before,experience:Array.from(expChoices,([key,v])=>({key,...v})),title:q('[data-mb-title]').value,language:q('[data-mb-language]').value,year,genres:q('[data-mb-genres]').value});
+      const fields={...before,experience:Array.from(expChoices,([key,v])=>({key,...v})),title:q('[data-mb-title]').value,language:q('[data-mb-language]').value,year,genres:q('[data-mb-genres]').value};
+      if(before.publishedId)await store.saveProfile(s,fields);
+      else if(manageMode)await store.update(s,fields);
+      else await store.add(s,fields);
       if(d!==dialogVersion||!isCurrent(s,v))return;
-      sheet.close();state.textContent='Book added. Open Living Book to read it.';onSaved?.();
+      sheet.close();state.textContent=manageMode?'Book settings saved.':'Book added. Open Living Book to read it.';onSaved?.();
     }catch(error){
       if(d===dialogVersion&&sheet.open){note.textContent=error.message;if(error.status===403)q('[data-mb-permission]').hidden=false;}
     }finally{save.disabled=false;}
@@ -496,7 +603,7 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
   q('[data-mb-permission]').onclick=()=>{
     // Reuse LHS’s existing incremental drive.file consent, never request broad write access.
     if(!requestDriveSave?.()){note.textContent='Connect Google Drive, or check that Drive permits saving.';return;}
-    note.textContent='After accepting Google Drive save access, press Add to Shelf again.';
+    note.textContent='After accepting Google Drive save access, press '+(manageMode?'Save changes':'Add to Shelf')+' again.';
   };
   return {refresh,reset};
 }

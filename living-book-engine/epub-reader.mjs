@@ -1,28 +1,33 @@
-import { chapterKey } from './chapter-experience.mjs?v=1';
+import { chapterKey } from './chapter-experience.mjs?v=2';
 import { createBookAction } from './book-actions.mjs?v=1';
 import { createDriveAuthorization } from './drive-auth.mjs';
 import { season2Book } from './season2-book.mjs?v=2';
+import { EPUB_BOOKS, publishedBooks } from './published-books.mjs?v=1';
 import { resolveSeason2Registry } from './season2-registry.mjs?v=3';
 import { createDriveAssetLoader } from './drive-assets.mjs';
 import { mountShelfSpines } from './shelf-spines.mjs?v=2';
 import { mountShelfControls } from './shelf-controls.mjs?v=3';
-import { boundedEpubEntries, createMyBooksStore, guardEpubZip, mountMyBooks, shareDriveBook, showShareLink } from './my-books.mjs?v=4';
+import { boundedEpubEntries, createMyBooksStore, guardEpubZip, mountMyBooks, shareDriveBook, showShareLink } from './my-books.mjs?v=5';
 
-const EPUB_BOOKS = {
-  act1: {
-    id: 'act1', fileId: '1XJvgYxgAeAGjScbHi24dBVHzLd3ovPxD',
-    bookKey: 'vod-act1-mobile-v1-8', cover: 'assets/act1-cover.jpg', title: 'Voices of Dawn — Act I',
-    edition: 'ACT I · EPUB EDITION', language:'id'
-  },
-  act2: {
-    id: 'act2', fileId: '1iw-BuK8DxQkjVTZgSCIJ8DvhySLBVNqd',
-    // Bump this key when replacing the Drive EPUB so stale IndexedDB bytes are ignored.
-    bookKey: 'vod-act2-mobile-v1-1', cacheKey: 'vod-act2-mobile-v1-4', cover: 'assets/act2-cover.jpg', title: 'Voices of Dawn — Act II',
-    edition: 'ACT II · EPUB EDITION', language:'id'
-  },
-  season2: season2Book
-};
 let activeBook = EPUB_BOOKS.act1;
+let accountProfiles=new Map(), profileAccount='';
+function accountBook(book,accountId=profileAccount){
+  const current=accountId&&accountId===profileAccount&&accountProfiles.get(book.id);
+  return current?{...book,title:current.title,language:current.language,year:current.year,genres:current.genres,
+    experience:current.experience,accountId,profileApplied:true}:book;
+}
+function showBookProfiles(profiles,accountId){
+  accountProfiles=profiles;profileAccount=accountId;
+  for(const book of publishedBooks){
+    const current=accountBook(book);
+    const wrapper=document.getElementById('epubBookCard-'+book.id+'-wrap');
+    const card=wrapper?.querySelector('.book-card');
+    if(!wrapper||!card)continue;
+    Object.assign(wrapper.dataset,{bookTitle:current.title,bookLanguage:current.language||'',bookYear:current.year||'',bookGenres:current.genres||''});
+    card.querySelector('strong').textContent=current.title;
+    card.title=current.title;
+  }
+}
 // Leave existing Season I keys untouched. Never migrate the shared pilot record.
 const privateReadingKey = (kind, book = activeBook) =>
   book.id === season2Book.id && book.cacheKey ? 'lhs.epub.season2.' + kind + '.' + book.cacheKey : null;
@@ -175,7 +180,7 @@ function addShelfCard() {
   const shelf = $('.shelf');
   if (!shelf) return;
   // The shelf lists all editions. Drive still authorizes access to each private book.
-  const books = [EPUB_BOOKS.act1, EPUB_BOOKS.act2, EPUB_BOOKS.season2];
+  const books = publishedBooks;
   for (const book of books) {
     const cardId = 'epubBookCard-' + book.id;
     let card = document.getElementById(cardId);
@@ -777,7 +782,7 @@ function epubMime(path) {
   return ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', woff: 'font/woff', woff2: 'font/woff2', otf: 'font/otf', ttf: 'font/ttf' })[ext] || 'application/octet-stream';
 }
 
-async function loadEpubHtml(bytes, onProgress, { privateEdition = false, personal = false } = {}) {
+async function loadEpubHtml(bytes, onProgress, { privateEdition = false, personal = false, mappedEdition = false } = {}) {
   const unpacked = await globalThis.JSZip.loadAsync(bytes);
   const zip = personal ? boundedEpubEntries(unpacked) : unpacked;
   const containerFile = zip.file('META-INF/container.xml');
@@ -909,7 +914,7 @@ async function loadEpubHtml(bytes, onProgress, { privateEdition = false, persona
       tocEntries.push({ id: targetId, label: anchor.textContent.trim() || 'Chapter', experienceKey:chapterKey(targetPath,fragment) });
   }
   if (!tocEntries.length) {
-    for (const page of (personal ? pages : pages.slice(1))) {
+    for (const page of (personal || mappedEdition ? pages : pages.slice(1))) {
       const heading = page.doc.querySelector('h1,h2,h3');
       if (heading) tocEntries.push({ id: page.sectionId, label: heading.textContent.trim() || 'Chapter', experienceKey:chapterKey(page.path) });
     }
@@ -971,7 +976,7 @@ async function loadEpubHtml(bytes, onProgress, { privateEdition = false, persona
   const style = content.createElement('style');
   style.textContent = 'html,body{box-sizing:border-box;width:100%!important;max-width:100%!important;height:auto!important;min-height:100%;margin:0!important;overflow-x:hidden!important;overflow-y:auto!important;opacity:1!important;visibility:visible!important;background:#f4eddd!important;color:#211f1a!important}*,*:before,*:after{box-sizing:border-box!important;max-width:100%!important;page-break-before:auto!important;page-break-after:auto!important;break-before:auto!important;break-after:auto!important}body{padding:clamp(20px,5vw,64px)!important;font:var(--epub-reader-font-size,18px)/1.75 Georgia,"Times New Roman",serif!important}body>*{visibility:visible!important;opacity:1!important}p,h1,h2,h3,li{color:#211f1a!important}img,svg{display:block;max-width:100%!important;height:auto!important;object-fit:contain;margin:1.2em auto}a{color:inherit}#epub-contents{margin:0 0 2em;padding:0 0 1em;border-bottom:1px solid #aaa}#epub-contents ol{padding-left:1.5em}#epub-contents li{margin:.55em 0}';
   // Allow even the last short chapter to reach the scroll-tracking marker.
-  if (personal) style.textContent += '#epub-scroll-surface{padding-bottom:80vh}';
+  if (personal || mappedEdition) style.textContent += '#epub-scroll-surface{padding-bottom:80vh}';
   head.append(style);
   const epubToc = [{ id: 'epub-contents', label: 'Daftar Isi' }, ...tocEntries];
   const title = content.querySelector('title')?.textContent.trim() || 'Voices of Dawn';
@@ -1012,7 +1017,7 @@ function updateVodChapterProgressFromScroll() {
   const win = epubFrame?.contentWindow;
   const doc = epubFrame?.contentDocument;
   if (!win || !doc || !epubToc.length) return;
-  const marker = win.scrollY + (activeBook.personal ? 4 : Math.max(24, win.innerHeight * 0.18));
+  const marker = win.scrollY + (activeBook.personal||activeBook.experience?.length ? 4 : Math.max(24, win.innerHeight * 0.18));
   let currentIndex = -1, currentTop = -Infinity;
   for (let index = 0; index < epubToc.length; index++) {
     const node = doc.getElementById(epubToc[index].id);
@@ -1164,18 +1169,18 @@ function updateVodVisualDescription(chapter = vodVisualChapter) {
     note.textContent = 'Buka salah satu bab untuk melihat efek suasana yang dipetakan.';
     return;
   }
-  const configured = activeBook.personal ? personalExperience(chapter)?.effect : VOD_VISUAL_AMBIENCE[activeBook.id]?.[chapter];
+  const configured = visualPresetFor(chapter);
   const effects = Array.isArray(configured) ? configured : configured ? [configured] : [];
   const details = effects.map(effect => VOD_VISUAL_EFFECT_DETAILS[effect]).filter(Boolean);
   if (!details.length) {
-    note.textContent = activeBook.personal ? 'No visual effect assigned to this chapter.' : 'Bab ' + chapter + ': belum ada animasi yang dipetakan.';
+    note.textContent = activeBook.personal || isExperienceKey(chapter) ? 'No visual effect assigned to this chapter.' : 'Bab ' + chapter + ': belum ada animasi yang dipetakan.';
     return;
   }
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const status = vodVisualExpiredChapter === chapter ? ' Efek untuk bab ini sudah selesai sesuai durasi.' : '';
   const motion = reducedMotion ? ' Gerakan dikurangi mengikuti pengaturan perangkat.' : '';
   const summary = details.map(item => item.name + ': ' + item.description).join(' Kombinasi: ');
-  note.textContent = (activeBook.personal ? (epubToc.find(x=>x.experienceKey===chapter)?.label||'Chapter') : 'Bab '+chapter) + ' · ' + summary + ' Lapisan suasana ilustratif, terpisah dari musik.' + motion + status;
+  note.textContent = (activeBook.personal || isExperienceKey(chapter) ? (epubToc.find(x=>x.experienceKey===chapter)?.label||'Chapter') : 'Bab '+chapter) + ' · ' + summary + ' Lapisan suasana ilustratif, terpisah dari musik.' + motion + status;
 }
 function renderVodVisualAmbience(chapter, reset = false) {
   const layer = $('#epubReader [data-vod-visual-ambience]');
@@ -1186,7 +1191,7 @@ function renderVodVisualAmbience(chapter, reset = false) {
     vodVisualChapter = chapter;
     vodVisualExpiredChapter = null;
   }
-  const configured = activeBook.personal ? personalExperience(chapter)?.effect : VOD_VISUAL_AMBIENCE[activeBook.id]?.[chapter];
+  const configured = visualPresetFor(chapter);
   const effects = Array.isArray(configured) ? configured : configured ? [configured] : [];
   const effectKey = effects.join('+');
   updateVodVisualDescription(chapter);
@@ -1327,6 +1332,14 @@ function updateVodVisualSettings() {
 }
 let personalMusicEpoch=0, personalMusicKey=null, personalMusicUrl=null, personalMusicAbort=null;
 const personalExperience=key=>activeBook.experience?.find(item=>item.key===key);
+const isExperienceKey=key=>typeof key==='string'&&key.startsWith('[');
+function visualPresetFor(key){
+  if(activeBook.personal||isExperienceKey(key)){
+    const effect=personalExperience(key)?.effect;
+    return effect==='off'?'':effect;
+  }
+  return VOD_VISUAL_AMBIENCE[activeBook.id]?.[key];
+}
 function stopPersonalMusic(){
   personalMusicEpoch++;
   personalMusicKey=null;
@@ -1355,10 +1368,10 @@ async function readChapterMp3(response) {
   return blob;
 }
 function setPersonalMusic(entry){
-  const key=entry?.experienceKey??null;
+  const data=personalExperience(entry?.experienceKey)?.music;
+  const key=data?entry.experienceKey:null;
   if(key===personalMusicKey)return;
   stopPersonalMusic();personalMusicKey=key;
-  const data=personalExperience(key)?.music;
   const button=$('#epubReader [data-chapter-music]');
   if(!button)return;
   button.hidden=!data;
@@ -1408,7 +1421,16 @@ function syncVodMusicForChapter(chapter,entry) {
     return;
   }
   const nextChapter = Number.isInteger(chapter) || chapter === 'casts' || chapter === 'epilogue' ? chapter : 0;
-  renderVodVisualAmbience(nextChapter);
+  const custom=personalExperience(entry?.experienceKey);
+  renderVodVisualAmbience(custom?.effect?entry.experienceKey:nextChapter);
+  setPersonalMusic(entry);
+  const musicControls=$('#epubReader .epub-music-controls');
+  if(musicControls)musicControls.hidden=activeBook.id===season2Book.id||Boolean(custom?.music||custom?.mute);
+  if(custom?.music||custom?.mute){
+    vodMusicTracks=[];vodMusicChapter=nextChapter;vodMusicTrackIndex=0;
+    if($('#epubReader [data-vod-suno-embed]')?.getAttribute('data-vod-track-id'))stopVodSunoPlayer();
+    return;
+  }
   const keys = VOD_CHAPTER_MUSIC[activeBook.id]?.[nextChapter] || [];
   if (nextChapter === vodMusicChapter && keys.length === vodMusicTracks.length && keys.every((key,index) => VOD_MUSIC_TRACKS[key]?.id === vodMusicTracks[index]?.id)) {
     renderVodMusicBar();
@@ -1518,6 +1540,9 @@ async function openReader(book = EPUB_BOOKS.act1) {
   isLoading = true;
   showOnlyEpub();
   const view = createReader();
+  const loadingToc=view.querySelector('[data-epub-toc]');
+  loadingToc.replaceChildren(new Option('Loading chapters…',''));
+  loadingToc.disabled=true;
   stopPersonalMusic();
   view.querySelector('[data-chapter-music]').hidden=true;
   const restricted = book.personal || book.id === season2Book.id;
@@ -1544,13 +1569,16 @@ async function openReader(book = EPUB_BOOKS.act1) {
       setStatus('Checking the private Season II registry and Drive access…');
       const resolved = await resolvePrivateBookState();
       if (view.hidden) return;
-      activeBook = resolved.book;
+      activeBook = accountBook(resolved.book,resolved.session.accountId);
       privateDownloadSession = resolved.session;
       const link = document.querySelector('#epubBookCard-' + CSS.escape(season2Book.id) + '-wrap .epub-offline-link');
       if (link && activeBook.pdfFileId) {
         link.href = 'https://drive.google.com/file/d/' + encodeURIComponent(activeBook.pdfFileId) + '/view';
         link.hidden = false;
       }
+    }
+    if(!book.personal&&book.id!==season2Book.id&&profileAccount){
+      try { activeBook=accountBook(book,(await privateSession(false)).accountId); } catch { /* Official book stays available. */ }
     }
     let loaded;
     if (book.personal) {
@@ -1571,7 +1599,7 @@ async function openReader(book = EPUB_BOOKS.act1) {
     });
     const rendered = await loadEpubHtml(loaded.bytes, progress => setStatus('Preparing ' + activeBook.title + '…', {
       progress: { percent: progress.percent, detail: progress.detail }
-    }), { privateEdition: restricted, personal: Boolean(book.personal) });
+    }), { privateEdition: restricted, personal: Boolean(book.personal), mappedEdition:Boolean(activeBook.experience?.length) });
     if (view.hidden) {
       for (const url of rendered.objectUrls) URL.revokeObjectURL(url);
       return;
@@ -1581,7 +1609,7 @@ async function openReader(book = EPUB_BOOKS.act1) {
     epubToc = rendered.toc;
     epubTocIndex = 0;
     epubFrame = view.querySelector('[data-epub-frame]');
-    view.setAttribute('aria-label', 'Reading ' + (book.personal ? book.title : rendered.title));
+    view.setAttribute('aria-label', 'Reading ' + (activeBook.personal||activeBook.profileApplied ? activeBook.title : rendered.title));
     const toc = view.querySelector('[data-epub-toc]');
     toc.replaceChildren();
     for (const item of epubToc) {
@@ -1591,12 +1619,12 @@ async function openReader(book = EPUB_BOOKS.act1) {
       toc.append(option);
     }
     if (!epubToc.length) toc.add(new Option('Contents', ''));
-    toc.disabled = !epubToc.length;
     await new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error('The EPUB content took too long to appear. Tap Try again to reload it.')), 20000);
       epubFrame.onload = () => { clearTimeout(timeout); resolve(); };
       epubFrame.srcdoc = rendered.html;
     });
+    toc.disabled = !epubToc.length;
     const textLength = (epubFrame.contentDocument?.body?.innerText || '').trim().length;
     if (!textLength) throw new Error('The EPUB loaded, but its text did not render. Please tap Try again.');
     applyEpubFontSize();
@@ -1667,7 +1695,7 @@ window.addEventListener('message', event => {
   auth.clear();
   const link = document.querySelector('#epubBookCard-' + CSS.escape(season2Book.id) + '-wrap .epub-offline-link');
   if (link) { link.hidden = true; link.removeAttribute('href'); }
-  if ((activeBook.personal || activeBook.id === season2Book.id) && !$('#epubReader')?.hidden) closeReader();
+  if ((activeBook.personal || activeBook.profileApplied || activeBook.id === season2Book.id) && !$('#epubReader')?.hidden) closeReader();
   myBooks.reset();
   shelfSpines.clear();
 });
@@ -1676,7 +1704,7 @@ const personalStore = createMyBooksStore();
 let personalFocus = null;
 addShelfCard();
 const myBooks = mountMyBooks({
-  shelf:$('.shelf'), getSession:privateSession, store:personalStore,
+  shelf:$('.shelf'), getSession:privateSession, store:personalStore, onProfiles:showBookProfiles,
   openBook:(book,button)=>{personalFocus=button;openReader(book);}
 });
 mountShelfControls();
