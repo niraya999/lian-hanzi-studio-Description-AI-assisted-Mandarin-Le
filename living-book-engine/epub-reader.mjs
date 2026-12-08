@@ -1540,6 +1540,9 @@ async function openReader(book = EPUB_BOOKS.act1) {
   isLoading = true;
   showOnlyEpub();
   const view = createReader();
+  const loadingToc=view.querySelector('[data-epub-toc]');
+  loadingToc.replaceChildren(new Option('Loading chapters…',''));
+  loadingToc.disabled=true;
   stopPersonalMusic();
   view.querySelector('[data-chapter-music]').hidden=true;
   const restricted = book.personal || book.id === season2Book.id;
@@ -1616,12 +1619,12 @@ async function openReader(book = EPUB_BOOKS.act1) {
       toc.append(option);
     }
     if (!epubToc.length) toc.add(new Option('Contents', ''));
-    toc.disabled = !epubToc.length;
     await new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error('The EPUB content took too long to appear. Tap Try again to reload it.')), 20000);
       epubFrame.onload = () => { clearTimeout(timeout); resolve(); };
       epubFrame.srcdoc = rendered.html;
     });
+    toc.disabled = !epubToc.length;
     const textLength = (epubFrame.contentDocument?.body?.innerText || '').trim().length;
     if (!textLength) throw new Error('The EPUB loaded, but its text did not render. Please tap Try again.');
     applyEpubFontSize();
