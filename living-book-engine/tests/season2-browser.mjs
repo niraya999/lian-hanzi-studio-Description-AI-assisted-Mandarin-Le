@@ -69,12 +69,9 @@ try {
     return r.fulfill({ status: 404, body: 'Not a configured mock.' });
   });
   await page.goto(process.env.LIVING_BOOK_URL || 'http://127.0.0.1:4173/');
-  for (const id of ['act1', 'act2']) await page.locator(`#epubBookCard-${id}`).waitFor();
-  assert.equal(await page.locator('#epubBookCard-voices-of-dawn-s02').count(), 0, 'Pilot must be hidden by default');
-  const pilotUrl = new URL(page.url());
-  pilotUrl.searchParams.set('season2Pilot', '1');
-  await page.goto(pilotUrl.href);
+  assert.equal(new URL(page.url()).searchParams.has('season2Pilot'), false);
   for (const id of ['act1', 'act2', 'voices-of-dawn-s02']) await page.locator(`#epubBookCard-${id}`).waitFor();
+  assert.equal(downloads, 0, 'Listing the shelf must not download private book content');
   const cover = page.locator('#epubBookCard-voices-of-dawn-s02 .epub-cover-image');
   await cover.evaluate(img => img.decode());
   assert.match(await cover.getAttribute('src'), /\/season2-cover\.jpg$/);
