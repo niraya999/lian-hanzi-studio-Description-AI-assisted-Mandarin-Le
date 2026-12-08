@@ -72,6 +72,21 @@ try {
   assert.equal(new URL(page.url()).searchParams.has('season2Pilot'), false);
   for (const id of ['act1', 'act2', 'voices-of-dawn-s02']) await page.locator(`#epubBookCard-${id}`).waitFor();
   assert.equal(downloads, 0, 'Listing the shelf must not download private book content');
+  assert.equal(await page.getByRole('button',{name:'Daftarkan registri Drive privat'}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Pilih file registri'}).count(),0);
+  const firstCard = page.locator('#epubBookCard-act1-wrap');
+  const shareIcon = firstCard.getByRole('button',{name:'Share Book',exact:true});
+  const removeIcon = firstCard.getByRole('button',{name:/Remove saved offline copy/});
+  for (const action of [shareIcon,removeIcon]) {
+    assert.equal((await action.textContent()).trim(),'');
+    assert.equal(await action.locator('svg').count(),1);
+    assert.ok(await action.getAttribute('title'));
+  }
+  await shareIcon.click();
+  await page.getByRole('dialog').getByLabel('Book link').waitFor();
+  await page.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click();
+  page.once('dialog', async dialog=>{assert.match(dialog.message(),/Other books and the reading position/);await dialog.dismiss();});
+  await removeIcon.click();
   const cover = page.locator('#epubBookCard-voices-of-dawn-s02 .epub-cover-image');
   await cover.evaluate(img => img.decode());
   assert.match(await cover.getAttribute('src'), /\/season2-cover\.jpg$/);
@@ -124,12 +139,17 @@ try {
   await page.locator('#epubReader [data-epub-status]').waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.querySelector('#epubReader [data-epub-status]')?.textContent.includes('denied'));
   assert.equal(downloads, 1, 'Revoked access must not be bypassed by cached EPUB bytes');
+  assert.equal(await page.getByRole('button',{name:'Pilih file registri'}).count(),0);
   await page.locator('#epubReader [data-epub-back]').click();
   denyAccess = false; failDiscovery = true;
-  page.once('dialog', dialog => dialog.accept('mock-registry'));
-  await page.getByRole('button', { name: 'Daftarkan registri Drive privat' }).click();
-  await page.waitForFunction(() => document.querySelector('#epubBookCard-voices-of-dawn-s02-status')?.textContent.includes('Registri tersimpan'));
   await page.locator('#epubBookCard-voices-of-dawn-s02').click();
+  const manual = page.getByRole('button', { name: 'Pilih file registri' });
+  await manual.waitFor();
+  page.once('dialog', dialog => dialog.dismiss());
+  await manual.click();
+  await manual.waitFor();
+  page.once('dialog', dialog => dialog.accept('mock-registry'));
+  await manual.click();
   await page.locator('#epubReader [data-epub-status]').waitFor({ state: 'hidden', timeout: 120000 });
   assert.equal(downloads, 1, 'Validated manual registry selection should reuse the same account cache');
   await page.locator('#epubReader [data-epub-back]').click();
