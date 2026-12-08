@@ -1,3 +1,5 @@
+import { createBookAction } from './book-actions.mjs?v=1';
+
 const DRIVE = 'https://www.googleapis.com/drive/v3/';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
 const LIMIT = 96 * 1024 * 1024;
@@ -289,7 +291,7 @@ export function mountMyBooks({shelf,settings,getSession,openBook,loadZip,onSaved
       const title=document.createElement('strong');title.textContent=book.title;
       const language=document.createElement('span');language.textContent=(book.language||'EPUB')+' · Google Drive';
       box.append(title,language);card.append(cover,box);
-      const share=mkButton('Share Book',async()=>{
+      const share=createBookAction('share','Share Book',async()=>{
         try {
           const current=await getSession(false);
           if(!isCurrent(current,v))throw new Error('Your Google Drive account changed.');

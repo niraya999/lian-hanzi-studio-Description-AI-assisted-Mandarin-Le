@@ -100,7 +100,10 @@ try {
  const b=await device('owner-one');
  const second=await openShelf(b);
  await second.getByRole('button',{name:/My edited title/}).waitFor();
- await second.locator('.my-books').getByRole('button',{name:'Share Book',exact:true}).click();
+ const personalShare=second.locator('.my-books').getByRole('button',{name:'Share Book',exact:true});
+ assert.equal((await personalShare.textContent()).trim(),'');
+ assert.equal(await personalShare.locator('svg').count(),1);
+ await personalShare.click();
  assert.equal(await second.getByLabel('Book link').inputValue(),'https://drive.google.com/file/d/'+id+'/view');
  await second.getByRole('button',{name:'Close',exact:true}).click();
  await second.getByRole('button',{name:/My edited title/}).click();

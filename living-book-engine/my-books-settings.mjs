@@ -1,5 +1,5 @@
 import { createDriveAuthorization } from './drive-auth.mjs';
-import { mountMyBooks } from './my-books.mjs?v=2';
+import { mountMyBooks } from './my-books.mjs?v=3';
 
 const settings = document.querySelector('#settings .studio-settings-grid');
 if (settings) {

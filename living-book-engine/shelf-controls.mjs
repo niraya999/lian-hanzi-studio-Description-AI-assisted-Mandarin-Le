@@ -26,7 +26,9 @@ const css = `
 #library[data-shelf-view=bookshelf] [data-mb-items]{display:grid;grid-template-columns:subgrid;grid-column:1/-1;gap:inherit}
 #library:is([data-shelf-view=covers],[data-shelf-view=bookshelf]) :is(.epub-card-wrap,.mb-book-row){display:flex;flex-direction:column;align-items:stretch;justify-content:start;gap:4px;min-width:0;padding:0 4px 7px;border:1px solid #a5b49d22;border-radius:7px;background:#15241d70}
 #library:is([data-shelf-view=covers],[data-shelf-view=bookshelf]) :is(.epub-shelf-card,.mb-book){order:-1;display:flex;flex:initial;flex-direction:column;gap:8px;align-items:center;width:100%;min-width:0;height:auto;margin:0;padding:9px 4px;text-align:center;position:relative;border:0}
-#library:is([data-shelf-view=covers],[data-shelf-view=bookshelf]) :is(.epub-clear-cache-button,.epub-offline-link,.mb-book-row > button:not(.book-card)){align-self:stretch;order:1;min-height:30px;white-space:normal;overflow-wrap:anywhere;margin:0;padding:3px 4px;font-size:11px}
+#library:is([data-shelf-view=covers],[data-shelf-view=bookshelf]) :is(.epub-offline-link){align-self:stretch;order:1;min-height:30px;white-space:normal;overflow-wrap:anywhere;margin:0;padding:3px 4px;font-size:11px}
+#library:is([data-shelf-view=covers],[data-shelf-view=bookshelf]) .epub-book-actions{margin:0;justify-content:center;order:1}
+#library:is([data-shelf-view=covers],[data-shelf-view=bookshelf]) .mb-book-row > .epub-book-action{align-self:center;order:1}
 #library:is([data-shelf-view=covers],[data-shelf-view=bookshelf]) .card-info{min-width:0;width:100%;align-items:center;gap:4px}
 #library:is([data-shelf-view=covers],[data-shelf-view=bookshelf]) .card-info strong{font-size:15px;line-height:1.2;overflow-wrap:anywhere}
 #library:is([data-shelf-view=covers],[data-shelf-view=bookshelf]) .card-info :is(.card-tag,.card-meta,.resume-line){display:none}

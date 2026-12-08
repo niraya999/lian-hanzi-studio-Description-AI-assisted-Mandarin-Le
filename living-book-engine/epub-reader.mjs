@@ -1,10 +1,11 @@
+import { createBookAction } from './book-actions.mjs?v=1';
 import { createDriveAuthorization } from './drive-auth.mjs';
 import { season2Book } from './season2-book.mjs?v=2';
-import { resolveSeason2Registry } from './season2-registry.mjs?v=2';
+import { resolveSeason2Registry } from './season2-registry.mjs?v=3';
 import { createDriveAssetLoader } from './drive-assets.mjs';
 import { mountShelfSpines } from './shelf-spines.mjs?v=2';
-import { mountShelfControls } from './shelf-controls.mjs?v=1';
-import { boundedEpubEntries, createMyBooksStore, guardEpubZip, mountMyBooks, shareDriveBook, showShareLink } from './my-books.mjs?v=2';
+import { mountShelfControls } from './shelf-controls.mjs?v=2';
+import { boundedEpubEntries, createMyBooksStore, guardEpubZip, mountMyBooks, shareDriveBook, showShareLink } from './my-books.mjs?v=3';
 
 const EPUB_BOOKS = {
   act1: {
@@ -55,10 +56,8 @@ style.textContent = [
   '.epub-shelf-card .card-info{align-self:center}',
   '.epub-card-wrap{width:100%;border-bottom:1px solid rgba(232,228,217,.12);min-width:0}',
   '.epub-card-wrap .book-card{border-bottom:0;padding-bottom:7px}',
-  '.epub-clear-cache-button{display:block;margin:0 0 12px 133px;padding:6px 9px;border:1px solid rgba(232,228,217,.18);border-radius:4px;background:rgba(255,255,255,.025);color:#a7b0a6;font:10px system-ui,sans-serif}',
-  '.epub-clear-cache-button:hover{background:#263630;color:#f3eddf}',
-  '.epub-clear-cache-button:disabled{opacity:.5;cursor:wait}',
-  '@media(max-width:760px){.epub-clear-cache-button{margin-left:84px}}',
+  '.epub-book-actions{display:flex;align-items:center;gap:8px;margin:0 0 12px 133px}.epub-book-action,.my-books .epub-book-action{display:inline-grid;place-items:center;width:42px;height:42px;min-width:42px;min-height:42px;padding:0;border:1px solid #607366;border-radius:8px;background:#22372d;color:#f1dcb4}.epub-book-action:hover{background:#344b3f}.epub-book-action:disabled{opacity:.5;cursor:wait}.epub-book-action:focus-visible{outline:2px solid #f0cd8e;outline-offset:2px}',
+  '@media(max-width:760px){.epub-book-actions{margin-left:105px}}',
   '.epub-view{position:fixed;inset:0;z-index:1000;background:#111b19;color:#f3eddf;display:grid;grid-template-rows:minmax(0,1fr) auto auto;font-family:Georgia,"Times New Roman",serif}',
   '.epub-view[hidden]{display:none}',
   '.epub-view:fullscreen{width:100vw;height:100vh;height:100dvh;inset:0;background:#111b19}',
@@ -195,11 +194,9 @@ function addShelfCard() {
         card.innerHTML = '<span class="card-cover" aria-hidden="true">' + cover + '<span class="card-spine"></span></span><span class="card-info"><span class="card-tag">MOBILE READING EDITION</span><strong></strong><span class="epub-card-status"></span><span class="card-meta"><span>Google Drive</span><span>·</span><span>EPUB</span></span><span class="resume-line">Open book <span aria-hidden="true">↗</span></span></span>';
       }
       wrapper.append(card);
-      const clearButton = document.createElement('button');
-      clearButton.type = 'button';
-      clearButton.className = 'epub-clear-cache-button';
-      clearButton.textContent = 'Remove offline copy';
-      clearButton.setAttribute('aria-label', 'Remove saved offline copy of ' + book.title);
+      const actions = document.createElement('div');
+      actions.className = 'epub-book-actions';
+      const clearButton = createBookAction('removeOffline','Remove saved offline copy of ' + book.title);
       clearButton.addEventListener('click', async event => {
         event.stopPropagation();
         if (!window.confirm('Remove the saved offline copy of "' + book.title + '"? Other books and the reading position will stay unchanged.')) return;
@@ -218,37 +215,16 @@ function addShelfCard() {
           clearButton.disabled = false;
         }
       });
-      wrapper.append(clearButton);
-      const share = document.createElement('button');
-      share.type = 'button';
-      share.className = 'epub-clear-cache-button';
-      share.textContent = 'Share Book';
-      share.addEventListener('click', async () => {
+      const share = createBookAction('share','Share Book',async () => {
         const status = document.getElementById(cardId + '-status');
         try {
           const shareBook = book.id === season2Book.id ? await resolvePrivateBook() : book;
           await showShareLink(shareDriveBook(shareBook.fileId));
         } catch (error) { if (status) status.textContent = error.message; }
       });
-      wrapper.append(share);
+      actions.append(share,clearButton);
+      wrapper.append(actions);
       if (book.id === season2Book.id) {
-        const register = document.createElement('button');
-        register.type = 'button'; register.className = 'epub-clear-cache-button';
-        register.textContent = 'Daftarkan registri Drive privat';
-        register.addEventListener('click', async () => {
-          const status = document.getElementById(cardId + '-status');
-          try {
-            const session = await privateSession();
-            const input = window.prompt('Tempel tautan file registri privat Season II dari Google Drive:');
-            if (input === null) return;
-            const match = input.trim().match(/^(?:https:\/\/drive\.google\.com\/file\/d\/)?([A-Za-z0-9_-]+)(?:\/.*)?$/);
-            if (!match) throw new Error('Tautan registri tidak valid.');
-            await resolveSeason2Registry({ session, registryId: match[1] });
-            localStorage.setItem(registryPreferenceKey(session.accountId), match[1]);
-            status.textContent = 'Registri tersimpan untuk akun ini. Buku siap dibuka.';
-          } catch (error) { status.textContent = error.message; }
-        });
-        wrapper.append(register);
         const link = document.createElement('a');
         link.className = 'epub-offline-link';
         link.hidden = true;
@@ -617,6 +593,30 @@ async function resolvePrivateBookState({allowPrompt=true}={}) {
   return { session, book: { ...season2Book, fileId: registry.epubFileId, pdfFileId: registry.pdfFileId, spineFileId: registry.spineFileId,
     cacheKey: JSON.stringify([season2Book.bookKey, registry.accountId, registry.version]) } };
 }
+function showRegistryRecovery(book, view, message) {
+  const options = {
+    retry: 'Pilih file registri',
+    onRetry: async () => {
+      const input = window.prompt('Tempel tautan file registri privat Season II dari Google Drive:');
+      if (input === null) { setStatus(message, options); return; }
+      try {
+        const match = input.trim().match(/^(?:https:\/\/drive\.google\.com\/file\/d\/)?([A-Za-z0-9_-]+)(?:\/.*)?$/);
+        if (!match) throw new Error('Tautan registri tidak valid.');
+        const session = await privateSession(false);
+        await resolveSeason2Registry({ session, registryId: match[1] });
+        if (view.hidden || activeBook.id !== book.id) return;
+        if ((await privateSession(false)).accountId !== session.accountId) throw new Error('Akun Google berubah. Buka buku lagi.');
+        if (view.hidden || activeBook.id !== book.id) return;
+        localStorage.setItem(registryPreferenceKey(session.accountId), match[1]);
+        void openReader(book);
+      } catch (error) {
+        if (!view.hidden && activeBook.id === book.id) setStatus(error.message, options);
+      }
+    }
+  };
+  setStatus(message, options);
+}
+
 async function resolvePrivateBook() {
   return (await resolvePrivateBookState()).book;
 }
@@ -1545,7 +1545,9 @@ async function openReader(book = EPUB_BOOKS.act1) {
     epubObjectUrls = [];
     if (epubFrame) epubFrame.srcdoc = '';
     epubFrame = null;
-    if (!view.hidden) setStatus(error.message || 'The EPUB could not be opened.', {
+    if (!view.hidden && book.id === season2Book.id && error.code === 'REGISTRY_LINK_REQUIRED') {
+      showRegistryRecovery(book, view, error.message);
+    } else if (!view.hidden) setStatus(error.message || 'The EPUB could not be opened.', {
       retry: error.code === 'AUTH_REQUIRED' ? 'Reconnect Google Drive' : 'Try again',
       onRetry: async () => {
         if (error.code === 'AUTH_REQUIRED') {
