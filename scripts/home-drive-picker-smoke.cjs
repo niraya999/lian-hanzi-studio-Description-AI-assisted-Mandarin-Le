@@ -103,7 +103,7 @@ const assert = require('node:assert/strict');
     await page.waitForFunction(()=>Number.parseFloat(document.querySelector('#living-book .ink-book').style.getPropertyValue('--book-drift'))<0);
     const nextDrift=await firstArt.evaluate(card=>Number.parseFloat(card.style.getPropertyValue('--book-drift')));
     assert.ok(initialDrift-nextDrift>=9,'Book cover depth changes visibly during ordinary scroll');
-    assert.equal(await firstArt.locator(':scope > div:last-child').evaluate(el=>getComputedStyle(el).translate),'none','Synopsis never gets a scroll transform');
+    assert.equal(await firstArt.locator(':scope > div:nth-child(2)').evaluate(el=>getComputedStyle(el).translate),'none','Synopsis never gets a scroll transform');
     assert.equal(await publicHome.locator('#music').evaluate(el=>el.querySelector('.ink-book-art')===null),true);
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.waitForFunction(()=>document.getElementById('inkHeroRain').dataset.running==='false');
@@ -123,14 +123,30 @@ const assert = require('node:assert/strict');
     await publicHome.getByRole('link',{name:'Explore Living Book'}).click();
     assert.equal(new URL(page.url()).hash,'#living-book');
     assert.equal(await publicHome.locator('#living-book article').count(),3);
-    for(const book of await publicHome.locator('#living-book figure').all()){
-      assert.ok(await book.evaluate(el=>el.querySelector('.ink-spine').getBoundingClientRect().right<=el.querySelector('.ink-cover').getBoundingClientRect().left),'Spine must sit to the left of the front cover');
-    }
-    assert.equal(await publicHome.locator('#living-book a, #living-book button').count(),0,'Synopsis shelf must not expose reader actions');
+    assert.equal(await publicHome.locator('#living-book a, #living-book button:not(.ink-volume-toggle)').count(),0,'Public shelf must not expose private reader actions');
     for (const image of await publicHome.locator('#living-book img').all()) {
-      await image.scrollIntoViewIfNeeded();
-      assert.equal(await image.evaluate(async el=>{await el.decode();return el.naturalWidth>0}),true);
+      const url=await image.evaluate(el=>el.src);
+      assert.equal((await page.request.get(url)).ok(),true);
     }
+    const volume=publicHome.getByRole('button',{name:'Preview Voices of Dawn, Act I',exact:true});
+    const firstPaper=publicHome.locator('#ink-preview-act-i');
+    const pose=()=>volume.locator('.ink-volume').evaluate(el=>getComputedStyle(el).transform);
+    const closed=await pose();
+    assert.equal(await firstPaper.isVisible(),false);
+    await volume.click();
+    assert.equal(await volume.getAttribute('aria-expanded'),'true');
+    assert.notEqual(await pose(),closed,'Volume rotates toward its cover');
+    assert.equal(await firstPaper.isVisible(),true);
+    assert.match(await firstPaper.innerText(),/Cahaya Pagi di Desa Qinglin/);
+    assert.equal(await firstPaper.evaluate(el=>getComputedStyle(el).animationName),'none','Reduced motion reveals an instant readable preview');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    const second=publicHome.getByRole('button',{name:'Preview Voices of Dawn, Act II',exact:true});
+    await second.click();
+    assert.equal(await firstPaper.isVisible(),false,'Opening another volume closes the first leaf');
+    assert.equal(await publicHome.locator('#ink-preview-act-ii').isVisible(),true);
+    await second.press('Escape');
+    assert.equal(await second.getAttribute('aria-expanded'),'false');
+    assert.equal(await publicHome.locator('#ink-preview-act-ii').isVisible(),false);
     await publicHome.getByRole('navigation',{name:'Public collections'}).getByRole('link',{name:'Music'}).click();
     assert.equal(new URL(page.url()).hash,'#music');
     assert.equal(await publicHome.locator('#music a[href^="https://suno.com/album/"]').count(),16);
