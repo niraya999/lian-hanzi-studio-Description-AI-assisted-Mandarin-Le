@@ -69,8 +69,8 @@ const assert = require('node:assert/strict');
     }
     await publicHome.getByRole('navigation',{name:'Public collections'}).getByRole('link',{name:'Music'}).click();
     assert.equal(new URL(page.url()).hash,'#music');
-    assert.equal(await publicHome.locator('#music a[href^="https://suno.com/album/"]').count(),4);
-    assert.equal(await publicHome.locator('#guestAlbum option').count(),4);
+    assert.equal(await publicHome.locator('#music a[href^="https://suno.com/album/"]').count(),16);
+    assert.equal(await publicHome.locator('#guestAlbum option').count(),16);
     assert.equal(await publicHome.locator('#guestTrack option').count(),11);
     assert.equal(await publicHome.locator('#guestMusic iframe, #guestMusic audio, #guestMusic [download]').count(),0);
     await publicHome.locator('#guestTrack').selectOption('5');
@@ -84,6 +84,12 @@ const assert = require('node:assert/strict');
     assert.equal(await publicHome.locator('#guestTrack option').count(),7);
     assert.equal(await publicHome.locator('#guestMusic iframe').count(),0);
     assert.equal(await publicHome.locator('#guestLyrics').isVisible(),false);
+    const albumTrackCounts=[11,8,7,8,14,4,16,12,12,1,8,1,11,14,6,14];
+    for(const [i,count] of albumTrackCounts.entries()){
+      await publicHome.locator('#guestAlbum').selectOption(String(i));
+      assert.equal(await publicHome.locator('#guestTrack option').count(),count);
+    }
+    assert.equal(await publicHome.locator('#guestTrack option').first().textContent(),'楊枝淨水 Yáng zhī jìng shuǐ');
     await publicHome.getByRole('navigation',{name:'Public collections'}).getByRole('link',{name:'Deity Library'}).click();
     assert.equal(new URL(page.url()).hash,'#deity-library');
     assert.equal(await publicHome.locator('#publicDeityGrid li').count(),66);
