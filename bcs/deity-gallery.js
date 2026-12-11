@@ -264,7 +264,7 @@ async function cover(id,container,seq){
     img.src=url;
   }catch(e){if(seq===generation&&container.isConnected)container.title='Thumbnail unavailable: '+(e?.message||'Drive error')}
 }
-async function showGallery(preferred){
+async function showGallery(preferred,fromPublic=''){
  const record=recordForId(typeof preferred==='string'?preferred:null);
  requestedRecord=record?.id??null;mode='gallery';host.hidden=true;gallery.hidden=false;folder=null;updateWorkspace();
  const seq=++generation;clearUrls();files=[];
@@ -277,6 +277,13 @@ async function showGallery(preferred){
   const all=await drive.list(ROOT);if(seq!==generation)return;
   const excluded=new Set(['app data','music albums','dharma knowledge','testing']);
   files=all.filter(x=>x.mimeType===FOLDER&&!excluded.has(x.name.trim().toLowerCase()));
+  if(fromPublic){
+   const exact=files.filter(f=>tidyName(f.name)===tidyName(fromPublic));
+   if(exact.length===1){openFolder(exact[0]);return;}
+   search=fromPublic;
+   renderGallery(exact.length?'More than one entry matches. Choose a folder.':'Exact folder not available to this Google account.');
+   return;
+  }
   if(record){
    const match=files.find(f=>recordForName(f.name)?.id===record.id);
    if(match){openFolder(match,record.id);return;}
@@ -324,7 +331,17 @@ async function preview(item,parent,items){const seq=++generation;clearUrls();gal
 const nav=document.querySelector('nav [data-tab="bcs"]');nav?.addEventListener('click',()=>showGallery());
 const params=new URLSearchParams(location.search),pendingId=params.get('linkMudra'),catalogRoute=params.get('deity');
 if(catalogRoute!==null){window.showTab?.('bcs');showGallery(catalogRoute);}else showGallery();
-window.addEventListener('lhs-drive-connected',()=>{accountKey='';accountPromise=null;if(mode!=='editor')showGallery(requestedRecord)});
+function openPublicSelection(){
+ const view=document.documentElement.dataset.lhsView,name=window.lhsPublicDeitySelection;
+ if(view!=='member'||!name||!drive.connected())return false;
+ window.lhsPublicDeitySelection='';
+ window.showTab?.('bcs');showGallery(null,name);return true;
+}
+document.addEventListener('lhs:view-change',()=>{
+ if(document.documentElement.dataset.lhsView==='public')window.lhsPublicDeitySelection='';
+ else queueMicrotask(openPublicSelection);
+});
+window.addEventListener('lhs-drive-connected',()=>{accountKey='';accountPromise=null;if(openPublicSelection())return;if(mode!=='editor')showGallery(requestedRecord)});
 for(const event of ['lhs-drive-disconnected','lhs-drive-session-required'])window.addEventListener(event,()=>{accountKey='';accountPromise=null;files=[];if(mode!=='editor')showGallery(requestedRecord)});
 window.lhsBcsGallery={refresh:()=>showGallery(requestedRecord)};
 if(pendingId){
