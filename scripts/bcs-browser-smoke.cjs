@@ -21,6 +21,7 @@ const { runMusicTabSmoke } = require('./music-tab-browser-smoke.cjs');
     attachDiagnostics(page);
     const errors = diagnostics.pageErrors;
     await page.goto('http://127.0.0.1:8765/', { waitUntil: 'domcontentloaded' });
+    await page.locator('#lhsWelcomeGuest').click();
     // Compare actual outer edges, including the desktop shell cap and mobile gutters.
     for (const [width,height] of [[320,740],[390,844],[844,390],[1024,768],[1665,900],[1920,1080]]) {
       await page.setViewportSize({width,height});
@@ -89,6 +90,7 @@ const { runMusicTabSmoke } = require('./music-tab-browser-smoke.cjs');
       if (frame === desktop.mainFrame()) navigations.push(frame.url());
     });
     await desktop.goto('http://127.0.0.1:8765/', { waitUntil: 'domcontentloaded' });
+    await desktop.locator('#lhsWelcomeGuest').click();
     await desktop.locator('nav [data-tab="bcs"]').click();
     assert.equal(await desktop.locator('#bcs').isVisible(), true, 'Desktop BCS must be visible');
     assert.equal(await desktop.locator('#bcsGallery').isVisible(), true, 'Desktop deity gallery must be visible');
