@@ -258,6 +258,26 @@ const assert = require('node:assert/strict');
     await page.locator('#bcsGallery').getByRole('heading',{name:'Green Tara',exact:true}).waitFor();
     await page.locator('#bcsGallery').getByRole('button',{name:'Example cover.webp'}).waitFor();
     await page.locator('#studioTabs').getByRole('button',{name:'Home',exact:true}).click();
+    const musicNav=page.locator('#studioTabs').getByRole('button',{name:'Music',exact:true});
+    const musicMain=page.locator('#playerMain');
+    await musicNav.click();
+    await musicMain.waitFor();
+    const discovery=musicMain.locator('.music-discovery');
+    assert.equal(await discovery.evaluate(el=>getComputedStyle(el).display),'contents','Portrait keeps the original Music flow');
+    for(const [width,height] of [[844,390],[1440,900]]){
+      await page.setViewportSize({width,height});
+      await page.locator('#changeSong').click();
+      await page.locator('#library').waitFor();
+      const [browseBox,playBox,mainBox]=await Promise.all([discovery.boundingBox(),musicMain.locator('.music-playback').boundingBox(),musicMain.boundingBox()]);
+      assert.ok(browseBox.x+browseBox.width<playBox.x,'Browse and playback are side by side without lyrics');
+      assert.ok(mainBox.width>=width*.86,'Music uses the available landscape width');
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'Landscape has no page-level horizontal overflow');
+      await page.locator('#changeSong').click();
+      await page.locator('#library').waitFor({state:'hidden'});
+    }
+    await page.setViewportSize({width:390,height:844});
+    assert.equal(await discovery.evaluate(el=>getComputedStyle(el).display),'contents','Rotating back restores portrait layout');
+    await page.locator('#studioTabs').getByRole('button',{name:'Home',exact:true}).click();
     await page.locator('#openLearn').click();
     await page.locator('#learn').waitFor();
     assert.equal(await page.evaluate(() => window.__louSpeech.some(e=>e.type==='speak'&&e.owner==='kura-lou'&&e.text==='每日一詞')),true,'Kura Lou still announces tabs in Member Area');
@@ -322,3 +342,4 @@ const assert = require('node:assert/strict');
   console.error(error);
   process.exitCode = 1;
 });
+
