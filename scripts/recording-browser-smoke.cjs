@@ -7,6 +7,7 @@ const { chromium, devices } = require('playwright');
       const context = await browser.newContext({ viewport: profile.viewport, deviceScaleFactor: profile.deviceScaleFactor || 1, isMobile: !!profile.isMobile, hasTouch: !!profile.hasTouch });
       const page = await context.newPage();
       await page.goto('http://127.0.0.1:8765/', { waitUntil: 'networkidle' });
+      await page.locator('#lhsWelcomeGuest').click();
       const nav = page.locator('#studioTabs');
       if (await nav.locator('[data-tab="learn"], [data-tab="settings"], [data-tab="lcf"]').count()) throw new Error(`${profile.name}: Factory, Learn and Settings must be Home-only`);
       const boxesFit = await nav.evaluate(el => [...el.querySelectorAll('button')].every(b => b.scrollWidth <= b.clientWidth + 1));
