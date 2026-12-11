@@ -145,3 +145,30 @@
   });
   schedule();
 })();
+
+(() => {
+  const home=document.getElementById('lhsPublic');
+  if(!home||!('IntersectionObserver' in window))return;
+  const motion=matchMedia('(prefers-reduced-motion: reduce)');
+  const chapters=[...home.querySelectorAll('.ink-chapter')];
+  let watcher;
+  function arm(){
+    watcher?.disconnect();
+    if(motion.matches){chapters.forEach(s=>delete s.dataset.reveal);return;}
+    watcher=new IntersectionObserver(entries=>{
+      for(const {isIntersecting,target} of entries){
+        if(!isIntersecting||home.hidden)continue;
+        target.dataset.reveal='shown';
+        watcher.unobserve(target);
+      }
+    },{rootMargin:'0px 0px -8% 0px'});
+    for(const chapter of chapters){
+      if(chapter.dataset.reveal==='shown')continue;
+      const top=chapter.getBoundingClientRect().top;
+      if(!home.hidden&&top<innerHeight*.90)chapter.dataset.reveal='shown';
+      else{chapter.dataset.reveal='pending';watcher.observe(chapter);}
+    }
+  }
+  motion.addEventListener('change',arm);
+  arm();
+})();
