@@ -220,6 +220,36 @@
   preference.addEventListener('change',activate);activate();
 })();
 
+async function loadOpenChapter(panel){
+  const reader=panel.querySelector('[data-open-chapter]');
+  if(!reader||reader.dataset.loadState==='ready'||reader.dataset.loadState==='loading')return;
+  const name=reader.dataset.openChapter;
+  const chapterNumbers={'act-i':1,'act-ii':11,'aftermath':1};
+  if(!Object.hasOwn(chapterNumbers,name))return;
+  reader.dataset.loadState='loading';reader.setAttribute('aria-busy','true');
+  reader.replaceChildren();
+  try{
+    const response=await fetch('./public-showcase/open-chapter-'+name+'.json');
+    if(!response.ok)throw Error('Open chapter unavailable');
+    const data=await response.json();
+    if(data.edition!=='id'||data.chapter!==chapterNumbers[name]||!Array.isArray(data.rows))throw Error('Wrong chapter');
+    const fragment=document.createDocumentFragment();
+    for(const row of data.rows){
+      if(row[0]==='text'&&typeof row[1]==='string'){
+        const p=document.createElement('p');p.textContent=row[1];fragment.append(p);
+      }else if(row[0]==='separator')fragment.append(document.createElement('hr'));
+      else if(row[0]==='image'&&Number.isInteger(row[1])&&Number.isInteger(row[2])&&typeof row[3]==='string'&&/^[A-Za-z0-9+/]+={0,2}$/.test(row[3])){
+        const img=document.createElement('img');img.src='data:image/webp;base64,'+row[3];img.width=row[1];img.height=row[2];img.loading='lazy';img.decoding='async';img.alt='';
+        const fig=document.createElement('figure');fig.append(img);fragment.append(fig);
+      }
+    }
+    if(!fragment.children.length)throw Error('Empty chapter');
+    reader.replaceChildren(fragment);reader.dataset.loadState='ready';
+  }catch{
+    const p=document.createElement('p');p.textContent='Bab belum bisa dimuat. Tutup dan buka kembali untuk mencoba lagi.';reader.replaceChildren(p);reader.dataset.loadState='failed';
+  }finally{reader.setAttribute('aria-busy','false');}
+}
+
 (() => {
   const shelf=document.querySelector('#lhsPublic #living-book');
   if(!shelf)return;
@@ -242,6 +272,7 @@
       active?.();
       active=setOpen;
       setOpen(true);
+      loadOpenChapter(paper);
       // Do not jump away mid-rotation on desktop; on stacked layouts bring the shared panel into view.
       if(matchMedia('(max-width: 660px)').matches)paper.scrollIntoView({block:'nearest'});
     });
@@ -262,9 +293,9 @@
   const picker=document.getElementById('inkBookLanguage');
   if(!shelf||!picker)return;
   const messages={
-    en:['Preview language','Living Book','THE ILLUSTRATED SAGA','Chapter samples','Preview'],
-    id:['Bahasa pratinjau','Living Book','KISAH BERILUSTRASI','Cuplikan bab','Pratinjau'],
-    'zh-Hant':['試讀語言','活書','插畫長篇故事','章節試讀','預覽']
+    en:['Preview language','Living Book','THE ILLUSTRATED SAGA','Open chapter','Preview'],
+    id:['Bahasa pratinjau','Living Book','KISAH BERILUSTRASI','Bab terbuka','Pratinjau'],
+    'zh-Hant':['試讀語言','活書','插畫長篇故事','免費試讀章節','預覽']
   };
   const pref='lhs.public.living-book.locale';
   let initial='en';
