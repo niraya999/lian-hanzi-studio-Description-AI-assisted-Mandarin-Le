@@ -130,6 +130,17 @@ const assert = require('node:assert/strict');
     }
     const volume=publicHome.getByRole('button',{name:'Preview Voices of Dawn, Act I',exact:true});
     const firstPaper=publicHome.locator('#ink-preview-act-i');
+    const spine=volume.locator('.ink-volume-spine');
+    const spineFit=await spine.evaluate(el=>{
+      const style=getComputedStyle(el),raw=el.closest('.ink-book').querySelector('.ink-spine');
+      const [width,height]=style.backgroundSize.split(' ').map(parseFloat);
+      return {source:style.backgroundImage.includes(raw.src),width,height,center:style.backgroundPosition,depth:parseFloat(style.width)};
+    });
+    assert.equal(spineFit.source,true,'The model uses the original spine art');
+    assert.ok(spineFit.width>=365&&spineFit.width<=385,'Crop the black margins of the 360px spine image');
+    assert.equal(spineFit.height,100);
+    assert.equal(spineFit.center,'50% 50%');
+    assert.ok(spineFit.depth>=12);
     const pose=()=>volume.locator('.ink-volume').evaluate(el=>getComputedStyle(el).transform);
     const closed=await pose();
     assert.equal(await firstPaper.isVisible(),false);
