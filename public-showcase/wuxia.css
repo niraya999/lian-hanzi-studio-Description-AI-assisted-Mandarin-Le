@@ -190,3 +190,7 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
 #lhsPublic .ink-deity-grid{padding:0;margin:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:.55rem}
 #lhsPublic .ink-deity-grid li{display:flex;align-items:center;min-height:48px;padding:.45rem .8rem;border:1px solid #c6af87;border-inline-start:3px solid #8f3c30;background:#fff8eb;color:#3a2c22;font:600 1rem/1.35 Georgia,serif;overflow-wrap:anywhere}
 #lhsPublic :is(.ink-directory-toolbar,.ink-deity-grid li,#publicDeityEmpty)[hidden]{display:none!important}
+
+#lhsPublic .ink-album-links{margin:.6rem 0 1rem;color:#493b2c}
+#lhsPublic .ink-album-links summary{cursor:pointer;min-height:44px;padding:.55rem 0;font:600 .95rem/1.45 system-ui,sans-serif}
+#lhsPublic .ink-album-links .ink-albums{margin-top:.4rem}
