@@ -183,3 +183,10 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
 #lhsPublic #guestLyricsLines p{margin:.18rem 0;line-height:1.5;overflow-wrap:anywhere}
 #lhsPublic #guestLyricsLines p[lang="zh-Hant"]{font-size:1.12rem;color:#2f241a}
 @media(max-width:540px){#lhsPublic .ink-music-picker{grid-template-columns:minmax(0,1fr) 46px}#lhsPublic .ink-music-picker label:first-child{grid-column:1/-1}}
+
+#lhsPublic .ink-directory-toolbar{display:flex;gap:.6rem 1rem;flex-wrap:wrap;justify-content:space-between;align-items:center;margin-bottom:1rem;color:#493b2c;font:600 .86rem system-ui,sans-serif}
+#lhsPublic .ink-directory-toolbar label{display:flex;gap:.5rem;align-items:center;max-width:100%;padding-inline:.6rem;background:#fff7e9;border:1px solid #9d845f;border-radius:3px}
+#lhsPublic .ink-directory-toolbar input{min-height:44px;min-width:0;width:min(60vw,270px);margin:0;color:#302318;background:none;border:0;padding:.2rem .25rem;font:inherit}
+#lhsPublic .ink-deity-grid{padding:0;margin:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:.55rem}
+#lhsPublic .ink-deity-grid li{display:flex;align-items:center;min-height:48px;padding:.45rem .8rem;border:1px solid #c6af87;border-inline-start:3px solid #8f3c30;background:#fff8eb;color:#3a2c22;font:600 1rem/1.35 Georgia,serif;overflow-wrap:anywhere}
+#lhsPublic :is(.ink-directory-toolbar,.ink-deity-grid li,#publicDeityEmpty)[hidden]{display:none!important}
