@@ -557,6 +557,16 @@ try{
 el('connect').onclick=()=>{if(token&&Date.now()<expires-60000){run(librarySource==='music'?albums:()=>browseBuddhist(buddhistRoot,'Buddhist Content Studio',[]));return}connect(false)};
 el('lhsDriveSignIn').onclick=()=>{if(!token||Date.now()>=expires-60000)connect(false,'',true)};
 el('lhsWelcomeGoogle').onclick=el('lhsDriveSignIn').onclick;
+// Keep legacy links from Mudra Studio pointing at the public reference section.
+if(!location.hash){
+ const publicUrl=new URL(location.href);
+ if(publicUrl.searchParams.get('deity')==='library'){
+  publicUrl.searchParams.delete('deity');
+  publicUrl.hash='deity-library';
+  history.replaceState(history.state,'',publicUrl);
+  document.getElementById('deity-library')?.scrollIntoView();
+ }
+}
 window.addEventListener('hashchange',()=>renderDriveEntry());
 document.addEventListener('DOMContentLoaded',()=>{
  if(restoreSession()){
