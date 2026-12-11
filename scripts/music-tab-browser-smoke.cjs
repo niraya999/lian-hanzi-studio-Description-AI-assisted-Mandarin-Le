@@ -56,7 +56,7 @@ async function runMusicTabSmoke(browser) {
         return route.fulfill({json:{user:{emailAddress:'music@example.test'}}});
       });
       await page.route('https://suno.com/embed/**',route=>{mediaOpens++;return route.fulfill({contentType:'text/html',body:'Mock song player'});});
-      await page.route('https://script.google.com/a/macros/installindonesia.org/s/**',route=>route.fulfill({contentType:'text/html',body:'Eduverse sign-in fixture'}));
+      await context.route('https://script.google.com/a/macros/installindonesia.org/s/**',route=>route.fulfill({contentType:'text/html',body:'Eduverse sign-in fixture'}));
       await page.goto('http://127.0.0.1:8765/',{waitUntil:'domcontentloaded'});
       await page.locator('#lhsOpenMember').click();
       await page.locator('#lhsWelcomeGoogle').click();
