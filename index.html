@@ -307,7 +307,7 @@ body:has(#hub:not([hidden])) #studioAutoHeader #studioHeaderReveal{display:none}
 .mandarin-writing-actions{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 #mandarinWritingPreview{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;font-size:22px}
 #mandarinWritingPreview .word{font-size:inherit;color:inherit}
-</style><link rel="stylesheet" href="./public-showcase/wuxia.css?v=4"><main id="lhsPublic" aria-labelledby="lhsPublicTitle">
+</style><link rel="stylesheet" href="./public-showcase/wuxia.css?v=5"><main id="lhsPublic" aria-labelledby="lhsPublicTitle">
  <header class="ink-header">
   <a class="lhs-public-brand" href="./"><img src="./icon.svg" alt="">Lian Hanzi Studio</a>
   <nav aria-label="Public collections"><a href="#living-book">Living Book</a><a href="#music">Music</a><a href="#deity-library">Deity Library</a><a class="ink-mudra-tab" href="./mudra/">Mudra 3D Studio</a></nav>
@@ -363,11 +363,80 @@ body:has(#hub:not([hidden])) #studioAutoHeader #studioHeaderReveal{display:none}
    <a class="ink-text-link" href="https://suno.com/@lianx1n">More from LianX1n on Suno <span aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M7 7h10v10"/></svg></span></a>
   </section>
   <section class="ink-chapter" id="deity-library" aria-labelledby="inkDeityTitle">
-   <header class="ink-heading"><span class="ink-number" aria-hidden="true">參</span><div><span class="ink-kicker">PUBLIC REFERENCES</span><h2 id="inkDeityTitle">Deity Library</h2></div></header>
-   <article class="ink-reference">
-    <div aria-hidden="true" class="ink-glyph" lang="zh-Hant">地母</div>
-    <div><h3>Di Mu Bodhisattva <span lang="zh-Hant">地母菩薩</span></h3><p>Mudra reference from Vihara Vajra Bhumi Sriwijaya.</p><a class="ink-text-link" href="https://blog.shenlun.org/2014/10/mudra-bodhisattva-di-mu/">View original reference <span aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M7 7h10v10"/></svg></span></a></div>
-   </article>
+   <header class="ink-heading"><span class="ink-number" aria-hidden="true">參</span><div><span class="ink-kicker">THE ONGOING COLLECTION</span><h2 id="inkDeityTitle">Deity Library</h2></div></header>
+   <div class="ink-directory-toolbar" hidden>
+    <label for="publicDeitySearch"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input type="search" id="publicDeitySearch" placeholder="Search the collection" aria-label="Search Deity Library" autocomplete="off"></label>
+    <span id="publicDeityCount" role="status"></span>
+   </div>
+   <ul class="ink-deity-grid" id="publicDeityGrid">
+    <li>Acala</li>
+    <li>Adharma</li>
+    <li>Akasagarbha</li>
+    <li>Akṣobhya</li>
+    <li>Amitabha</li>
+    <li>Amoghapasalokesvara</li>
+    <li>Amoghasiddhi</li>
+    <li>Avalokitesvara</li>
+    <li>Bhagavati Prajnaparamita</li>
+    <li>Bhṛkuṭī</li>
+    <li>Black Tara</li>
+    <li>Candraprabha</li>
+    <li>Cintāmaṇi Pāṇḍaravāsinī Avalokiteśvara</li>
+    <li>Dakini-Ten</li>
+    <li>Drashi Lhamo</li>
+    <li>Ganesha</li>
+    <li>Green Tara</li>
+    <li>Hayagriva</li>
+    <li>Jāṅgulī</li>
+    <li>Kṣitigarbha</li>
+    <li>Kṣitigarbha of the Animal Realm</li>
+    <li>Kṣitigarbha of the Asura Realm</li>
+    <li>Kṣitigarbha of the Deva Realm</li>
+    <li>Kṣitigarbha of the Hell Realm</li>
+    <li>Kṣitigarbha of the Human Realm</li>
+    <li>Kṣitigarbha of the Preta Realm</li>
+    <li>Light of Disaster-Relieving Tara</li>
+    <li>Machig Labdrön</li>
+    <li>Maha Cundi</li>
+    <li>Mahā-cakra-vajra</li>
+    <li>Mahāmantrānusāriṇī</li>
+    <li>Mahamayuri</li>
+    <li>Mahapratisara Bodhisattva</li>
+    <li>Maharakta Ganapati</li>
+    <li>Mahāsāhasrapramardanī</li>
+    <li>Mahāśītavatī</li>
+    <li>Mahāśrī</li>
+    <li>Mahastamaprapta</li>
+    <li>Mahottara Heruka</li>
+    <li>Maitreya</li>
+    <li>Manohara Vasudhara</li>
+    <li>Marpa</li>
+    <li>Medicine Tara</li>
+    <li>Milarepa</li>
+    <li>Nairatmya</li>
+    <li>Niguma</li>
+    <li>Orange Tara</li>
+    <li>Orange Tara · Pestilence-Subduing Tara</li>
+    <li>Parṇaśavarī</li>
+    <li>Ratnasambhava Buddha</li>
+    <li>Red Tara</li>
+    <li>Samantabhadra</li>
+    <li>Sarvanivaranaviskambhin</li>
+    <li>Shakyamuni</li>
+    <li>Simhamukha</li>
+    <li>Sukhasiddhi</li>
+    <li>Sūryaprabha</li>
+    <li>Trailokyavijaya</li>
+    <li>Ucchusma</li>
+    <li>Vajragāndhārī</li>
+    <li>Vajranṛtyā</li>
+    <li>Vajrasattva</li>
+    <li>Vajraśṛṅkhalā</li>
+    <li>Vajravahari</li>
+    <li>Vasudhara</li>
+    <li>White Tara</li>
+   </ul>
+   <p id="publicDeityEmpty" hidden>No matching names.</p>
   </section>
  </div>
  <footer class="ink-footer"><span>Lian Hanzi Studio</span><a href="#lhsPublicTitle" class="ink-text-link">Back to top <span aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V5m-6 6 6-6 6 6"/></svg></span></a></footer>
@@ -729,4 +798,5 @@ window.addEventListener('pagehide',cleanup);
 })();
 </script><script src="./vod-track-gates.js?v=1"></script><script src="./verified-words.js?v=065"></script><script src="./mandarin-voice.js?v=1"></script><script src="./word-of-the-day.js?v=067"></script><script>(()=>{const get=n=>document.querySelector('meta[name="'+n+'"]')?.content?.trim()||'';const sha=get('lhs-commit');const date=get('lhs-build-date');const version=document.getElementById('buildVersion').textContent;document.getElementById('buildCommit').textContent=/^[a-f0-9]{7,40}$/i.test(sha)?sha.slice(0,12):'Not embedded';document.getElementById('buildDate').textContent=date||'Not embedded';document.getElementById('copyBuildInfo').onclick=async()=>{const message='Lian Universe Hub | '+version+' | commit: '+(sha||'not embedded')+' | built: '+(date||'not embedded');try{await navigator.clipboard.writeText(message);document.getElementById('buildCopyStatus').textContent='Build information copied.'}catch{document.getElementById('buildCopyStatus').textContent='Copy unavailable on this device.'}}})();</script><script src="./home-card-images.js?v=14"></script><script src="./mudra/deity-drafts.js?v=2"></script><script src="./bcs/bcs-native.js?v=2.3"></script><script src="./bcs/deity-gallery.js?v=2.4"></script><script type="module" src="./audio-recording-ui.js?v=1"></script><script>(()=>{const button=document.getElementById('logoutGoogleDrive'),status=document.getElementById('googleDriveAccountStatus'),settings=document.getElementById('settings');if(!button||!status||!settings)return;let generation=0;async function refresh(){if(settings.hidden)return;const current=++generation,broker=window.lhsDriveBroker;if(!broker?.connected?.()){status.textContent='Not connected to Google Drive in this tab.';return}status.textContent='Checking connected account…';try{const email=await broker.identity();if(current===generation)status.textContent=email?'Connected as '+email:'Connected to Google Drive.'}catch{if(current===generation)status.textContent='Google Drive is connected, but the account could not be identified.'}}window.lhsRefreshDriveAccountStatus=refresh;window.addEventListener('lhs-drive-connected',refresh);window.addEventListener('lhs-drive-disconnected',refresh);button.addEventListener('click',async()=>{if(button.disabled)return;if(!window.confirm('Log out of Google Drive in LHS on this tab? Music and Living Book Engine will disconnect. You will remain signed in to Google in this browser.'))return;button.disabled=true;status.textContent='Disconnecting Google Drive…';try{await window.lhsDriveBroker?.logout?.();status.textContent='Google Drive disconnected from LHS. You can reconnect and choose another account.'}catch(error){status.textContent='Could not finish disconnecting Google Drive: '+error.message}finally{button.disabled=false}});if(!settings.hidden)refresh()})();</script><div id="lhsKuraLauncher" data-chat-mode="off"><button type="button" id="lhsKuraToggle" aria-label="Kura Lou" title="Kura Lou" aria-expanded="false" aria-controls="lhsKuraPanel"><span class="kuraPortrait" aria-hidden="true"><img src="./kura-lou/poses/rest.webp" width="152" height="152" decoding="async" alt=""></span></button><div id="lhsKuraPanel" role="region" aria-labelledby="lhsKuraTitle" hidden><div class="lhsKuraTop"><button id="lhsKuraExpand" type="button" aria-label="Animate Kura Lou" title="Animate Kura Lou"><span class="kuraPortrait" aria-hidden="true"><img src="./kura-lou/poses/rest.webp" width="152" height="152" decoding="async" alt=""></span></button><div class="lhsKuraLabel"><h2 id="lhsKuraTitle">Kura Lou</h2><p class="kuraTag" role="status">Standby</p></div><button type="button" id="lhsKuraClose" aria-label="Close Kura Lou">✕</button></div><div class="kuraChat"><div class="kuraLog" role="log" aria-label="Percakapan Kura Lou" aria-live="polite"></div><div class="kuraTools"><p class="kuraHint" aria-live="polite"></p></div><form class="kuraSendRow"><input type="text" maxlength="220" aria-label="Pesan ke Kura Lou" placeholder="Type a message" disabled required><button type="submit" aria-label="Send message" disabled><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M2 21 23 12 2 3v7l15 2-15 2z"></path></svg></button></form></div></div></div><script defer src="./kura-lou/launcher.js?v=15"></script>
 <script type="module" src="./living-book-engine/my-books-settings.mjs?v=4"></script><script src="./public-showcase/guest-music.js?v=1" defer></script>
+<script src="./public-showcase/deity-directory.js?v=1" defer></script>
 </html>
