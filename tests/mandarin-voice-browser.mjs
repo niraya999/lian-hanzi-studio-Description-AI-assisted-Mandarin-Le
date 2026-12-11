@@ -22,10 +22,11 @@ try {
   Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class{constructor(text){this.text=text;}},configurable:true});
   window.fixtureVoice={captured,load(reverse=false){voices=reverse?[female,male]:[male,female];events.dispatchEvent(new Event('voiceschanged'));},english(){voices=[{name:'English',lang:'en-US',voiceURI:'English'}];events.dispatchEvent(new Event('voiceschanged'));}};
  });
+ await context.addInitScript(()=>{if(location.hostname==='127.0.0.1'||location.hostname==='localhost')sessionStorage.setItem('lhs.drive.session.v1',JSON.stringify({token:'fixture-read-only',expires:Date.now()+3600000,upload:false}))});
+ await context.route('https://www.googleapis.com/drive/v3/**',route=>route.fulfill({json:{files:[],user:{emailAddress:'fixture@example.test'}}}));
  const page=await context.newPage();
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(base,{waitUntil:'domcontentloaded'});
- await page.locator('#lhsWelcomeGuest').click();
+ await page.goto(new URL('#member',base).href,{waitUntil:'domcontentloaded'});
  await page.locator('#openLearn').click();
  const audio=page.getByRole('button',{name:'Dengarkan kata'});
  await audio.click();
