@@ -226,7 +226,7 @@
   let active=null;
   for(const card of shelf.querySelectorAll('.ink-book')){
     const toggle=card.querySelector('.ink-volume-toggle');
-    const paper=card.querySelector('.ink-preview-scroll');
+    const paper=document.getElementById(toggle?.getAttribute('aria-controls'));
     const cover=card.querySelector('.ink-cover');
     const spine=card.querySelector('.ink-spine');
     if(!toggle||!paper||!cover||!spine)continue;
@@ -242,13 +242,51 @@
       active?.();
       active=setOpen;
       setOpen(true);
+      // Do not jump away mid-rotation on desktop; on stacked layouts bring the shared panel into view.
+      if(matchMedia('(max-width: 660px)').matches)paper.scrollIntoView({block:'nearest'});
     });
-    card.addEventListener('keydown',event=>{
+    const close=event=>{
       if(event.key==='Escape'&&active===setOpen){
         setOpen(false);active=null;toggle.focus();
       }
-    });
+    };
+    card.addEventListener('keydown',close);
+    paper.addEventListener('keydown',close);
     card.setAttribute('data-volume-ready','');
     toggle.hidden=false;
   }
+})();
+
+(() => {
+  const shelf=document.getElementById('living-book');
+  const picker=document.getElementById('inkBookLanguage');
+  if(!shelf||!picker)return;
+  const messages={
+    en:['Language','Living Book','THE ILLUSTRATED SAGA','Chapter samples','Preview'],
+    id:['Bahasa','Living Book','KISAH BERILUSTRASI','Cuplikan bab','Pratinjau'],
+    'zh-Hant':['語言','活書','插畫長篇故事','章節試讀','預覽']
+  };
+  const pref='lhs.public.living-book.locale';
+  let initial='en';
+  try{initial=localStorage.getItem(pref)||'en';}catch{}
+  function apply(value){
+    const locale=Object.hasOwn(messages,value)?value:'en';
+    const [label,heading,kicker,samples,preview]=messages[locale];
+    picker.value=locale;
+    shelf.lang=locale;
+    shelf.querySelector('#inkBooksTitle').textContent=heading;
+    shelf.querySelector('.ink-heading .ink-kicker').textContent=kicker;
+    shelf.querySelector('label[for="inkBookLanguage"]').textContent=label;
+    shelf.querySelectorAll('[data-shelf-lang]').forEach(el=>{el.hidden=el.dataset.shelfLang!==locale;});
+    shelf.querySelectorAll('.ink-volume-toggle').forEach((button,i)=>{
+      if(locale==='en'){button.setAttribute('aria-label',['Preview Voices of Dawn, Act I','Preview Voices of Dawn, Act II','Preview Voices of Dawn II: Aftermath'][i]);return;}
+      const card=button.closest('.ink-book'), summary=card.querySelector('[data-shelf-lang="'+locale+'"]');
+      button.setAttribute('aria-label',preview+' '+summary.querySelector('h3').textContent+' · '+summary.querySelector('.ink-kicker').textContent);
+    });
+    shelf.querySelectorAll('.ink-preview-title').forEach(el=>{el.textContent=samples;});
+    shelf.querySelectorAll('.ink-preview-body').forEach(el=>{el.setAttribute('aria-label',samples);el.scrollTop=0;});
+  }
+  apply(initial);
+  picker.closest('.ink-book-language').hidden=false;
+  picker.addEventListener('change',()=>{apply(picker.value);try{localStorage.setItem(pref,picker.value);}catch{}});
 })();
