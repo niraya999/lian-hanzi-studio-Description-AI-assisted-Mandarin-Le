@@ -48,6 +48,18 @@ const assert = require('node:assert/strict');
       window.lhsMandarinVoice.speak = (text, {owner}={}) => {window.__louSpeech.push({type:'speak',owner,text});return true;};
       window.lhsMandarinVoice.cancel = owner => window.__louSpeech.push({type:'cancel',owner});
     });
+    const rain=publicHome.locator('.ink-hero #inkHeroRain');
+    assert.equal(await rain.count(),1,'Rain is scoped to the public hero');
+    await page.waitForFunction(()=>document.getElementById('inkHeroRain').dataset.running==='true');
+    await publicHome.getByRole('button',{name:'Pause rain',exact:true}).click();
+    assert.equal(await rain.getAttribute('data-running'),'false');
+    await publicHome.getByRole('button',{name:'Play rain',exact:true}).click();
+    assert.equal(await rain.getAttribute('data-running'),'true');
+    await publicHome.locator('#living-book').scrollIntoViewIfNeeded();
+    await page.waitForFunction(()=>!!document.getElementById('living-book').style.getPropertyValue('--chapter-shift'));
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.waitForFunction(()=>document.getElementById('inkHeroRain').dataset.running==='false');
+    await page.waitForFunction(()=>getComputedStyle(document.querySelector('#living-book figure')).translate === 'none');
     await page.clock.install();
     for (const [width,height] of [[320,568],[390,844],[568,320],[844,390],[1440,900]]) {
       await page.setViewportSize({width,height});
