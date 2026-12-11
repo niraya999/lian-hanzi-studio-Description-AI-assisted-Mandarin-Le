@@ -37,7 +37,7 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
 #lhsPublic p{font:400 .92rem/1.6 system-ui;color:#4d3b2d;max-width:65ch}
 #lhsPublic .ink-books{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(14px,2vw,25px)}
 #lhsPublic .ink-book{border:1px solid #ad8d64;background:#f6e9cf;padding:clamp(12px,2vw,21px);box-shadow:2px 4px 0 #7f5c3022}
-#lhsPublic .ink-book figure{display:grid;grid-template-columns:minmax(0,1fr) 16%;gap:2px;margin:0 0 18px;max-width:240px;isolation:isolate}
+#lhsPublic .ink-book figure{display:grid;grid-template-columns:16% minmax(0,1fr);gap:2px;margin:0 0 18px;max-width:240px;isolation:isolate}
 #lhsPublic .ink-book img{display:block;width:100%;height:100%;object-fit:cover;background:#3d2c22}
 #lhsPublic .ink-cover{aspect-ratio:2/3}
 #lhsPublic .ink-spine{object-position:center;filter:brightness(.88)}
