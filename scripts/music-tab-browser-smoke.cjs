@@ -59,6 +59,7 @@ async function runMusicTabSmoke(browser) {
       await page.route('https://suno.com/embed/**',route=>{mediaOpens++;return route.fulfill({contentType:'text/html',body:'Mock song player'});});
       await page.route('https://script.google.com/a/macros/installindonesia.org/s/**',route=>route.fulfill({contentType:'text/html',body:'Eduverse sign-in fixture'}));
       await page.goto('http://127.0.0.1:8765/',{waitUntil:'domcontentloaded'});
+      await page.locator('#lhsWelcomeGuest').click();
       const nav = page.locator('#studioTabs');
       const music = nav.getByRole('button',{name:'Music',exact:true});
       const eduverse = nav.getByRole('link',{name:'Eduverse',exact:true});
