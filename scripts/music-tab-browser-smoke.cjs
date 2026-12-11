@@ -80,6 +80,8 @@ async function runMusicTabSmoke(browser) {
       await assertCentered(page);
       assert.equal(await browse.getAttribute('aria-expanded'),'true');
       assert.equal(await page.locator('#player #library').isVisible(),true);
+      assert.equal(await page.locator('#player').getByRole('button',{name:/Buddhist Studio/i}).count(),0);
+      assert.equal(await nav.getByRole('button',{name:'Deity Studio',exact:true}).isVisible(),true);
       await page.getByRole('button',{name:'First Album'}).click();
       assert.equal(mediaOpens,0,'Selecting an album must not open playback');
       await page.getByRole('button',{name:'Putar First Song',exact:true}).click();
