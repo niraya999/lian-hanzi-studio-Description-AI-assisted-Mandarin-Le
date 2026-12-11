@@ -248,17 +248,9 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
   73%{transform:translate3d(-3.2px,.2px,0) skewX(1deg)}
   82%{transform:translate3d(.7px,0,0) skewX(-.2deg)}
 }
-#lhsPublic .ink-bird-wing{transform-box:fill-box;transform-origin:50% 100%}
-#lhsPublic .ink-hero:has(.ink-rain[data-running="true"]) .ink-bird-wing{animation:ink-wingbeat var(--bird-beat) var(--bird-phase) infinite both}
-#lhsPublic .ink-hero:has(.ink-rain[data-running="true"]) .ink-bird{animation:ink-bird-glide calc(var(--bird-beat)*3) var(--bird-phase) ease-in-out infinite}
-@keyframes ink-wingbeat{
-  0%,100%{transform:scaleY(1)}
-  14%,55%{transform:scaleY(.12)}
-  30%{transform:scaleY(-1.18)}
-  72%,87%{transform:scaleY(1.18)}
-}
-@keyframes ink-bird-glide{
-  0%,100%{transform:translate(0,0)}
-  52%{transform:translate(11px,-5px)}
-  77%{transform:translate(5px,-2px)}
+
+#lhsPublic .ink-hero:has(.ink-rain[data-running="true"]) .ink-bird-flock{animation:ink-flock-crossing 30s -17s linear infinite}
+@keyframes ink-flock-crossing{
+  from{transform:translate(-1080px,34px)}
+  to{transform:translate(610px,-32px)}
 }

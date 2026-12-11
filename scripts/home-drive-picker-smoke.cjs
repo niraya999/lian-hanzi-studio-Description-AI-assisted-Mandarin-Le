@@ -56,21 +56,28 @@ const assert = require('node:assert/strict');
     assert.equal(await publicHome.locator('.ink-hero .ink-pine-wind').count(),36);
     assert.equal(await pine.evaluate(e=>getComputedStyle(e).animationName),'ink-pine-gust');
     assert.equal(await title.evaluate(e=>getComputedStyle(e).animationName),'ink-title-gust');
-    const wing=publicHome.locator('.ink-hero .ink-bird-wing').first();
-    assert.equal(await publicHome.locator('.ink-bird').count(),3);
-    assert.equal(await publicHome.locator('.ink-bird-wing').count(),6);
-    assert.equal(await wing.evaluate(e=>getComputedStyle(e).animationName),'ink-wingbeat');
+    const flock=publicHome.locator('.ink-hero .ink-bird-flock');
+    assert.equal(await flock.count(),1);
+    assert.equal(await publicHome.locator('.ink-bird-wing').count(),0,'No animated wing poses');
+    assert.equal(await flock.evaluate(e=>getComputedStyle(e).animationName),'ink-flock-crossing');
+    const crossing=await flock.evaluate(el=>{
+      const flight=el.getAnimations()[0], viewport=el.ownerSVGElement.getBoundingClientRect();
+      flight.pause();flight.effect.updateTiming({delay:0});
+      const sample=t=>{flight.currentTime=t;const r=el.getBoundingClientRect();return [r.left,r.right];};
+      return {left:viewport.left,right:viewport.right,enter:sample(0),middle:sample(17000),exit:sample(29990),loop:sample(30005)};
+    });
+    assert.ok(crossing.enter[1]<crossing.left&&crossing.middle[0]>crossing.left&&crossing.middle[1]<crossing.right&&crossing.exit[0]>crossing.right&&crossing.loop[1]<crossing.left,'Flock glides across and wraps offscreen');
     const titleShift=await title.evaluate(el=>{const gust=el.getAnimations()[0];gust.pause();gust.currentTime=2185;return Math.abs(new DOMMatrix(getComputedStyle(el).transform).m41);});
     assert.ok(titleShift>=5,'Visible title gust must move at least 5px');
-    for(const animated of [pine,wing]){
-      const transform=await animated.evaluate(el=>{const wind=el.getAnimations()[0];wind.pause();wind.currentTime=el.classList.contains('ink-bird-wing')?500:4350;return getComputedStyle(el).transform;});
+    for(const animated of [pine]){
+      const transform=await animated.evaluate(el=>{const wind=el.getAnimations()[0];wind.pause();wind.currentTime=4350;return getComputedStyle(el).transform;});
       assert.notEqual(transform,'none');
       assert.notEqual(transform,'matrix(1, 0, 0, 1, 0, 0)','Actual wind gust moves the element');
     }
     await publicHome.getByRole('button',{name:'Pause rain',exact:true}).click();
     assert.equal(await pine.evaluate(e=>getComputedStyle(e).animationName),'none');
     assert.equal(await title.evaluate(e=>getComputedStyle(e).animationName),'none');
-    assert.equal(await wing.evaluate(e=>getComputedStyle(e).animationName),'none');
+    assert.equal(await flock.evaluate(e=>getComputedStyle(e).animationName),'none');
     assert.equal(await rain.getAttribute('data-running'),'false');
     await publicHome.getByRole('button',{name:'Play rain',exact:true}).click();
     assert.equal(await rain.getAttribute('data-running'),'true');
