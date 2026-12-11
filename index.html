@@ -320,6 +320,12 @@ function renderDriveEntry(message){
  const welcome=el('lhsWelcome'),site=el('lhsPublic'),previous=document.documentElement.dataset.lhsView;
  const view=location.hash==='#member'?(active?'member':'login'):'public';
  document.documentElement.dataset.lhsView=view;
+ if(previous==='member'&&view!=='member'){
+  // A native modal keeps the whole document inert even when CSS hides it.
+  // Do not restore Home gear when the picker is closed by leaving the workspace.
+  if(pickerDialog.open)pickerTarget='logo';
+  document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());
+ }
  welcome.hidden=view!=='login';
  site.hidden=view!=='public';
  el('lhsWelcomeGoogle').disabled=authPending;
