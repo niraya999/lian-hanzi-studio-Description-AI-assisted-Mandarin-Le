@@ -4,8 +4,7 @@ import { createDriveAuthorization } from './drive-auth.mjs';
 import { season2Book } from './season2-book.mjs?v=2';
 import { EPUB_BOOKS, publishedBooks } from './published-books.mjs?v=1';
 import { resolveSeason2Registry } from './season2-registry.mjs?v=3';
-import { createDriveAssetLoader } from './drive-assets.mjs';
-import { mountShelfSpines } from './shelf-spines.mjs?v=2';
+import { mountShelfSpines } from './shelf-spines.mjs?v=public-art-1';
 import { mountShelfControls } from './shelf-controls.mjs?v=3';
 import { boundedEpubEntries, createMyBooksStore, guardEpubZip, mountMyBooks, shareDriveBook, showShareLink } from './my-books.mjs?v=5';
 
@@ -1697,7 +1696,6 @@ window.addEventListener('message', event => {
   if (link) { link.hidden = true; link.removeAttribute('href'); }
   if ((activeBook.personal || activeBook.profileApplied || activeBook.id === season2Book.id) && !$('#epubReader')?.hidden) closeReader();
   myBooks.reset();
-  shelfSpines.clear();
 });
 
 const personalStore = createMyBooksStore();
@@ -1708,52 +1706,20 @@ const myBooks = mountMyBooks({
   openBook:(book,button)=>{personalFocus=button;openReader(book);}
 });
 mountShelfControls();
-// The navy/gold artwork is the existing Season I series spine. Never republish
-// the private image, and do not substitute it onto Season II's burgundy edition.
-const spineAuth=createDriveAuthorization();
-const spineLoader=createDriveAssetLoader({
-  getAccessToken:()=>spineAuth.getAccessToken(),
-  cache:{get:async()=>null,put:async()=>{}}
-});
-let spineManifest;
-const shelfSpines=mountShelfSpines({
-  load:async()=>{
-    spineAuth.clear();
-    const session=await spineAuth.getAccessToken();
-    if(!spineManifest) {
-      const response=await fetch('./voices-of-dawn-manifest.json');
-      if(!response.ok)throw new Error('The original spine manifest is unavailable.');
-      const m=await response.json();
-      if(m.bookId!=='voices-of-dawn-v1'||m.assets?.provider!=='google-drive'||!/^[A-Za-z0-9_-]+$/.test(m.assets?.spine||''))throw new Error('The original spine reference is invalid.');
-      spineManifest={bookId:m.bookId,fileId:m.assets.spine};
+const shelfSpines=mountShelfSpines();
+$('#lhsWebsiteHome').addEventListener('click',event=>{
+  if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+  try{
+    if(window.parent!==window&&window.parent.location.origin===window.location.origin&&typeof window.parent.showTab==='function'){
+      event.preventDefault();
+      window.parent.showTab('hub');
+      window.parent.document.querySelector('#studioTabs [data-tab="hub"]')?.focus();
     }
-    const url=await spineLoader.load(spineManifest);
-    try {
-      spineAuth.clear();
-      if((await spineAuth.getAccessToken()).accountId!==session.accountId)throw new Error('Google Drive account changed.');
-      return url;
-    } catch(error){spineLoader.release(url);throw error;}
-  },
-  loadAftermath:async()=>{
-    // Discovery follows the owner's authenticated registry, with no sign-in
-    // prompt or private file identifiers exposed in the application source.
-    const {session,book}=await resolvePrivateBookState({allowPrompt:false});
-    if(!book.spineFileId)return null;
-    spineAuth.clear();
-    if((await spineAuth.getAccessToken()).accountId!==session.accountId)throw new Error('Google Drive account changed.');
-    const url=await spineLoader.load({bookId:book.id,fileId:book.spineFileId});
-    try {
-      spineAuth.clear();
-      if((await spineAuth.getAccessToken()).accountId!==session.accountId)throw new Error('Google Drive account changed.');
-      return url;
-    }catch(error){spineLoader.release(url);throw error;}
-  },
-  release:url=>spineLoader.release(url)
+  }catch{} // Standalone and cross-origin embedding follow the normal link.
 });
 myBooks.refresh();
 try { if (window.parent!==window) {
   for (const name of ['lhs-drive-connected','lhs-my-books-updated']) window.parent.addEventListener(name,()=>myBooks.refresh());
-  window.parent.addEventListener('lhs-drive-connected',()=>shelfSpines.refresh());
 } } catch {}
 window.addEventListener('pageshow',()=>myBooks.refresh());
 window.addEventListener('pagehide',()=>shelfSpines.clear());
