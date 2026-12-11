@@ -10,7 +10,7 @@ async function runMusicTabSmoke(browser) {
   };
   const list = {
     [root]: [item('album-first','First Album'),item('album-second','Second Album'),item('album-empty','No Audio Album'),
-      ...Array.from({length:8},(_,n)=>item('album-fill-'+n,'Placeholder Album '+n))],
+      ...Array.from({length:18},(_,n)=>item('album-fill-'+n,'Placeholder Album '+n))],
     'album-first': [item('cover-first','cover.svg','image/svg+xml'),item('song-unavailable','01 Unavailable Song'),item('song-first','First Song')],
     'album-second': [item('song-second','Second Song')],
     'album-empty': [item('song-empty','Unavailable Song')],
@@ -19,7 +19,7 @@ async function runMusicTabSmoke(browser) {
   async function assertCentered(page){
     const rects=await page.evaluate(()=>{
       const box=id=>{const r=document.getElementById(id).getBoundingClientRect();return {x:r.x,width:r.width}};
-      return {viewport:innerWidth,scrollWidth:document.documentElement.scrollWidth,main:box('playerMain'),header:box('studioAutoHeader')};
+      return {viewport:innerWidth,scrollWidth:document.documentElement.scrollWidth,main:box(matchMedia('(orientation:landscape) and (min-width:720px)').matches?'player':'playerMain'),header:box('studioAutoHeader')};
     });
     for(const panel of [rects.main,rects.header]){
       assert.ok(panel.width>100 && Math.abs(panel.x+panel.width/2-rects.viewport/2)<2,JSON.stringify(rects));
@@ -87,7 +87,10 @@ async function runMusicTabSmoke(browser) {
       assert.equal(await browse.getAttribute('aria-expanded'),'false');
       assert.equal(await music.getAttribute('aria-current'),'true');
       if(width===1440){
-        const player=await page.locator('#playerMain').boundingBox();
+        const player=await page.locator('#playerMain .music-playback').boundingBox();
+        const albums=await page.locator('#player .music-discovery').boundingBox();
+        const area=await page.locator('#player').boundingBox();
+        assert.ok(Math.abs(albums.width-area.width)<2&&albums.y+albums.height<=player.y+1,'Albums use a full row above playback and lyrics');
         const lyrics=await page.locator('#lyricsPanel').boundingBox();
         assert.ok(lyrics.x>=player.x+player.width,'Lyrics and player should use two columns when both are visible');
       }
@@ -95,7 +98,7 @@ async function runMusicTabSmoke(browser) {
       assert.match(firstFrame,/11111111/);
       const strip=page.locator('#musicAlbumStrip');
       await strip.waitFor();
-      assert.equal(await strip.locator('li').count(),11);
+      assert.equal(await strip.locator('li').count(),21);
       await page.waitForFunction(()=>{const img=document.querySelector('#musicAlbumStrip img');return img?.src.startsWith('blob:')&&img.naturalWidth===48});
       assert.match(await page.getByRole('button',{name:'Browse No Audio Album',exact:true}).locator('img').getAttribute('src'),/icon\.svg$/);
       await page.getByRole('button',{name:'Next albums',exact:true}).click();
