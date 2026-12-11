@@ -19,12 +19,11 @@ async function runMusicTabSmoke(browser) {
   async function assertCentered(page){
     const rects=await page.evaluate(()=>{
       const box=id=>{const r=document.getElementById(id).getBoundingClientRect();return {x:r.x,width:r.width}};
-      return {viewport:innerWidth,scrollWidth:document.documentElement.scrollWidth,main:box('playerMain'),signin:box('lhsDriveEntry'),header:box('studioAutoHeader')};
+      return {viewport:innerWidth,scrollWidth:document.documentElement.scrollWidth,main:box('playerMain'),header:box('studioAutoHeader')};
     });
-    for(const panel of [rects.main,rects.signin,rects.header]){
+    for(const panel of [rects.main,rects.header]){
       assert.ok(panel.width>100 && Math.abs(panel.x+panel.width/2-rects.viewport/2)<2,JSON.stringify(rects));
     }
-    assert.ok(Math.abs(rects.main.width-rects.signin.width)<2,'Music and sign-in should share the same column');
     assert.ok(Math.abs(rects.main.width-rects.header.width)<2,'Music and header should share the same column');
     assert.equal(rects.scrollWidth,rects.viewport);
   }
@@ -59,6 +58,9 @@ async function runMusicTabSmoke(browser) {
       await page.route('https://suno.com/embed/**',route=>{mediaOpens++;return route.fulfill({contentType:'text/html',body:'Mock song player'});});
       await page.route('https://script.google.com/a/macros/installindonesia.org/s/**',route=>route.fulfill({contentType:'text/html',body:'Eduverse sign-in fixture'}));
       await page.goto('http://127.0.0.1:8765/',{waitUntil:'domcontentloaded'});
+      await page.locator('#lhsOpenMember').click();
+      await page.locator('#lhsWelcomeGoogle').click();
+      await page.locator('#studioTabs').waitFor();
       const nav = page.locator('#studioTabs');
       const music = nav.getByRole('button',{name:'Music',exact:true});
       const eduverse = nav.getByRole('link',{name:'Eduverse',exact:true});
@@ -78,7 +80,6 @@ async function runMusicTabSmoke(browser) {
       await assertCentered(page);
       assert.equal(await browse.getAttribute('aria-expanded'),'true');
       assert.equal(await page.locator('#player #library').isVisible(),true);
-      await page.locator('#lhsDriveSignIn').click();
       await page.getByRole('button',{name:'First Album'}).click();
       assert.equal(mediaOpens,0,'Selecting an album must not open playback');
       await page.getByRole('button',{name:'Putar First Song',exact:true}).click();

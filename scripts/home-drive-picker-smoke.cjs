@@ -33,6 +33,49 @@ const assert = require('node:assert/strict');
     });
 
     await page.goto('http://127.0.0.1:8765/', { waitUntil: 'domcontentloaded' });
+    const welcome = page.locator('#lhsWelcome');
+    const publicHome = page.locator('#lhsPublic');
+    const google = welcome.getByRole('button', { name: 'Sign in with Google' });
+    await publicHome.waitFor();
+    assert.equal(await welcome.isVisible(), false);
+    assert.equal(await page.locator('#studioTabs').isVisible(), false);
+    assert.equal(await page.evaluate(() => window.__oauthRequests.length), 0, 'No automatic popup');
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({width,height:844});
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    }
+    await page.setViewportSize({width:390,height:844});
+    assert.equal(await publicHome.getByRole('link',{name:'Explore Living Book'}).getAttribute('href'),'./living-book-engine/');
+    assert.equal(await publicHome.getByRole('link',{name:'Explore Mudra Studio'}).getAttribute('href'),'./mudra/');
+    await page.locator('#lhsOpenMember').click();
+    await welcome.waitFor();
+    assert.equal(await publicHome.isVisible(), false);
+    assert.equal(await page.locator('#studioTabs').isVisible(), false);
+    await google.click();
+    await page.waitForFunction(()=>document.querySelector('#lhsWelcomeStatus').textContent.includes('not ready'));
+    await page.evaluate(() => window.__installMockGIS());
+    await google.click();
+    assert.equal(await google.isDisabled(), true);
+    await page.evaluate(() => window.__oauthRequests.shift().callback({ error: 'access_denied' }));
+    await page.waitForFunction(()=>document.querySelector('#lhsWelcomeStatus').textContent.includes('did not finish'));
+    assert.equal(await page.locator('#studioTabs').isVisible(), false);
+    await google.click();
+    assert.equal(await page.evaluate(() => window.__oauthRequests[0].scope), 'https://www.googleapis.com/auth/drive.readonly');
+    await page.evaluate(() => window.__oauthRequests.shift().callback({access_token:'mock-entry',expires_in:3600}));
+    await welcome.waitFor({ state: 'hidden' });
+    await page.locator('#studioTabs').waitFor();
+    await page.locator('#openLearn').click();
+    await page.locator('#learn').waitFor();
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.locator('#learn').waitFor();
+    await welcome.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => window.__oauthRequests.length), 0, 'Valid session survives reload');
+    await page.locator('#studioTabs').getByRole('button', {name:'Home',exact:true}).click();
+    await page.locator('#lhsBackToWebsite').click();
+    await publicHome.waitFor();
+    await page.locator('#lhsOpenMember').click();
+    await page.locator('#studioTabs').waitFor();
+    assert.equal(await page.evaluate(() => window.__oauthRequests.length), 0, 'Re-entry reuses valid session');
     const settings = page.locator('.hub-card-dialog');
     await page.locator('#hub .hub-card-more').first().click();
     await settings.waitFor({ state: 'visible' });
@@ -41,32 +84,19 @@ const assert = require('node:assert/strict');
     const browse = settings.getByRole('button', { name: 'Browse Google Drive' });
     const status = settings.locator('[role="status"]');
 
-    // GIS unavailable must be surfaced immediately and not falsely reported as connecting.
     await browse.click();
-    await status.getByText(/Google Identity Services is not ready/).waitFor();
-    assert.equal(await page.evaluate(() => window.__oauthRequests.length), 0);
-
-    // A failed callback must clear pending state and leave the modal usable for retry.
-    await page.evaluate(() => window.__installMockGIS());
-    await browse.click();
-    assert.equal(await page.evaluate(() => window.__oauthRequests.length), 1);
-    await page.evaluate(() => window.__oauthRequests.shift().callback({ error: 'access_denied' }));
-    await status.getByText(/cancelled or failed/).waitFor();
-    assert.equal(await settings.isVisible(), true);
-
-    // Retry succeeds, opens the Drive picker, and returning from it restores Home settings.
-    await browse.click();
-    assert.equal(await page.evaluate(() => window.__oauthRequests.length), 1);
-    await page.evaluate(() => window.__oauthRequests.shift().callback({
-      access_token: 'mock-test-token',
-      expires_in: 3600
-    }));
     const picker = page.locator('#driveLogoDialog');
     await picker.waitFor({ state: 'visible' });
     await page.locator('#closeDriveLogo').click();
     await settings.waitFor({ state: 'visible' });
     assert.match(await status.textContent(), /Drive picker opened|Google sign-in started|Google connected/);
 
+    await page.evaluate(() => window.lhsDriveBroker.logout());
+    await welcome.waitFor();
+    assert.equal(await page.locator('#studioTabs').isVisible(), false);
+    await page.locator('#lhsWelcomeBack').click();
+    await publicHome.waitFor();
+    assert.equal(await page.evaluate(() => window.lhsDriveBroker.connected()), false);
     assert.deepEqual(pageErrors, [], 'Unexpected browser JavaScript errors');
     await page.screenshot({ path: '/tmp/lhs-home-drive-picker-mobile.png', fullPage: true });
     await context.close();

@@ -5,8 +5,10 @@ const { chromium, devices } = require('playwright');
   try {
     for (const profile of [{ name: 'desktop', viewport: { width: 1280, height: 900 } }, { name: 'mobile', ...devices['Pixel 5'] }]) {
       const context = await browser.newContext({ viewport: profile.viewport, deviceScaleFactor: profile.deviceScaleFactor || 1, isMobile: !!profile.isMobile, hasTouch: !!profile.hasTouch });
+      await context.addInitScript(()=>{if(location.hostname==='127.0.0.1'||location.hostname==='localhost')sessionStorage.setItem('lhs.drive.session.v1',JSON.stringify({token:'fixture-read-only',expires:Date.now()+3600000,upload:false}))});
+      await context.route('https://www.googleapis.com/drive/v3/**',route=>route.fulfill({json:{files:[],user:{emailAddress:'fixture@example.test'}}}));
       const page = await context.newPage();
-      await page.goto('http://127.0.0.1:8765/', { waitUntil: 'networkidle' });
+      await page.goto('http://127.0.0.1:8765/#member', { waitUntil: 'networkidle' });
       const nav = page.locator('#studioTabs');
       if (await nav.locator('[data-tab="learn"], [data-tab="settings"], [data-tab="lcf"]').count()) throw new Error(`${profile.name}: Factory, Learn and Settings must be Home-only`);
       const boxesFit = await nav.evaluate(el => [...el.querySelectorAll('button')].every(b => b.scrollWidth <= b.clientWidth + 1));
@@ -50,7 +52,7 @@ const { chromium, devices } = require('playwright');
       if (!Number.isFinite(previewDuration) || previewDuration < 1.8 || previewDuration > 2.3) throw new Error(`${profile.name}: MP3 playback duration ${previewDuration} is invalid`);
       if (await page.locator('#autoNext').isDisabled()) throw new Error(`${profile.name}: Auto Next remained disabled after recording`);
       const mp3Bytes = await page.evaluate(async () => Array.from(new Uint8Array(await window.__lastEncoded.arrayBuffer())));
-      await page.goto('http://127.0.0.1:8765/', { waitUntil: 'networkidle' });
+      await page.goto('http://127.0.0.1:8765/#member', { waitUntil: 'networkidle' });
       await page.waitForFunction(() => !!window.lhsMp3Cache);
       const queued = await page.evaluate(async (bytes) => window.lhsMp3Cache.putRecording({
         blob: new Blob([Uint8Array.from(bytes)], { type: 'audio/mpeg' }), trackId: 'synthetic-track-id', folderId: 'synthetic-folder-id',
