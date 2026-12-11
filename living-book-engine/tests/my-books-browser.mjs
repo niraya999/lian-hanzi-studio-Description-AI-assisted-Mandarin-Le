@@ -30,6 +30,8 @@ async function device(who) {
  const page=await context.newPage();
  await page.addInitScript(account=>{
    if(window!==window.top)return;
+   // Fixture for the existing same-tab Google session; all Drive requests are mocked below.
+   sessionStorage.setItem('lhs.drive.session.v1',JSON.stringify({token:account,expires:Date.now()+600000,upload:false}));
    Object.defineProperty(window,'lhsMusicForBooks',{configurable:true,get:()=>({
      albums:async()=>[{id:'album-001',name:'Fixture Album'}],
      tracks:async id=>id==='album-001'?[{id:'track-001',name:'Fixture Track'}]:[],
@@ -105,6 +107,8 @@ async function device(who) {
    return route.fulfill({status:404,body:''});
  });
  await page.goto(base,{waitUntil:'domcontentloaded'});
+ await page.getByRole('link',{name:'Member Area',exact:true}).click();
+ await page.locator('html[data-lhs-view="member"]').waitFor({state:'attached'});
  return page;
 }
 const topNav=page=>page.locator('#studioTabs');
