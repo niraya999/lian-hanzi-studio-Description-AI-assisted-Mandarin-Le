@@ -51,7 +51,19 @@ const assert = require('node:assert/strict');
     const rain=publicHome.locator('.ink-hero #inkHeroRain');
     assert.equal(await rain.count(),1,'Rain is scoped to the public hero');
     await page.waitForFunction(()=>document.getElementById('inkHeroRain').dataset.running==='true');
+    const pine=publicHome.locator('.ink-hero .ink-pine-wind').first();
+    const title=publicHome.getByRole('heading',{name:'Where ink meets dawn.',exact:true});
+    assert.equal(await publicHome.locator('.ink-hero .ink-pine-wind').count(),36);
+    assert.equal(await pine.evaluate(e=>getComputedStyle(e).animationName),'ink-pine-gust');
+    assert.equal(await title.evaluate(e=>getComputedStyle(e).animationName),'ink-title-gust');
+    for(const animated of [pine,title]){
+      const transform=await animated.evaluate(el=>{const wind=el.getAnimations()[0];wind.pause();wind.currentTime=4350;return getComputedStyle(el).transform;});
+      assert.notEqual(transform,'none');
+      assert.notEqual(transform,'matrix(1, 0, 0, 1, 0, 0)','Actual wind gust moves the element');
+    }
     await publicHome.getByRole('button',{name:'Pause rain',exact:true}).click();
+    assert.equal(await pine.evaluate(e=>getComputedStyle(e).animationName),'none');
+    assert.equal(await title.evaluate(e=>getComputedStyle(e).animationName),'none');
     assert.equal(await rain.getAttribute('data-running'),'false');
     await publicHome.getByRole('button',{name:'Play rain',exact:true}).click();
     assert.equal(await rain.getAttribute('data-running'),'true');
