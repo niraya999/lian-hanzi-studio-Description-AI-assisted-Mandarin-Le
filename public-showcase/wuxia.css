@@ -194,3 +194,16 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
 #lhsPublic .ink-album-links{margin:.6rem 0 1rem;color:#493b2c}
 #lhsPublic .ink-album-links summary{cursor:pointer;min-height:44px;padding:.55rem 0;font:600 .95rem/1.45 system-ui,sans-serif}
 #lhsPublic .ink-album-links .ink-albums{margin-top:.4rem}
+
+#lhsPublic .ink-deity-grid li{padding:0}
+#lhsPublic .ink-deity-grid button{border:0;border-radius:0;background:transparent;color:inherit;font:inherit;margin:0;width:100%;min-height:48px;padding:.5rem .8rem;display:flex;gap:.5rem;justify-content:space-between;align-items:center;text-align:start;cursor:pointer}
+#lhsPublic .ink-deity-grid button:hover{background:#f4e5cc}
+#lhsPublic .ink-deity-grid svg,#lhsPublic #publicDeityDetail svg{flex:none}
+#lhsPublic .ink-deity-grid button:focus-visible,#lhsPublic #publicDeityDetail button:focus-visible{outline:2px solid #8f3c30;outline-offset:2px}
+#lhsPublic #publicDeityDetail{position:fixed;inset:0;margin:auto;width:min(calc(100% - 32px),450px);max-height:calc(100dvh - 32px);box-sizing:border-box;padding:clamp(1rem,4vw,2rem);border:1px solid #a99066;background:#fff5e3;color:#38291e;border-radius:4px;overflow:auto}
+#lhsPublic #publicDeityDetail::backdrop{background:#281e18a6}
+#lhsPublic #publicDeityDetail form{float:right;margin:0}
+#lhsPublic #publicDeityDetail h3{font:600 clamp(1.35rem,5vw,2rem)/1.15 Georgia,serif;margin:.55rem 0;overflow-wrap:anywhere}
+#lhsPublic #publicDeityDetail p{color:#493b2c;margin:.5rem 0 1.1rem}
+#lhsPublic #publicDeityDetail button{display:inline-flex;gap:.4rem;align-items:center;justify-content:center;min-width:44px;min-height:44px;cursor:pointer;margin:0;border-radius:3px;background:#702b24;color:#fff4e1;font:600 .9rem system-ui,sans-serif;border:1px solid #702b24}
+#lhsPublic #publicDeityDetail form button{background:transparent;color:#702b24;border:0}

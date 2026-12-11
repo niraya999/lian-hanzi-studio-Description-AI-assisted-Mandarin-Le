@@ -16,6 +16,20 @@
     count.textContent = terms.length ? visible + ' of ' + items.length + ' entries' : items.length + ' entries';
     empty.hidden = visible !== 0;
   }
+  const detail = document.getElementById('publicDeityDetail');
+  const title = document.getElementById('publicDeityTitle');
+  const openMember = document.getElementById('publicDeityOpenMember');
+  grid.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button || !grid.contains(button)) return;
+    title.textContent = button.textContent.trim();
+    detail.showModal();
+  });
+  openMember.addEventListener('click', () => {
+    window.lhsPublicDeitySelection = title.textContent;
+    detail.close();
+    location.hash = 'member';
+  });
   search.addEventListener('input', filter);
   search.closest('.ink-directory-toolbar').hidden = false;
   filter();
