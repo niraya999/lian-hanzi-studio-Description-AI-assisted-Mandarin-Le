@@ -236,12 +236,29 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
   80%{transform:skewX(-1.7deg)}
   90%{transform:skewX(.8deg)}
 }
+/* Growth is a small intermittent lean, not constant shaking. */
 @keyframes ink-title-gust{
-  0%,37%,57%,100%{transform:translate(0,0)}
-  40%{transform:translate(-.45px,.12px) rotate(-.045deg)}
-  43%{transform:translate(.45px,-.2px)}
-  46%{transform:translate(-1.15px,.22px) rotate(-.1deg)}
-  48%{transform:translate(-.32px,-.2px)}
-  51%{transform:translate(.55px,.15px) rotate(.04deg)}
-  54%{transform:translate(-.32px,0)}
+  0%,9%,38%,65%,90%,100%{transform:translate3d(0,0,0) skewX(0)}
+  13%{transform:translate3d(-1px,0,0) skewX(.35deg)}
+  18%{transform:translate3d(-3px,-.5px,0) skewX(1.2deg)}
+  23%{transform:translate3d(-6px,.7px,0) skewX(2deg)}
+  26%{transform:translate3d(-3.8px,-.25px,0) skewX(1.3deg)}
+  30%{transform:translate3d(1.7px,.4px,0) skewX(-.48deg)}
+  34%{transform:translate3d(-1px,0,0) skewX(.3deg)}
+  73%{transform:translate3d(-3.2px,.2px,0) skewX(1deg)}
+  82%{transform:translate3d(.7px,0,0) skewX(-.2deg)}
+}
+#lhsPublic .ink-bird-wing{transform-box:fill-box;transform-origin:50% 100%}
+#lhsPublic .ink-hero:has(.ink-rain[data-running="true"]) .ink-bird-wing{animation:ink-wingbeat var(--bird-beat) var(--bird-phase) infinite both}
+#lhsPublic .ink-hero:has(.ink-rain[data-running="true"]) .ink-bird{animation:ink-bird-glide calc(var(--bird-beat)*3) var(--bird-phase) ease-in-out infinite}
+@keyframes ink-wingbeat{
+  0%,100%{transform:scaleY(1)}
+  14%,55%{transform:scaleY(.12)}
+  30%{transform:scaleY(-1.18)}
+  72%,87%{transform:scaleY(1.18)}
+}
+@keyframes ink-bird-glide{
+  0%,100%{transform:translate(0,0)}
+  52%{transform:translate(11px,-5px)}
+  77%{transform:translate(5px,-2px)}
 }
