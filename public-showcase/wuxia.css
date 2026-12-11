@@ -220,3 +220,28 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
 #lhsPublic .ink-chapter::before{content:"";position:absolute;z-index:-1;pointer-events:none;inset:clamp(16px,4vw,42px) 0 auto auto;width:min(45%,480px);height:clamp(86px,16vw,178px);background:url('./ink-pass.svg') center 53%/cover no-repeat;opacity:.13;mask-image:radial-gradient(ellipse at 68% 42%,#000,transparent 71%);translate:0 var(--chapter-shift,0px)}
 #lhsPublic .ink-chapter :is(.ink-number,.ink-book figure){translate:0 var(--detail-shift,0px)}
 @media(prefers-reduced-motion:reduce){#lhsPublic .ink-chapter::before,#lhsPublic .ink-chapter :is(.ink-number,.ink-book figure){translate:none}}
+
+/* The original ink-pass.svg remains the static fallback and is reused elsewhere. */
+#lhsPublic .ink-wind-scene{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+#lhsPublic .ink-wind-scene[hidden]{display:none}
+#lhsPublic .ink-pine-wind{transform-box:fill-box;transform-origin:50% 100%}
+#lhsPublic .ink-hero:has(.ink-rain[data-running="true"]) .ink-pine-wind{animation:ink-pine-gust 9.5s var(--pine-delay,0s) infinite}
+#lhsPublic .ink-hero:has(.ink-rain[data-running="true"]) #lhsPublicTitle{transform-origin:left center;animation:ink-title-gust 9.5s infinite}
+@keyframes ink-pine-gust{
+  0%,22%,100%{transform:skewX(0deg)}
+  35%,61%{transform:skewX(2deg)}
+  46%{transform:skewX(var(--pine-lean))}
+  53%{transform:skewX(calc(var(--pine-lean)*.67))}
+  68%{transform:skewX(calc(var(--pine-lean)*.56))}
+  80%{transform:skewX(-1.7deg)}
+  90%{transform:skewX(.8deg)}
+}
+@keyframes ink-title-gust{
+  0%,37%,57%,100%{transform:translate(0,0)}
+  40%{transform:translate(-.45px,.12px) rotate(-.045deg)}
+  43%{transform:translate(.45px,-.2px)}
+  46%{transform:translate(-1.15px,.22px) rotate(-.1deg)}
+  48%{transform:translate(-.32px,-.2px)}
+  51%{transform:translate(.55px,.15px) rotate(.04deg)}
+  54%{transform:translate(-.32px,0)}
+}
