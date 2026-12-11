@@ -263,3 +263,15 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
   #lhsPublic .ink-chapter[data-reveal="pending"]:not(:target):not(:focus-within){opacity:0;transform:translateY(28px)}
   #lhsPublic .ink-chapter:target,#lhsPublic .ink-chapter:focus-within{opacity:1;transform:none;transition:none}
 }
+
+/* Keep a dedicated art runway so depth motion never overlaps the synopsis. */
+#lhsPublic #living-book .ink-book-art{min-width:0;align-self:center}
+#lhsPublic #living-book .ink-book-art figure{margin:0;translate:none}
+@media(prefers-reduced-motion:no-preference){
+  #lhsPublic #living-book .ink-book[data-book-motion] .ink-book-art{padding-block:18px 24px}
+  #lhsPublic #living-book .ink-book[data-book-motion] figure{translate:0 var(--book-drift,0px);transition:opacity .48s ease-out}
+  #lhsPublic #living-book .ink-book[data-book-motion="waiting"] figure{opacity:0}
+}
+@media(prefers-reduced-motion:no-preference) and (min-width:800px){
+  #lhsPublic #living-book .ink-book[data-book-motion] .ink-book-art{padding-block:25px 32px}
+}
