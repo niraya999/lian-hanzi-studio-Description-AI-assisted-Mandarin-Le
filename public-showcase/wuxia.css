@@ -275,3 +275,27 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
 @media(prefers-reduced-motion:no-preference) and (min-width:800px){
   #lhsPublic #living-book .ink-book[data-book-motion] .ink-book-art{padding-block:25px 32px}
 }
+
+/* Public shelf: one tangible volume and a separate roll-out reading leaf. */
+#lhsPublic #living-book .ink-volume-flat{display:contents}
+#lhsPublic #living-book [data-volume-ready] .ink-volume-flat{display:none}
+#lhsPublic .ink-volume-toggle[hidden],#lhsPublic .ink-preview-scroll[hidden]{display:none}
+#lhsPublic .ink-volume-toggle{display:grid;position:relative;place-items:center;width:100%;max-width:210px;aspect-ratio:1.14;min-height:100px;padding:6px 8px 16px;border:0;border-radius:3px;color:#f9ebc9;background:transparent;perspective:700px;cursor:pointer;touch-action:manipulation}
+#lhsPublic .ink-volume-toggle:focus-visible{outline:2px solid #81572c;outline-offset:3px}
+#lhsPublic .ink-volume{position:relative;display:block;width:46%;aspect-ratio:2/3;--binding:18px;transform-style:preserve-3d;transform:translateZ(0) rotateX(3deg) rotateY(70deg);transition:transform .62s cubic-bezier(.2,.7,.13,1)}
+#lhsPublic .ink-volume>span{position:absolute;inset:0;display:block;backface-visibility:hidden;background-color:#533822;box-shadow:inset 0 0 0 1px #24171099}
+#lhsPublic .ink-volume>.ink-volume-front{background-image:var(--volume-cover);background-size:100% 100%;transform:translateZ(calc(var(--binding) / 2));box-shadow:2px 6px 16px #23170655,inset 0 0 0 1px #38271c77}
+#lhsPublic .ink-volume>.ink-volume-spine{width:var(--binding);right:auto;left:calc(var(--binding) / -2);transform:rotateY(-90deg);background-image:var(--volume-spine);background-position:center;background-size:100% 100%}
+#lhsPublic .ink-volume>.ink-volume-edges{width:var(--binding);left:auto;right:calc(var(--binding) / -2);transform:rotateY(90deg);background:repeating-linear-gradient(90deg,#f1e4c5 0 2px,#c6a779 2px 3px)}
+#lhsPublic [data-volume-open] .ink-volume{transform:translateZ(28px) rotateX(2deg) rotateY(15deg)}
+#lhsPublic .ink-volume-mark{position:absolute;right:4px;bottom:3px;padding:4px;box-sizing:content-box;background:#634a33;border-radius:50%;pointer-events:none}
+#lhsPublic [data-volume-open] .ink-volume-mark{transform:rotate(45deg)}
+#lhsPublic .ink-preview-scroll{position:relative;grid-column:1/-1;min-width:0;margin-top:12px;padding:14px 15px 14px 20px;border:1px solid #b79b6d;border-left:5px double #96734a;border-radius:1px 7px 7px 1px;background:linear-gradient(90deg,#e2c99d,#fff3d8 12%,#f4e4be 93%,#d5b88a);box-shadow:3px 4px 7px #51391925;transform-origin:left center}
+#lhsPublic .ink-preview-scroll h4{margin:4px 0 6px;color:#412919;font-size:1rem}
+#lhsPublic .ink-preview-scroll p{margin:0;color:#594430}
+@media(prefers-reduced-motion:no-preference){
+ #lhsPublic .ink-preview-scroll:not([hidden]){animation:ink-reading-leaf .56s .32s both}
+ @keyframes ink-reading-leaf{from{clip-path:inset(0 98% 0 0);transform:scaleX(.86);opacity:.65}to{clip-path:inset(0);transform:none;opacity:1}}
+}
+@media(prefers-reduced-motion:reduce){#lhsPublic .ink-volume{transition:none}}
+@media(max-width:799px){#lhsPublic .ink-volume{--binding:13px;width:55%}}
