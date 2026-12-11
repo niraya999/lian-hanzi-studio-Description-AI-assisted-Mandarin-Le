@@ -172,3 +172,50 @@
   motion.addEventListener('change',arm);
   arm();
 })();
+
+(() => {
+  const home=document.getElementById('lhsPublic');
+  const shelf=document.getElementById('living-book');
+  if(!home||!shelf||!('IntersectionObserver' in window))return;
+  const cards=[...shelf.querySelectorAll('.ink-book')];
+  const preference=matchMedia('(prefers-reduced-motion: reduce)');
+  let pending=0, observer;
+  const revealed=new WeakSet();
+  function move(){
+    pending=0;
+    if(home.hidden||document.hidden||preference.matches)return;
+    const viewport=innerHeight||1, strength=innerWidth>=800?42:29;
+    for(const card of cards){
+      const box=card.getBoundingClientRect();
+      if(box.bottom<-80||box.top>viewport+80)continue;
+      const progress=Math.max(0,Math.min(1,(viewport-box.top)/(viewport+Math.min(box.height,viewport)*.40)));
+      card.style.setProperty('--book-drift',((.44-progress)*strength).toFixed(2)+'px');
+    }
+  }
+  function queue(){
+    if(!pending&&!home.hidden&&!document.hidden&&!preference.matches)pending=requestAnimationFrame(move);
+  }
+  function activate(){
+    observer?.disconnect();
+    for(const card of cards){
+      card.style.removeProperty('--book-drift');
+      if(preference.matches)delete card.dataset.bookMotion;
+    }
+    if(preference.matches)return;
+    observer=new IntersectionObserver(items=>{
+      for(const {isIntersecting,target} of items)if(isIntersecting&&!home.hidden){
+        revealed.add(target);target.dataset.bookMotion='shown';observer.unobserve(target);
+      }
+      queue();
+    },{rootMargin:'0px 0px -9% 0px'});
+    for(const c of cards){
+      c.dataset.bookMotion=revealed.has(c)?'shown':'waiting';
+      if(!revealed.has(c))observer.observe(c);
+    }
+    queue();
+  }
+  addEventListener('scroll',queue,{passive:true});addEventListener('resize',queue,{passive:true});
+  document.addEventListener('visibilitychange',queue);
+  document.addEventListener('lhs:view-change',queue);
+  preference.addEventListener('change',activate);activate();
+})();
