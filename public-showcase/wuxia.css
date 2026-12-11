@@ -280,9 +280,9 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
 #lhsPublic #living-book .ink-volume-flat{display:contents}
 #lhsPublic #living-book [data-volume-ready] .ink-volume-flat{display:none}
 #lhsPublic .ink-volume-toggle[hidden],#lhsPublic .ink-preview-scroll[hidden]{display:none}
-#lhsPublic .ink-volume-toggle{display:grid;position:relative;place-items:center;width:100%;max-width:210px;aspect-ratio:1.14;min-height:100px;padding:6px 8px 16px;border:0;border-radius:3px;color:#f9ebc9;background:transparent;perspective:700px;cursor:pointer;touch-action:manipulation}
+#lhsPublic .ink-volume-toggle{display:grid;grid-column:1/-1;position:relative;place-items:center;justify-self:center;width:100%;max-width:210px;aspect-ratio:1.14;min-height:100px;padding:6px 8px 16px;border:0;border-radius:3px;color:#f9ebc9;background:transparent;perspective:700px;cursor:pointer;touch-action:manipulation}
 #lhsPublic .ink-volume-toggle:focus-visible{outline:2px solid #81572c;outline-offset:3px}
-#lhsPublic .ink-volume{position:relative;display:block;width:46%;aspect-ratio:2/3;--binding:18px;transform-style:preserve-3d;transform:translateZ(0) rotateX(3deg) rotateY(70deg);transition:transform .62s cubic-bezier(.2,.7,.13,1)}
+#lhsPublic .ink-volume{position:relative;display:block;width:59%;aspect-ratio:2/3;--binding:18px;transform-style:preserve-3d;transform:translateZ(0) rotateX(3deg) rotateY(66deg);transition:transform .62s cubic-bezier(.2,.7,.13,1)}
 #lhsPublic .ink-volume>span{position:absolute;inset:0;display:block;backface-visibility:hidden;background-color:#533822;box-shadow:inset 0 0 0 1px #24171099}
 #lhsPublic .ink-volume>.ink-volume-front{background-image:var(--volume-cover);background-size:100% 100%;transform:translateZ(calc(var(--binding) / 2));box-shadow:2px 6px 16px #23170655,inset 0 0 0 1px #38271c77}
 #lhsPublic .ink-volume>.ink-volume-spine{width:var(--binding);right:auto;left:calc(var(--binding) / -2);transform:rotateY(-90deg);background-image:var(--volume-spine);background-position:center;background-size:100% 100%}
