@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#17231f">
   <meta name="description" content="A standalone, manifest-driven interactive graphic novel reader.">
   <title>The Living Book · Engine Preview</title>
-  <link rel="stylesheet" href="./styles.css?v=direct-shelf-2">
+  <link rel="stylesheet" href="./styles.css?v=public-spines-1">
 </head>
 <body>
   <div class="app-shell">
@@ -16,6 +16,7 @@
         <span><strong>THE LIVING BOOK</strong><small>INTERACTIVE STORY ENGINE</small></span>
       </a>
       <div class="top-actions">
+        <a id="lhsWebsiteHome" class="icon-button" href="../" target="_top" aria-label="Back to LHS Home" title="Back to LHS Home"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7M5 9v11h14V9M10 20v-6h4v6"/></svg></a>
         <label class="language-select"><span class="sr-only">Story language</span>
           <select id="languageSelect" aria-label="Story language"><option value="en">English</option><option value="id">Bahasa Indonesia</option><option value="zh-Hant">繁體中文</option></select>
         </label>
@@ -94,6 +95,6 @@
   </div>
   <dialog id="helpDialog" class="help-dialog"><form method="dialog"><button class="dialog-close" aria-label="Close">×</button><p class="eyebrow">A FEW SHORTCUTS</p><h2>Read at your pace.</h2><ul><li><kbd>←</kbd><kbd>→</kbd><span>Turn a page</span></li><li><kbd>Esc</kbd><span>Return to your library</span></li><li><span class="swipe-icon">↔</span><span>Swipe on touchscreens</span></li></ul><p>Your place and bookmarks are saved on this device, for this story.</p><button class="primary-button dialog-done">Got it</button></form></dialog>
   <script type="module" src="./reader.mjs"></script>
-<script type="module" src="./epub-reader.mjs?v=manage-books-1"></script>
+<script type="module" src="./epub-reader.mjs?v=public-spines-1"></script>
 </body>
 </html>

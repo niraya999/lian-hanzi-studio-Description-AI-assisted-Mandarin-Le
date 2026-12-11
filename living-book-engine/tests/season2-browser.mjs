@@ -1,3 +1,4 @@
+import './shelf-spines-browser.mjs';
 // Uses a locally supplied copy of the authorized EPUB with mocked Google Drive.
 // No credentials or book content are committed. This is not a live Drive auth test.
 import { chromium } from 'playwright';

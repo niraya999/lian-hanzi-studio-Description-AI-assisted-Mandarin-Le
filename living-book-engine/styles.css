@@ -94,3 +94,14 @@
 .library-intro{display:none!important}
 .library-view{padding-top:18px!important}
 .shelf{margin-top:12px!important}
+
+#lhsWebsiteHome{display:inline-grid;place-items:center;min-width:44px;min-height:44px;text-decoration:none;flex:none}
+#lhsWebsiteHome:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+
+@media (max-width: 440px) {
+  .topbar { height:auto; min-height:70px; flex-wrap:wrap; padding:9px 0; gap:8px 12px; }
+  .topbar .brand { min-width:0; }
+  .top-actions { min-width:0; max-width:100%; flex-wrap:wrap; margin-inline-start:auto; }
+  .top-actions .language-select { min-width:0; }
+  .top-actions .language-select select { max-width:100%; }
+}
