@@ -7,7 +7,7 @@ const savedKey='lhs.mudra.deity-drafts.v1';
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.MUDRA_CHROMIUM||undefined,args:['--no-sandbox','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const ready=p=>p.waitForFunction(()=>window.__mudraTest?.rigSummary().hands===2,undefined,{timeout:60000});
- const home=p=>p.goto(origin+'/',{waitUntil:'domcontentloaded'});
+ const home=async p=>{await p.goto(origin+'/',{waitUntil:'domcontentloaded'});const guest=p.locator('#lhsWelcomeGuest');if(await guest.isVisible())await guest.click()};
  const edit=async(p,value)=>{
   await p.locator('#handSelect').selectOption('right');
   await p.locator('#fingerSelect').selectOption('index');
