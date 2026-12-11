@@ -24,6 +24,7 @@ const assert = require('node:assert/strict');
       return route.fulfill({json:deity?{files:[{id:'test-deity',name:'Synthetic Deity',mimeType:'application/vnd.google-apps.folder'}]}:{files:[],user:{emailAddress:'synthetic@example.test'}}});
     });
     await page.goto(process.env.LHS_TEST_URL||'http://127.0.0.1:8766/',{waitUntil:'load'});
+    await page.locator('#lhsOpenMember').click();
     await page.locator('#lhsWelcomeGoogle').waitFor();
     assert.equal(oauthCalls,0);
     await page.locator('#lhsWelcomeGoogle').click();
