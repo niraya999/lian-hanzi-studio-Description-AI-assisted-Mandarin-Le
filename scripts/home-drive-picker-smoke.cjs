@@ -56,14 +56,21 @@ const assert = require('node:assert/strict');
     assert.equal(await publicHome.locator('.ink-hero .ink-pine-wind').count(),36);
     assert.equal(await pine.evaluate(e=>getComputedStyle(e).animationName),'ink-pine-gust');
     assert.equal(await title.evaluate(e=>getComputedStyle(e).animationName),'ink-title-gust');
-    for(const animated of [pine,title]){
-      const transform=await animated.evaluate(el=>{const wind=el.getAnimations()[0];wind.pause();wind.currentTime=4350;return getComputedStyle(el).transform;});
+    const wing=publicHome.locator('.ink-hero .ink-bird-wing').first();
+    assert.equal(await publicHome.locator('.ink-bird').count(),3);
+    assert.equal(await publicHome.locator('.ink-bird-wing').count(),6);
+    assert.equal(await wing.evaluate(e=>getComputedStyle(e).animationName),'ink-wingbeat');
+    const titleShift=await title.evaluate(el=>{const gust=el.getAnimations()[0];gust.pause();gust.currentTime=2185;return Math.abs(new DOMMatrix(getComputedStyle(el).transform).m41);});
+    assert.ok(titleShift>=5,'Visible title gust must move at least 5px');
+    for(const animated of [pine,wing]){
+      const transform=await animated.evaluate(el=>{const wind=el.getAnimations()[0];wind.pause();wind.currentTime=el.classList.contains('ink-bird-wing')?500:4350;return getComputedStyle(el).transform;});
       assert.notEqual(transform,'none');
       assert.notEqual(transform,'matrix(1, 0, 0, 1, 0, 0)','Actual wind gust moves the element');
     }
     await publicHome.getByRole('button',{name:'Pause rain',exact:true}).click();
     assert.equal(await pine.evaluate(e=>getComputedStyle(e).animationName),'none');
     assert.equal(await title.evaluate(e=>getComputedStyle(e).animationName),'none');
+    assert.equal(await wing.evaluate(e=>getComputedStyle(e).animationName),'none');
     assert.equal(await rain.getAttribute('data-running'),'false');
     await publicHome.getByRole('button',{name:'Play rain',exact:true}).click();
     assert.equal(await rain.getAttribute('data-running'),'true');
