@@ -155,31 +155,31 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
  #lhsWelcome .ink-binding{width:27px;inset:9% auto 9% -2px}
  #lhsWelcome .ink-login-folio{right:16px;bottom:15px}
 }
-/* Portrait: one stitched leaf instead of a separate cover stacked over the form. */
+#lhsWelcome .ink-title-hanzi{display:none}
+/* Portrait: the closed, thread-bound front cover. */
 @media (orientation:portrait) and (max-width:610px){
- #lhsWelcome{padding-inline:max(24px,env(safe-area-inset-left)) max(24px,env(safe-area-inset-right));padding-block:18px;padding-block:max(18px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-bottom))}
+ #lhsWelcome{padding-inline:max(24px,env(safe-area-inset-left)) max(24px,env(safe-area-inset-right));padding-block:max(18px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-bottom))}
  #lhsWelcome .ink-login-book{
-  width:min(100%,360px);width:min(100%,360px,max(200px,calc(56.25svh - 23px)));aspect-ratio:9 / 16;grid-template-rows:auto 1fr;border-radius:6px 12px 12px 6px;
-  background:linear-gradient(90deg,#7d583b80 0,transparent 10%),repeating-linear-gradient(95deg,transparent 0 12px,#71512a0a 12px 13px,transparent 13px 18px),linear-gradient(130deg,#e6cda1,#fbefcf 58%,#e5c99b);
+  width:min(100%,360px);width:min(100%,360px,max(200px,calc(56.25svh - 23px)));aspect-ratio:9 / 16;grid-template-rows:auto 1fr;border-radius:6px 10px 10px 6px;
+  background:linear-gradient(90deg,#080c16b0,transparent 15%,transparent 93%,#070e18a8),repeating-linear-gradient(97deg,#ded4b00b 0 1px,transparent 1px 4px),repeating-linear-gradient(5deg,#8399a209 0 1px,transparent 1px 6px),linear-gradient(148deg,#26384a,#152637 62%,#101b2a);
+  border-color:#101927;box-shadow:0 0 0 4px #18202a57,0 3px 0 #bb9967,0 6px 0 #25202a,0 20px 45px #100c09b8;
  }
- #lhsWelcome .ink-login-book::before{content:"";position:absolute;inset:9px 9px 9px 25px;border:1px solid #98724970;border-radius:2px;pointer-events:none}
+ #lhsWelcome .ink-login-book::before{content:"";position:absolute;inset:11px 11px 11px 26px;border:1px solid #bda47385;box-shadow:inset 0 0 0 3px #111c2a85;pointer-events:none}
  #lhsWelcome .ink-binding{width:23px;inset-block:12%}
- #lhsWelcome .ink-login-cover{
-  min-height:0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;
-  background:none;color:#624631;padding:20px 21px 0 38px;border-radius:0;
- }
- #lhsWelcome .ink-login-cover::before,#lhsWelcome .ink-login-page::before{content:none}
- #lhsWelcome .ink-login-imprint{font-size:9px;letter-spacing:.11em;text-align:start}
- #lhsWelcome .ink-cover-label{display:block;border:1px solid #9b4b37;border-radius:2px;background:#f7e6c2;color:#7c3829;padding:4px 5px;box-shadow:none}
- #lhsWelcome .ink-cover-label>span{display:block;font-size:14px;letter-spacing:.03em}
- #lhsWelcome:not([hidden]) .ink-login-book .ink-login-page{background:none;padding:18px 21px 18px 38px;grid-template-rows:1fr auto auto 1fr auto;gap:12px;animation:none}
- #lhsWelcome h1{grid-row:2;font-size:clamp(27px,8vw,41px);line-height:1.08}
+ #lhsWelcome .ink-login-cover{min-height:0;display:flex;justify-content:center;padding:27px 20px 0 37px;background:none;color:#eed3a1;border-radius:0}
+ #lhsWelcome .ink-login-imprint,#lhsWelcome .ink-login-cover::before,#lhsWelcome .ink-login-page::before,#lhsWelcome .ink-login-folio{display:none}
+ #lhsWelcome .ink-cover-label{display:block;border:1px solid #cc9967;border-radius:2px;background:#75362b;color:#ffe9bf;padding:4px 7px;box-shadow:none}
+ #lhsWelcome .ink-cover-label>span{display:block;font-size:14px;letter-spacing:.1em}
+ #lhsWelcome:not([hidden]) .ink-login-book .ink-login-page{background:none;padding:14px 20px 17px 37px;grid-template-rows:1fr auto auto 1fr auto;justify-items:center;gap:16px;animation:none}
+ #lhsWelcome h1{grid-row:2;line-height:1.08;letter-spacing:0}
  #lhsWelcome h1:focus{outline:none}
- #lhsWelcome .ink-login-kicker,#lhsWelcome .ink-login-intro{display:none}
- #lhsWelcome #lhsWelcomeGoogle{grid-row:3;width:100%;min-height:48px;margin:2px 0 0;justify-content:center;text-align:center;border-radius:6px}
- #lhsWelcome #lhsWelcomeStatus{grid-row:4;align-self:start}
- #lhsWelcome #lhsWelcomeBack{grid-row:5;min-height:44px;margin:0}
- #lhsWelcome .ink-login-folio{right:15px;bottom:14px;font-size:.8rem;pointer-events:none}
+ #lhsWelcome .ink-title-english,#lhsWelcome .ink-login-kicker,#lhsWelcome .ink-login-intro,#lhsWelcome .ink-google-text{display:none}
+ #lhsWelcome .ink-title-hanzi{display:block;writing-mode:vertical-rl;padding:12px 8px 10px;border:4px double #825f3d;background:linear-gradient(145deg,#fae9bd,#ddc08a);color:#302318;font:400 clamp(23px,7.5vw,36px)/1.1 'Noto Serif TC','Songti TC',serif;letter-spacing:.16em;box-shadow:0 4px 12px #0a1225a0}
+ #lhsWelcome #lhsWelcomeGoogle{grid-row:3;min-width:48px;width:48px;min-height:48px;height:48px;padding:0;margin:0;justify-content:center;border-radius:50%;border-color:#c9a978;background:#fff8e9}
+ #lhsWelcome #lhsWelcomeGoogle svg{width:24px;height:24px}
+ #lhsWelcome #lhsWelcomeStatus{grid-row:4;align-self:start;color:#ffe3ba;text-align:center}
+ #lhsWelcome #lhsWelcomeBack{grid-row:5;min-height:44px;margin:0;color:#f4d8a5}
+ #lhsWelcome :is(a,button):focus-visible{outline-color:#f4d8a5}
 }
 @media(orientation:landscape) and (max-height:530px) and (min-width:540px){
  #lhsWelcome{padding:13px 16px 20px}
