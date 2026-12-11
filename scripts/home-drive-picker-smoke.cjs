@@ -48,6 +48,9 @@ const assert = require('node:assert/strict');
       window.lhsMandarinVoice.speak = (text, {owner}={}) => {window.__louSpeech.push({type:'speak',owner,text});return true;};
       window.lhsMandarinVoice.cancel = owner => window.__louSpeech.push({type:'cancel',owner});
     });
+    const living=publicHome.locator('#living-book');
+    assert.ok(await living.evaluate(e=>e.getBoundingClientRect().top>=innerHeight-1),'Living Book starts below the first screen');
+    assert.equal(await living.getAttribute('data-reveal'),'pending','Section waits for scroll');
     const rain=publicHome.locator('.ink-hero #inkHeroRain');
     assert.equal(await rain.count(),1,'Rain is scoped to the public hero');
     await page.waitForFunction(()=>document.getElementById('inkHeroRain').dataset.running==='true');
@@ -81,7 +84,9 @@ const assert = require('node:assert/strict');
     assert.equal(await rain.getAttribute('data-running'),'false');
     await publicHome.getByRole('button',{name:'Play rain',exact:true}).click();
     assert.equal(await rain.getAttribute('data-running'),'true');
-    await publicHome.locator('#living-book').scrollIntoViewIfNeeded();
+    await living.scrollIntoViewIfNeeded();
+    await page.waitForFunction(()=>document.getElementById('living-book').dataset.reveal==='shown');
+    await page.waitForFunction(()=>getComputedStyle(document.getElementById('living-book')).opacity==='1');
     await page.waitForFunction(()=>!!document.getElementById('living-book').style.getPropertyValue('--chapter-shift'));
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.waitForFunction(()=>document.getElementById('inkHeroRain').dataset.running==='false');
@@ -90,6 +95,7 @@ const assert = require('node:assert/strict');
     for (const [width,height] of [[320,568],[390,844],[568,320],[844,390],[1440,900]]) {
       await page.setViewportSize({width,height});
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Public page overflows at ${width}×${height}`);
+      assert.ok(await living.evaluate(e=>e.getBoundingClientRect().top+scrollY>=innerHeight-1),`Hero covers the first screen at ${width}×${height}`);
       assert.equal(await publicHome.getByRole('link',{name:'Member Area'}).isVisible(),true);
     }
     await page.setViewportSize({width:390,height:844});
