@@ -37,7 +37,7 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
 #lhsPublic p{font:400 .92rem/1.6 system-ui;color:#4d3b2d;max-width:65ch}
 #lhsPublic .ink-books{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(14px,2vw,25px)}
 #lhsPublic .ink-book{border:1px solid #ad8d64;background:#f6e9cf;padding:clamp(12px,2vw,21px);box-shadow:2px 4px 0 #7f5c3022}
-#lhsPublic .ink-book figure{display:grid;grid-template-columns:minmax(0,1fr) 16%;gap:2px;margin:0 0 18px;max-width:240px;isolation:isolate}
+#lhsPublic .ink-book figure{display:grid;grid-template-columns:16% minmax(0,1fr);gap:2px;margin:0 0 18px;max-width:240px;isolation:isolate}
 #lhsPublic .ink-book img{display:block;width:100%;height:100%;object-fit:cover;background:#3d2c22}
 #lhsPublic .ink-cover{aspect-ratio:2/3}
 #lhsPublic .ink-spine{object-position:center;filter:brightness(.88)}
@@ -85,3 +85,85 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
  #lhsPublic .ink-header nav{grid-column:1/-1;grid-row:2;justify-content:flex-start;column-gap:15px}
 }
 @media(max-width:360px){#lhsPublic .ink-header nav{column-gap:5px}}
+
+/* The login book belongs to the public front door, not to the member workspace. */
+#lhsWelcome{
+ color-scheme:light;
+ position:relative;isolation:isolate;padding:clamp(15px,4vw,60px);
+ background:#211d16 url('./ink-pass.svg') center 46%/cover no-repeat;
+}
+#lhsWelcome::before{content:"";position:absolute;z-index:-1;inset:0;background:linear-gradient(0deg,#201a12f2,#221c18b3 54%,#36291f57)}
+#lhsWelcome .ink-login-book{
+ position:relative;display:grid;grid-template-columns:minmax(0,.84fr) minmax(0,1fr);width:min(100%,880px);
+ min-height:clamp(380px,47vw,516px);padding:0;border:1px solid #241b11;border-radius:7px 14px 14px 7px;
+ color:#362519;text-align:left;background:#372b20;
+ box-shadow:0 0 0 5px #25201542,0 5px 1px #bc9f73,0 8px 1px #6a4b2d,0 12px 2px #241c13,0 30px 80px #120d0adc;
+}
+#lhsWelcome .ink-login-cover{
+ min-width:0;position:relative;display:grid;grid-template-rows:auto 1fr auto;gap:16px;justify-items:center;align-items:center;
+ padding:clamp(24px,4vw,48px) 22px clamp(24px,3vw,42px) clamp(42px,6vw,76px);border-radius:5px 0 0 5px;
+ color:#f1d5a6;
+ background:linear-gradient(90deg,#130e0ba1 0 12%,transparent 18% 95%,#09060289),repeating-linear-gradient(100deg,#eed2a408 0 1px,transparent 1px 5px),linear-gradient(155deg,#42382c,#251c16);
+ border-right:1px solid #af9267;
+}
+#lhsWelcome .ink-login-cover::before{content:"";position:absolute;inset:11px 11px 11px 35px;border:1px solid #d6ad6b6e;box-shadow:inset 0 0 0 3px #130e0b60;pointer-events:none}
+#lhsWelcome .ink-login-imprint,#lhsWelcome .ink-cover-label small{font:700 clamp(8px,1.35vw,10px)/1.3 system-ui;letter-spacing:.22em;text-align:center}
+#lhsWelcome .ink-cover-label{
+ display:grid;justify-items:center;gap:14px;width:min(100%,130px);padding:19px 11px 13px;color:#392518;
+ background:repeating-linear-gradient(95deg,#7543210d 0 1px,transparent 1px 5px),linear-gradient(135deg,#f5e4b9,#cbad78);
+ border:4px double #614021;box-shadow:0 4px 15px #110b067d;
+}
+#lhsWelcome .ink-cover-label small{color:#56391f}
+#lhsWelcome .ink-cover-label>span{writing-mode:vertical-rl;font:400 clamp(28px,4.4vw,46px)/1.05 serif;letter-spacing:.12em}
+#lhsWelcome .ink-cover-stamp{color:#f9e3bc;border:3px double #edca95;background:#83392a;padding:4px 6px;font:1rem/1.08 serif;transform:rotate(-5deg)}
+#lhsWelcome .ink-binding{position:absolute;z-index:2;inset:10% auto 10% -2px;width:45px;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none}
+#lhsWelcome .ink-binding::after{content:"";position:absolute;right:6px;top:7px;bottom:7px;width:2px;background:linear-gradient(90deg,#845e36,#e1b984);box-shadow:1px 0 1px #140d08}
+#lhsWelcome .ink-binding i{display:block;position:relative;height:17px;background:radial-gradient(ellipse at calc(100% - 7px) 4px,#140d08 0 3px,#986e43 3.5px 4.3px,transparent 4.6px),radial-gradient(ellipse at calc(100% - 7px) 13px,#140d08 0 3px,#986e43 3.5px 4.3px,transparent 4.6px)}
+#lhsWelcome .ink-binding i::before,#lhsWelcome .ink-binding i::after{content:"";position:absolute;left:0;right:7px;top:4px;height:2px;border-radius:8px;background:linear-gradient(90deg,#ad8757,#efd099 60%,#957040);box-shadow:0 1px 1px #0e0806;transform:rotate(9deg)}
+#lhsWelcome .ink-binding i::after{top:11px;transform:rotate(-9deg)}
+#lhsWelcome .ink-login-page{
+ min-width:0;position:relative;align-content:center;display:grid;justify-items:start;gap:10px;overflow:hidden;
+ padding:clamp(27px,6vw,80px);
+ color:#3d2c22;border-radius:0 12px 12px 0;
+ background:linear-gradient(90deg,#58402690 0,#8c684733 2.5%,transparent 10%),
+ repeating-linear-gradient(94deg,transparent 0 11px,#71442207 11px 12px,transparent 12px 17px),linear-gradient(115deg,#dbc197,#f8ebca 62%,#e8d2a7);
+}
+#lhsWelcome .ink-login-page::before{content:"";position:absolute;inset:13px;border:1px solid #98724975;pointer-events:none}
+#lhsWelcome .ink-login-kicker{color:#873c2d;font:750 .68rem/1.4 system-ui;letter-spacing:.2em;margin:0}
+#lhsWelcome h1{color:#322318;font:400 clamp(34px,5.1vw,68px)/.98 Georgia,'Times New Roman',serif;letter-spacing:-.045em;margin:0}
+#lhsWelcome .ink-login-intro{color:#513a2a;margin:4px 0 8px;font-size:.92rem}
+#lhsWelcome #lhsWelcomeGoogle{
+ display:inline-flex;gap:10px;min-height:49px;width:min(100%,290px);background:#fcf2db;color:#2d211a;border:1px solid #9b7653;border-radius:4px;
+ box-shadow:0 2px 0 #a986593d;padding:10px 14px;font-size:.9rem;
+}
+#lhsWelcome #lhsWelcomeGoogle:hover:not(:disabled){background:#fffaf0}
+#lhsWelcome #lhsWelcomeStatus{color:#68332b;overflow-wrap:anywhere;margin:0}
+#lhsWelcome #lhsWelcomeStatus:empty{display:none}
+#lhsWelcome #lhsWelcomeBack{background:none;color:#743529;border:0;border-radius:2px;padding:0;min-height:44px;font-size:.84rem}
+#lhsWelcome #lhsWelcomeBack:hover{text-decoration:underline;text-underline-offset:4px}
+#lhsWelcome :is(a,button):focus-visible{outline:2px solid #83392a;outline-offset:4px}
+#lhsWelcome .ink-login-folio{position:absolute;right:20px;bottom:20px;color:#8f6846;font:1rem serif}
+@media(max-width:610px){
+ #lhsWelcome .ink-login-book{grid-template-columns:1fr;width:min(100%,440px);min-height:0}
+ #lhsWelcome .ink-login-cover{min-height:154px;grid-template-rows:auto auto;gap:8px;padding:16px 15px 18px 31px;border:0;border-radius:5px 12px 0 0}
+ #lhsWelcome .ink-login-cover::before{inset:8px 8px 8px 29px}
+ #lhsWelcome .ink-cover-label{width:auto;min-width:0;padding:6px 12px;gap:0}
+ #lhsWelcome .ink-cover-label>span{writing-mode:horizontal-tb;font-size:clamp(23px,7vw,32px)}
+ #lhsWelcome .ink-cover-label small,#lhsWelcome .ink-cover-stamp{display:none}
+ #lhsWelcome .ink-login-page{padding:27px 19px 24px 42px;border-radius:0 0 11px 5px}
+ #lhsWelcome .ink-login-page::before{inset:8px 8px 8px 26px}
+ #lhsWelcome .ink-binding{width:27px;inset:9% auto 9% -2px}
+ #lhsWelcome .ink-login-folio{right:16px;bottom:15px}
+}
+@media(orientation:landscape) and (max-height:530px) and (min-width:540px){
+ #lhsWelcome{padding:13px 16px 20px}
+ #lhsWelcome .ink-login-book{width:min(100%,700px);min-height:0;grid-template-columns:minmax(0,.7fr) minmax(0,1fr)}
+ #lhsWelcome .ink-login-cover{min-height:0;padding:17px 15px 15px 49px}
+ #lhsWelcome .ink-cover-label>span{writing-mode:vertical-rl}
+ #lhsWelcome .ink-login-page{padding:22px 24px 16px 38px}
+ #lhsWelcome h1{font-size:clamp(35px,6vw,51px)}
+}
+@media(prefers-reduced-motion:no-preference){
+ #lhsWelcome:not([hidden]) .ink-login-page{transform-origin:left center;animation:ink-book-open .36s ease-out both}
+ @keyframes ink-book-open{from{opacity:.55;transform:perspective(1100px) rotateY(-12deg)}to{opacity:1;transform:perspective(1100px) rotateY(0)}}
+}
