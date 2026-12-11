@@ -155,6 +155,32 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
  #lhsWelcome .ink-binding{width:27px;inset:9% auto 9% -2px}
  #lhsWelcome .ink-login-folio{right:16px;bottom:15px}
 }
+/* Portrait: one stitched leaf instead of a separate cover stacked over the form. */
+@media (orientation:portrait) and (max-width:610px){
+ #lhsWelcome{padding-inline:max(24px,env(safe-area-inset-left)) max(24px,env(safe-area-inset-right));padding-block-end:max(11svh,env(safe-area-inset-bottom))}
+ #lhsWelcome .ink-login-book{
+  width:min(100%,370px);border-radius:6px 12px 12px 6px;
+  background:linear-gradient(90deg,#7d583b80 0,transparent 10%),repeating-linear-gradient(95deg,transparent 0 12px,#71512a0a 12px 13px,transparent 13px 18px),linear-gradient(130deg,#e6cda1,#fbefcf 58%,#e5c99b);
+ }
+ #lhsWelcome .ink-login-book::before{content:"";position:absolute;inset:9px 9px 9px 25px;border:1px solid #98724970;border-radius:2px;pointer-events:none}
+ #lhsWelcome .ink-binding{width:23px;inset-block:12%}
+ #lhsWelcome .ink-binding i:last-child{display:none}
+ #lhsWelcome .ink-login-cover{
+  min-height:0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;
+  background:none;color:#624631;padding:20px 21px 0 38px;border-radius:0;
+ }
+ #lhsWelcome .ink-login-cover::before,#lhsWelcome .ink-login-page::before{content:none}
+ #lhsWelcome .ink-login-imprint{font-size:9px;letter-spacing:.11em;text-align:start}
+ #lhsWelcome .ink-cover-label{display:block;border:1px solid #9b4b37;border-radius:2px;background:#f7e6c2;color:#7c3829;padding:4px 5px;box-shadow:none}
+ #lhsWelcome .ink-cover-label>span{display:block;font-size:14px;letter-spacing:.03em}
+ #lhsWelcome:not([hidden]) .ink-login-book .ink-login-page{background:none;padding:14px 21px 16px 38px;gap:12px;animation:none}
+ #lhsWelcome h1{font-size:clamp(29px,8vw,41px);line-height:1.08}
+ #lhsWelcome h1:focus{outline:none}
+ #lhsWelcome .ink-login-kicker,#lhsWelcome .ink-login-intro{display:none}
+ #lhsWelcome #lhsWelcomeGoogle{width:100%;min-height:48px;margin:2px 0 0;justify-content:center;border-radius:6px}
+ #lhsWelcome #lhsWelcomeBack{min-height:44px;margin:0}
+ #lhsWelcome .ink-login-folio{right:15px;bottom:14px;font-size:.8rem;pointer-events:none}
+}
 @media(orientation:landscape) and (max-height:530px) and (min-width:540px){
  #lhsWelcome{padding:13px 16px 20px}
  #lhsWelcome .ink-login-book{width:min(100%,700px);min-height:0;grid-template-columns:minmax(0,.7fr) minmax(0,1fr)}
