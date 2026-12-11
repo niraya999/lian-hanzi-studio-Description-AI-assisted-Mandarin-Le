@@ -219,3 +219,36 @@
   document.addEventListener('lhs:view-change',queue);
   preference.addEventListener('change',activate);activate();
 })();
+
+(() => {
+  const shelf=document.querySelector('#lhsPublic #living-book');
+  if(!shelf)return;
+  let active=null;
+  for(const card of shelf.querySelectorAll('.ink-book')){
+    const toggle=card.querySelector('.ink-volume-toggle');
+    const paper=card.querySelector('.ink-preview-scroll');
+    const cover=card.querySelector('.ink-cover');
+    const spine=card.querySelector('.ink-spine');
+    if(!toggle||!paper||!cover||!spine)continue;
+    toggle.style.setProperty('--volume-cover','url('+JSON.stringify(cover.src)+')');
+    toggle.style.setProperty('--volume-spine','url('+JSON.stringify(spine.src)+')');
+    const setOpen=open=>{
+      card.toggleAttribute('data-volume-open',open);
+      toggle.setAttribute('aria-expanded',String(open));
+      paper.hidden=!open;
+    };
+    toggle.addEventListener('click',()=>{
+      if(active===setOpen){setOpen(false);active=null;return;}
+      active?.();
+      active=setOpen;
+      setOpen(true);
+    });
+    card.addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&active===setOpen){
+        setOpen(false);active=null;toggle.focus();
+      }
+    });
+    card.setAttribute('data-volume-ready','');
+    toggle.hidden=false;
+  }
+})();
