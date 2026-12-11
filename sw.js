@@ -1,4 +1,4 @@
-const C='lhs-shell-v243';
+const C='lhs-shell-v244';
 const VENDOR='lhs-vendor-v1';
 const VENDOR_URLS=[
   'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
