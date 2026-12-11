@@ -83,6 +83,15 @@ const assert = require('node:assert/strict');
     assert.match(await mudraPage.text(),/<title>[^<]*Mudra/i);
     await page.locator('#lhsOpenMember').click();
     await welcome.waitFor();
+    assert.equal(await welcome.locator('.ink-binding i').count(),5);
+    assert.match(await welcome.evaluate(el=>getComputedStyle(el).backgroundImage),/ink-pass\.svg/);
+    for(const [width,height] of [[320,568],[390,844],[568,320],[844,390],[1440,900]]){
+      await page.setViewportSize({width,height});
+      await google.scrollIntoViewIfNeeded();
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+      assert.ok((await google.boundingBox()).height>=44,'Google sign-in must remain tappable');
+    }
+    await page.setViewportSize({width:390,height:844});
     assert.equal(await publicHome.isVisible(), false);
     assert.equal(await page.locator('#studioTabs').isVisible(), false);
     await google.click();
