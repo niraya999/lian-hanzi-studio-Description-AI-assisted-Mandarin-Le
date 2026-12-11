@@ -25,6 +25,7 @@ try {
  const page=await context.newPage();
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base,{waitUntil:'domcontentloaded'});
+ await page.locator('#lhsWelcomeGuest').click();
  await page.locator('#openLearn').click();
  const audio=page.getByRole('button',{name:'Dengarkan kata'});
  await audio.click();
