@@ -254,3 +254,12 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
   from{transform:translate(-1080px,34px)}
   to{transform:translate(610px,-32px)}
 }
+
+/* Navigation and hero together fill the first viewport, even when the header wraps. */
+#lhsPublic .ink-opening{display:grid;grid-template-rows:auto 1fr;min-height:100vh;min-height:100svh}
+#lhsPublic .ink-opening .ink-hero{min-height:0}
+@media(prefers-reduced-motion:no-preference){
+  #lhsPublic .ink-chapter[data-reveal]{transition:opacity .52s ease-out,transform .68s cubic-bezier(.2,.7,.25,1)}
+  #lhsPublic .ink-chapter[data-reveal="pending"]:not(:target):not(:focus-within){opacity:0;transform:translateY(28px)}
+  #lhsPublic .ink-chapter:target,#lhsPublic .ink-chapter:focus-within{opacity:1;transform:none;transition:none}
+}
