@@ -262,9 +262,9 @@
   const picker=document.getElementById('inkBookLanguage');
   if(!shelf||!picker)return;
   const messages={
-    en:['Language','Living Book','THE ILLUSTRATED SAGA','Chapter samples','Preview'],
-    id:['Bahasa','Living Book','KISAH BERILUSTRASI','Cuplikan bab','Pratinjau'],
-    'zh-Hant':['語言','活書','插畫長篇故事','章節試讀','預覽']
+    en:['Preview language','Living Book','THE ILLUSTRATED SAGA','Chapter samples','Preview'],
+    id:['Bahasa pratinjau','Living Book','KISAH BERILUSTRASI','Cuplikan bab','Pratinjau'],
+    'zh-Hant':['試讀語言','活書','插畫長篇故事','章節試讀','預覽']
   };
   const pref='lhs.public.living-book.locale';
   let initial='en';
