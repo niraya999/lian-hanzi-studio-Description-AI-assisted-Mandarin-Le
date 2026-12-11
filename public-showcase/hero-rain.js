@@ -4,6 +4,7 @@
   const hero=canvas?.closest('.ink-hero');
   const toggle=document.getElementById('inkRainToggle');
   const title=document.getElementById('lhsPublicTitle');
+  const art=document.getElementById('inkWindScene');
   const ctx=canvas?.getContext('2d');
   if(!hero||!ctx||!toggle||!title||!('IntersectionObserver' in window)||!('ResizeObserver' in window))return;
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -21,6 +22,13 @@
     const box=hero.getBoundingClientRect();
     width=box.width;height=box.height;
     if(width<1||height<1)return;
+    if(art){
+      const artScale=Math.max(width/1440,height/800),vw=width/artScale,vh=height/artScale;
+      const pct=getComputedStyle(hero).backgroundPosition.split(/\s+/).map(v=>parseFloat(v)/100);
+      const x=(1440-vw)*(Number.isFinite(pct[0])?pct[0]:.5),y=(800-vh)*(Number.isFinite(pct[1])?pct[1]:.5);
+      art.setAttribute('viewBox',[x,y,vw,vh].map(n=>n.toFixed(3)).join(' '));
+      art.removeAttribute('hidden');
+    }
     const scale=Math.min(devicePixelRatio||1,1.5,Math.sqrt(1750000/(width*height)));
     canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
     ctx.setTransform(canvas.width/width,0,0,canvas.height/height,0,0);
