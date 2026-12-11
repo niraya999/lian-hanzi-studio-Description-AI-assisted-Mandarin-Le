@@ -901,11 +901,11 @@ window.resetNativeTrack=cleanup;
 const queue=()=>Array.isArray(window.lhsAlbumQueue)?window.lhsAlbumQueue:[];
 const currentIndex=()=>queue().findIndex(x=>x.id===window.lhsCurrentTrackId);
 const update=()=>{const i=currentIndex(),q=queue();el('playlistPosition').textContent=i>=0?(i+1)+' / '+q.length:'';el('nextTrackButton').disabled=i<0||i>=q.length-1;el('prevTrackButton').disabled=i<=0;};
-const next=(keepTab=false)=>{const q=queue(),i=currentIndex();if(i<0||i+1>=q.length)return false;const item=q[i+1];window.lhsOpenTrack?.(item.id,item.name,{keepTab:keepTab===true});return true;};
+const next=(keepTab=!document.body.classList.contains('adaptive-player'))=>{const q=queue(),i=currentIndex();if(i<0||i+1>=q.length)return false;const item=q[i+1];window.lhsOpenTrack?.(item.id,item.name,{keepTab:keepTab===true});return true;};
 const prev=()=>{const q=queue(),i=currentIndex();if(i<=0)return false;const item=q[i-1];window.lhsOpenTrack?.(item.id,item.name);return true;};
 el('prevTrackButton').addEventListener('click',prev);
 el('nextTrackButton').addEventListener('click',next);
-audio.addEventListener('error',()=>{if(audio.getAttribute('src')&&!panel.hidden)window.lhsPlaybackFailure?.('Audio playback error. Retry this track.');});audio.addEventListener('ended',()=>{if(el('autoNextEnabled').checked)next(!document.body.classList.contains('adaptive-player'));});
+audio.addEventListener('error',()=>{if(audio.getAttribute('src')&&!panel.hidden)window.lhsPlaybackFailure?.('Audio playback error. Retry this track.');});audio.addEventListener('ended',()=>{if(el('autoNextEnabled').checked)next();});
 window.setupNativeTrack=async(load,id,name,epoch,valid,sunoUrl)=>{
  if(!load){update();return;}
  const n=++serial;loading=true;
