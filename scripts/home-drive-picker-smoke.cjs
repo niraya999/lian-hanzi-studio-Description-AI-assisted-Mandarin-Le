@@ -59,6 +59,9 @@ const assert = require('node:assert/strict');
     await publicHome.getByRole('link',{name:'Explore Living Book'}).click();
     assert.equal(new URL(page.url()).hash,'#living-book');
     assert.equal(await publicHome.locator('#living-book article').count(),3);
+    for(const book of await publicHome.locator('#living-book figure').all()){
+      assert.ok(await book.evaluate(el=>el.querySelector('.ink-spine').getBoundingClientRect().right<=el.querySelector('.ink-cover').getBoundingClientRect().left),'Spine must sit to the left of the front cover');
+    }
     assert.equal(await publicHome.locator('#living-book a, #living-book button').count(),0,'Synopsis shelf must not expose reader actions');
     for (const image of await publicHome.locator('#living-book img').all()) {
       await image.scrollIntoViewIfNeeded();
