@@ -16,11 +16,11 @@ const assert = require('node:assert/strict');
       contentType: 'application/javascript',
       body: ''
     }));
-    await page.route('https://www.googleapis.com/drive/v3/**', route => route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ files: [] })
-    }));
+    let driveReads = 0;
+    await page.route('https://www.googleapis.com/drive/v3/**', route => {
+      driveReads++;
+      return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({files:[]})});
+    });
     await page.addInitScript(() => {
       window.__oauthRequests = [];
       window.__installMockGIS = () => {
@@ -40,12 +40,32 @@ const assert = require('node:assert/strict');
     assert.equal(await welcome.isVisible(), false);
     assert.equal(await page.locator('#studioTabs').isVisible(), false);
     assert.equal(await page.evaluate(() => window.__oauthRequests.length), 0, 'No automatic popup');
-    for (const width of [320, 390, 1440]) {
-      await page.setViewportSize({width,height:844});
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    for (const [width,height] of [[320,568],[390,844],[568,320],[844,390],[1440,900]]) {
+      await page.setViewportSize({width,height});
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Public page overflows at ${width}×${height}`);
+      assert.equal(await publicHome.getByRole('link',{name:'Member Area'}).isVisible(),true);
     }
     await page.setViewportSize({width:390,height:844});
-    assert.equal(await publicHome.getByRole('link',{name:'Explore Living Book'}).getAttribute('href'),'./living-book-engine/');
+    const heroStyle=await publicHome.locator('.ink-hero').evaluate(el=>getComputedStyle(el).backgroundImage);
+    assert.match(heroStyle,/ink-pass\.svg/);
+    const heroArt=await page.request.get(new URL(heroStyle.match(/url\("([^"]+)"\)/)[1]).href);
+    assert.equal(heroArt.ok(),true);
+    await publicHome.getByRole('link',{name:'Explore Living Book'}).click();
+    assert.equal(new URL(page.url()).hash,'#living-book');
+    assert.equal(await publicHome.locator('#living-book article').count(),3);
+    assert.equal(await publicHome.locator('#living-book a, #living-book button').count(),0,'Synopsis shelf must not expose reader actions');
+    for (const image of await publicHome.locator('#living-book img').all()) {
+      await image.scrollIntoViewIfNeeded();
+      assert.equal(await image.evaluate(async el=>{await el.decode();return el.naturalWidth>0}),true);
+    }
+    await publicHome.getByRole('navigation',{name:'Public collections'}).getByRole('link',{name:'Music'}).click();
+    assert.equal(new URL(page.url()).hash,'#music');
+    assert.equal(await publicHome.locator('#music a[href^="https://suno.com/album/"]').count(),4);
+    await publicHome.getByRole('navigation',{name:'Public collections'}).getByRole('link',{name:'Deity Library'}).click();
+    assert.equal(new URL(page.url()).hash,'#deity-library');
+    assert.match(await publicHome.getByRole('link',{name:'View original reference'}).getAttribute('href'),/^https:\/\/blog\.shenlun\.org\//);
+    assert.equal(await publicHome.locator('a[href*="drive.google"],a[href*="googleapis"]').count(),0);
+    assert.equal(driveReads,0,'Public catalogue must not read Drive');
     assert.equal(await publicHome.getByRole('link',{name:'Explore Mudra Studio'}).getAttribute('href'),'./mudra/');
     await page.locator('#lhsOpenMember').click();
     await welcome.waitFor();
