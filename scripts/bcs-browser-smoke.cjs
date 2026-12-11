@@ -15,13 +15,14 @@ const { runMusicTabSmoke } = require('./music-tab-browser-smoke.cjs');
   };
   try {
     traceContext = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    await traceContext.addInitScript(()=>{if(location.hostname==='127.0.0.1'||location.hostname==='localhost')sessionStorage.setItem('lhs.drive.session.v1',JSON.stringify({token:'fixture-read-only',expires:Date.now()+3600000,upload:false}))});
+    await traceContext.route('https://www.googleapis.com/drive/v3/**',route=>route.fulfill({json:{files:[],user:{emailAddress:'fixture@example.test'}}}));
     await traceContext.tracing.start({ screenshots: true, snapshots: true, sources: true });
     const page = await traceContext.newPage();
     diagnosticPage = page;
     attachDiagnostics(page);
     const errors = diagnostics.pageErrors;
-    await page.goto('http://127.0.0.1:8765/', { waitUntil: 'domcontentloaded' });
-    await page.locator('#lhsWelcomeGuest').click();
+    await page.goto('http://127.0.0.1:8765/#member', { waitUntil: 'domcontentloaded' });
     // Compare actual outer edges, including the desktop shell cap and mobile gutters.
     for (const [width,height] of [[320,740],[390,844],[844,390],[1024,768],[1665,900],[1920,1080]]) {
       await page.setViewportSize({width,height});
@@ -30,12 +31,12 @@ const { runMusicTabSmoke } = require('./music-tab-browser-smoke.cjs');
         return {hub:box('#hub'),header:box('#studioAutoHeader'),entry:box('#lhsDriveEntry'),overflow:document.documentElement.scrollWidth>innerWidth};
       });
       assert.deepEqual(boxes.header,boxes.hub,`Header must match Apps at ${width}px`);
-      assert.deepEqual(boxes.entry,boxes.hub,`Drive banner must match Apps at ${width}px`);
+      assert.equal(await page.locator('#lhsDriveEntry').isVisible(),false,'Connected members do not see the Drive prompt');
       assert.equal(boxes.overflow,false,`No horizontal overflow at ${width}px`);
     }
     await page.setViewportSize({width:390,height:844});
 
-    // Verify the actual Home gear Browse click handler runs on mobile, without Google OAuth.
+    // Verify the actual Home gear Browse click handler runs on mobile, with synthetic read-only authentication.
     await page.locator('#hub .hub-card-more').first().click();
     await page.locator('.hub-card-dialog').waitFor({ state: 'visible' }).catch(async error => {
       console.error('Home settings diagnostic:', JSON.stringify({ errors, state: await page.locator('#hub .hub-card-more').first().evaluate(el => ({ html: el.outerHTML, handler: typeof el.onclick, connected: el.isConnected })), dialogs: await page.locator('dialog').count() }));
@@ -45,7 +46,8 @@ const { runMusicTabSmoke } = require('./music-tab-browser-smoke.cjs');
     assert.equal(await page.locator('.hub-card-dialog').getByRole('button', { name: 'Apply to this device' }).isVisible(), true);
     assert.equal(await page.locator('.hub-card-dialog').getByRole('button', { name: 'Reset local image' }).isVisible(), true);
     await page.locator('.hub-card-dialog').getByRole('button', { name: 'Browse Google Drive' }).click();
-    await page.locator('.hub-card-dialog [role="status"]').getByText(/Google sign-in started|Google Identity Services is not ready|Drive picker opened|Drive browser unavailable|Opening Google Drive/).waitFor();
+    await page.locator('#driveLogoDialog').waitFor();
+    await page.locator('#closeDriveLogo').click();
     await page.locator('.hub-card-dialog').getByRole('button', { name: 'Close' }).click();
     await page.locator('nav [data-tab="bcs"]').click();
     await page.locator('#bcsGallery').waitFor();
@@ -89,8 +91,7 @@ const { runMusicTabSmoke } = require('./music-tab-browser-smoke.cjs');
     desktop.on('framenavigated', frame => {
       if (frame === desktop.mainFrame()) navigations.push(frame.url());
     });
-    await desktop.goto('http://127.0.0.1:8765/', { waitUntil: 'domcontentloaded' });
-    await desktop.locator('#lhsWelcomeGuest').click();
+    await desktop.goto('http://127.0.0.1:8765/#member', { waitUntil: 'domcontentloaded' });
     await desktop.locator('nav [data-tab="bcs"]').click();
     assert.equal(await desktop.locator('#bcs').isVisible(), true, 'Desktop BCS must be visible');
     assert.equal(await desktop.locator('#bcsGallery').isVisible(), true, 'Desktop deity gallery must be visible');
