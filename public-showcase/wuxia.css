@@ -79,3 +79,9 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
  #lhsPublic .ink-book figure{margin-bottom:12px}
 }
 @media(prefers-reduced-motion:no-preference){#lhsPublic .ink-cta,#lhsPublic .ink-albums a{transition:background-color .18s ease}}
+/* Keep all four destinations on one readable navigation row on narrow landscape phones. */
+@media(orientation:landscape) and (max-height:520px) and (min-width:568px) and (max-width:730px){
+ #lhsPublic .ink-header{grid-template-columns:minmax(0,1fr) auto}
+ #lhsPublic .ink-header nav{grid-column:1/-1;grid-row:2;justify-content:flex-start;column-gap:15px}
+}
+@media(max-width:360px){#lhsPublic .ink-header nav{column-gap:5px}}
