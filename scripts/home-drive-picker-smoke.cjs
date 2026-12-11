@@ -40,6 +40,8 @@ const assert = require('node:assert/strict');
     const publicHome = page.locator('#lhsPublic');
     const google = welcome.getByRole('button', { name: 'Sign in with Google' });
     await publicHome.waitFor();
+    assert.equal(await publicHome.locator('.ink-footer > span').textContent(),'Lian Universe');
+    assert.equal(await publicHome.locator('.lhs-public-brand').textContent(),'Lian Hanzi Studio');
     assert.equal(await welcome.isVisible(), false);
     assert.equal(await page.locator('#studioTabs').isVisible(), false);
     assert.equal(await page.evaluate(() => window.__oauthRequests.length), 0, 'No automatic popup');
