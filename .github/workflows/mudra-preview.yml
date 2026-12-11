@@ -29,13 +29,18 @@ jobs:
           for p in Path('mudra/data').glob('*.json'):
               json.loads(p.read_text())
           html=Path('mudra/index.html').read_text()
-          assert 'DI_MU_MUDRA_DRAFT_V0.1' in html
+          # References moved to Deity Library; the Studio links to that catalogue.
+          deity_gallery=Path('bcs/deity-gallery.js').read_text()
+          assert 'DI_MU_MUDRA_DRAFT_V0.1.json' in deity_gallery
+          assert Path('mudra/data/DI_MU_MUDRA_DRAFT_V0.1.json').is_file()
           assert 'OWNER REVIEW REQUIRED' in html
-          assert 'Mudra Library' in html and '3D Pose Workspace' in html and 'Mudra Studio' in html
+          assert 'Deity Library' in html and 'href="../?deity=library"' in html
+          assert '3D Pose Workspace' in html and 'Mudra Studio' in html
+          public_home=Path('index.html').read_text()
+          assert 'id="deity-library"' in public_home and "get('deity')==='library'" in public_home
           rig=json.loads(Path('mudra/data/master-hand-rig-v0.2.json').read_text())
           assert len(rig['sourceBoneHierarchy']['little'])==3
           assert Path('mudra/assets/hand-posable.glb.b64').stat().st_size > 400000
-          deity_gallery=Path('bcs/deity-gallery.js').read_text()
           assert "button('Mudra 3D'" in deity_gallery and "'/mudra/'" in deity_gallery
           print('Mudra prototype sources and reference data validated')
           PY
