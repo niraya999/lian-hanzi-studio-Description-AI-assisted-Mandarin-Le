@@ -113,6 +113,7 @@ html[data-lhs-view="public"] {color-scheme:light!important;}
  background:repeating-linear-gradient(95deg,#7543210d 0 1px,transparent 1px 5px),linear-gradient(135deg,#f5e4b9,#cbad78);
  border:4px double #614021;box-shadow:0 4px 15px #110b067d;
 }
+#lhsWelcome .ink-cover-label small{color:#56391f}
 #lhsWelcome .ink-cover-label>span{writing-mode:vertical-rl;font:400 clamp(28px,4.4vw,46px)/1.05 serif;letter-spacing:.12em}
 #lhsWelcome .ink-cover-stamp{color:#f9e3bc;border:3px double #edca95;background:#83392a;padding:4px 6px;font:1rem/1.08 serif;transform:rotate(-5deg)}
 #lhsWelcome .ink-binding{position:absolute;z-index:2;inset:10% auto 10% -2px;width:45px;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none}
