@@ -7,7 +7,7 @@ const savedKey='lhs.mudra.deity-drafts.v1';
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.MUDRA_CHROMIUM||undefined,args:['--no-sandbox','--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const ready=p=>p.waitForFunction(()=>window.__mudraTest?.rigSummary().hands===2,undefined,{timeout:60000});
- const home=async p=>{await p.goto(origin+'/',{waitUntil:'domcontentloaded'});const guest=p.locator('#lhsWelcomeGuest');if(await guest.isVisible())await guest.click()};
+ const home=p=>p.goto(origin+'/#member',{waitUntil:'domcontentloaded'});
  const edit=async(p,value)=>{
   await p.locator('#handSelect').selectOption('right');
   await p.locator('#fingerSelect').selectOption('index');
@@ -16,6 +16,8 @@ const savedKey='lhs.mudra.deity-drafts.v1';
  };
  async function context(opts){
   const c=await browser.newContext({...opts,serviceWorkers:'block'});
+  await c.addInitScript(()=>{if(location.hostname==='127.0.0.1'||location.hostname==='localhost')sessionStorage.setItem('lhs.drive.session.v1',JSON.stringify({token:'fixture-read-only',expires:Date.now()+3600000,upload:false}))});
+  await c.route('https://www.googleapis.com/drive/v3/**',route=>route.fulfill({json:{files:[],user:{emailAddress:'fixture@example.test'}}}));
     if(process.env.MUDRA_BVH_PATH)await c.route('https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.8/build/index.module.js',r=>r.fulfill({path:process.env.MUDRA_BVH_PATH,contentType:'text/javascript',headers:{'access-control-allow-origin':'*'}}));
   if(three)await c.route('https://cdn.jsdelivr.net/npm/three@0.180.0/**',r=>r.fulfill({path:three+new URL(r.request().url()).pathname.split('@0.180.0')[1],contentType:'text/javascript',headers:{'access-control-allow-origin':'*'}}));
   return c;
