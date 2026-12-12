@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Palm Atlas</title>
+  <link rel="stylesheet" href="./atlas.css?v=1">
+  <script src="./lines.js?v=1" defer></script>
+  <script src="./atlas.js?v=1" defer></script>
+</head>
+<body>
+<main>
+  <div class="intro"><span>掌紋圖譜</span><h1>Palm Atlas</h1><p>Frame an upright palm, fingers up and wrist visible. Use even light.</p></div>
+  <div class="controls">
+    <label class="field">Hand <select id="hand"><option value="right">Right palm</option><option value="left">Left palm</option></select></label>
+    <button type="button" id="take" class="action primary" aria-label="Take palm photo" title="Take palm photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+    <button type="button" id="pick" class="action" aria-label="Choose palm photo" title="Choose palm photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM4 17l5-5 3 3 3-5 5 7"/><circle cx="8" cy="9" r="1"/></svg></button>
+    <input id="camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
+    <input id="gallery" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+    <button type="button" id="discard" class="action" aria-label="Remove photo" title="Remove photo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 14h10l1-14m-8 4v6m4-6v6"/></svg></button>
+  </div>
+  <div class="layout">
+    <div class="workspace">
+      <div id="empty" class="empty">
+        <svg viewBox="0 0 180 174" role="img" aria-label="Keep the palm centered, fingers up"><path class="frame" d="M25 48V27h22m87 0h22v21m0 78v21h-22m-87 0H25v-21"/><path class="hand" d="M72 154v-19c-6-10-15-18-20-29l-11-24c-3-8 5-11 10-6l14 15V50c0-7 8-9 10-1l4 27V30c0-8 9-9 10-1l2 47 5-51c1-7 10-7 10 1l-2 52 8-34c2-8 10-6 10 1l-6 48c-1 14-7 25-15 40v21"/><path class="creases" d="M70 91q18 8 41-2M69 104q20-5 38 8M76 100q-6 13 6 28"/></svg>
+        <p>Take a photo or choose one</p>
+      </div>
+      <div id="photo" hidden><div id="stage" class="stage"><canvas id="image" aria-label="Local palm photo"></canvas><svg id="markers" role="group" aria-label="Palm line editor"></svg></div></div>
+      <p id="status" class="status" role="status" aria-live="polite">Nothing is uploaded or saved.</p>
+    </div>
+    <section class="reading" aria-labelledby="linesTitle"><h2 id="linesTitle">Palm lines</h2>
+      <div class="lines" role="group" aria-label="Choose a line">
+        <button type="button" data-line="heart" aria-pressed="true"><span class="dot heart"></span>Heart</button>
+        <button type="button" data-line="head" aria-pressed="false"><span class="dot head"></span>Head</button>
+        <button type="button" data-line="life" aria-pressed="false"><span class="dot life"></span>Life</button>
+      </div>
+      <div class="note"><h3 id="lineTitle">Heart line</h3><p id="location">The upper crease beneath the fingers.</p><p id="meaning">In palmistry, this line is traditionally associated with emotions and relationships.</p></div>
+      <div id="edit" class="controls editing" hidden>
+        <button type="button" id="suggest" class="action" aria-label="Find line suggestions" title="Find line suggestions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 15v6m-3-3h6"/></svg></button>
+        <button type="button" id="manual" class="action" aria-label="Trace selected line manually" title="Trace selected line manually" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l-1 4 4-1L20 7l-3-3zM14 7l3 3"/></svg></button>
+        <button type="button" id="undo" class="action" aria-label="Undo last point" title="Undo last point" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l-5 5 5 5m-5-5h10a5 5 0 0 1 0 10"/></svg></button>
+        <button type="button" id="done" class="action" aria-label="Finish manual trace" title="Finish manual trace" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg></button>
+      </div>
+      <p class="foot">Traditional symbolism only. Palm lines do not determine personality, health, or lifespan.</p>
+    </section>
+  </div>
+</main>
+</body>
+</html>
