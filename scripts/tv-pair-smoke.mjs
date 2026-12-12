@@ -5,7 +5,7 @@ import {resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {pathToFileURL} from 'node:url';
 import {worker} from '../member-session/worker.mjs';
-const {chromium}=await import(pathToFileURL(process.env.PLAYWRIGHT_PATH).href);
+const {chromium}=process.env.PLAYWRIGHT_PATH ? await import(pathToFileURL(process.env.PLAYWRIGHT_PATH).href) : await import('playwright');
 const sql=new DatabaseSync(':memory:');
 for(const name of ['0001_member_sessions','0002_pilot_identity','0003_tv_pairing']) sql.exec(readFileSync(new URL('../member-session/migrations/'+name+'.sql',import.meta.url),'utf8'));
 const db={prepare(query){return{bind(...args){return{

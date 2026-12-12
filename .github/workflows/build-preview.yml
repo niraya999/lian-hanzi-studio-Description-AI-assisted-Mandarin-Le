@@ -86,6 +86,7 @@ jobs:
           node tests/mandarin-voice-browser.mjs
           node scripts/recording-browser-smoke.cjs
           MEMBER_SMOKE_ORIGIN=http://127.0.0.1:8765/ node scripts/member-session-browser.cjs
+          node scripts/tv-pair-smoke.mjs
       - name: Upload mobile browser screenshot
         if: always()
         uses: actions/upload-artifact@v4
@@ -104,6 +105,8 @@ jobs:
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
           mkdir -p dist
           cp index.html member-session-ui.js mandarin-voice.js word-of-the-day.js verified-words.js sw.js manifest.webmanifest icon.svg landscape.svg audio-recording-ui.js audio-recording-engine.mjs audio-capture.worklet.js mp3-encoder.worker.js dist/
+          cp tv-member-entry.js dist/
+          cp -R tv-member dist/
           mkdir -p dist/vendor/audio
           cp vendor/audio/lamejs.iife.js vendor/audio/LGPL-3.0.txt dist/vendor/audio/
           mkdir -p dist/bcs
