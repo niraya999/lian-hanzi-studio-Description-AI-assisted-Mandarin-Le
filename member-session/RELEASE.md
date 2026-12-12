@@ -17,3 +17,7 @@ Set PILOT_ENABLED=0 and purge stored pilot sessions before any subsequent re-ena
 ## Local tests
 
 Node 24+, `npm ci` then `npm test` from this folder. Root browser smoke `scripts/member-session-browser.cjs` runs against the existing LHS app served on port 8766 and uses mocked Google/session API, not the owner's credentials.
+
+## First Worker deployment
+
+Deploy the reviewed session backend from this branch with the pilot switch still OFF. After the deployment check, disable automatic builds again. This checkpoint does not publish the Member Area frontend.
