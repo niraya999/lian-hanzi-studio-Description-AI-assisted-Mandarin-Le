@@ -72,6 +72,11 @@ jobs:
         run: |
           node --test tests/audio-recording-engine.test.mjs
           python3 -m unittest discover -s tests -p 'test_*.py'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate remembered member sessions
+        run: npm --prefix member-session ci && npm --prefix member-session test
       - name: Browser smoke test (mobile viewport)
         run: |
           npm install --no-save playwright@1.65.2
@@ -80,6 +85,7 @@ jobs:
           node scripts/bcs-browser-smoke.cjs
           node tests/mandarin-voice-browser.mjs
           node scripts/recording-browser-smoke.cjs
+          MEMBER_SMOKE_ORIGIN=http://127.0.0.1:8765/ node scripts/member-session-browser.cjs
       - name: Upload mobile browser screenshot
         if: always()
         uses: actions/upload-artifact@v4
@@ -97,7 +103,7 @@ jobs:
           export SOURCE_SHA="$(git rev-parse HEAD)"
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
           mkdir -p dist
-          cp index.html mandarin-voice.js word-of-the-day.js verified-words.js sw.js manifest.webmanifest icon.svg landscape.svg audio-recording-ui.js audio-recording-engine.mjs audio-capture.worklet.js mp3-encoder.worker.js dist/
+          cp index.html member-session-ui.js mandarin-voice.js word-of-the-day.js verified-words.js sw.js manifest.webmanifest icon.svg landscape.svg audio-recording-ui.js audio-recording-engine.mjs audio-capture.worklet.js mp3-encoder.worker.js dist/
           mkdir -p dist/vendor/audio
           cp vendor/audio/lamejs.iife.js vendor/audio/LGPL-3.0.txt dist/vendor/audio/
           mkdir -p dist/bcs

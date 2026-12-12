@@ -15,7 +15,7 @@ jobs:
           mkdir -p dist/bcs dist/lcf
           cp bcs/bcs-native.js bcs/deity-gallery.js dist/bcs/
           cp lcf/index.html lcf/app.js lcf/style.css lcf/articles.json dist/lcf/
-          cp index.html mandarin-voice.js word-of-the-day.js verified-words.js home-card-images.js home-menu-config.json sw.js manifest.webmanifest icon.svg landscape.svg CNAME audio-recording-ui.js audio-recording-engine.mjs audio-capture.worklet.js mp3-encoder.worker.js dist/
+          cp index.html member-session-ui.js mandarin-voice.js word-of-the-day.js verified-words.js home-card-images.js home-menu-config.json sw.js manifest.webmanifest icon.svg landscape.svg CNAME audio-recording-ui.js audio-recording-engine.mjs audio-capture.worklet.js mp3-encoder.worker.js dist/
           mkdir -p dist/vendor/audio
           cp vendor/audio/lamejs.iife.js vendor/audio/LGPL-3.0.txt dist/vendor/audio/
           python3 scripts/stamp-build.py --html dist/index.html --commit "$(git rev-parse HEAD)" --date "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
