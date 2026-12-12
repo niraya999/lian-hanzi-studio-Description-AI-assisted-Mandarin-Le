@@ -5,9 +5,15 @@
   const incoming=params.get('pair');
   const base='/api/member-session/tv/';
   let active=null, poll=null, revision=0, busy=false;
+  async function fetchWithin(url, options, ms) {
+    const controller=typeof AbortController==='function'?new AbortController():null;
+    const timer=controller?setTimeout(()=>controller.abort(),ms):null;
+    try { return await fetch(url,controller?{...options,signal:controller.signal}:options); }
+    finally { if(timer!==null)clearTimeout(timer); }
+  }
   const post=async (route,data={})=>{
-    const r=await fetch(base+route,{method:'POST',credentials:'same-origin',cache:'no-store',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(8000)});
+    const r=await fetchWithin(base+route,{method:'POST',credentials:'same-origin',cache:'no-store',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(data)},8000);
     return {ok:r.ok,status:r.status,data:await r.json()};
   };
   function reset(text=''){

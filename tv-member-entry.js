@@ -1,6 +1,12 @@
 (() => {
   'use strict';
   const pilot=new URLSearchParams(location.search).get('tvMember')==='1'||/Android TV|GoogleTV|Smart-TV| AFT[A-Z]/i.test(navigator.userAgent);
+  async function fetchWithin(url, options, ms) {
+    const controller=typeof AbortController==='function'?new AbortController():null;
+    const timer=controller?setTimeout(()=>controller.abort(),ms):null;
+    try { return await fetch(url,controller?{...options,signal:controller.signal}:options); }
+    finally { if(timer!==null)clearTimeout(timer); }
+  }
   function setup(){
     const login=document.getElementById('lhsTvPair');
     const download=document.getElementById('lhsTvInstall');
@@ -12,7 +18,7 @@
       if(location.hash!=='#member')return;
       if(!pilot&&!window.lhsMemberSession?.active())return;
       try{
-        const res=await fetch('/api/member-session/tv/status',{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(5000)});
+        const res=await fetchWithin('/api/member-session/tv/status',{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'},5000);
         if(!res.ok||current!==seq)return;
         const r=await res.json();if(current!==seq)return;
         login.hidden=!(pilot&&r.ready&&!r.paired);
