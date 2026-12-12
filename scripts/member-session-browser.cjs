@@ -38,6 +38,8 @@ const assert=require('node:assert/strict');
   const google=page.locator('#lhsRememberGoogle button');
   await legacy.waitFor({state:'visible'});
   assert.equal(await google.count(),0);
+  // The GIS script is async. Wait for the test double just as a ready provider would be required.
+  await page.waitForFunction(()=>typeof window.google?.accounts?.id?.renderButton==='function');
   await page.locator('#lhsRememberDevice').click();
   await google.waitFor({state:'visible'});
   assert.equal(await legacy.isVisible(),false,'Only one Google button in portrait');
@@ -63,6 +65,19 @@ const assert=require('node:assert/strict');
   await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('html[data-lhs-view="login"]').waitFor();
   assert.equal(await page.locator('#lhsRememberPanel').isVisible(),false);
+  // A valid TV session must restore even when WebView lacks AbortSignal.timeout.
+  await page.close();
+  await context.addInitScript(()=>{delete AbortSignal.timeout;});
+  valid=true;
+  page=await context.newPage();
+  await page.goto(root+'?tvMember=1#member',{waitUntil:'domcontentloaded'});
+  assert.equal(await page.evaluate(()=>typeof AbortSignal.timeout),'undefined');
+  await page.locator('html[data-lhs-view="member"]').waitFor();
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.locator('html[data-lhs-view="member"]').waitFor();
+  await page.locator('#lhsEndMemberSession').evaluate(el=>el.click());
+  await page.locator('html[data-lhs-view="login"]').waitFor();
+  console.log('PASS: TV session restores and signs out on legacy WebView.');
   console.log('PASS: mobile public unchanged, opt-in, reopen member without Drive, logout and reload.');
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});
