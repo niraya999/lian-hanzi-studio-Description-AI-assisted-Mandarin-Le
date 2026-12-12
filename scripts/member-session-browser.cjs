@@ -1,0 +1,54 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
+ try{
+  const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'allow'});
+  let enabled=false, valid=false, driveProbes=0, authChecks=0;
+  await context.route('https://accounts.google.com/gsi/client',route=>route.fulfill({status:200,contentType:'application/javascript',body:`
+   window.google={accounts:{id:{
+    initialize(cfg){window.testMemberCallback=cfg.callback;},
+    renderButton(el){const b=document.createElement('button');b.textContent='Mock Google';b.onclick=()=>window.testMemberCallback({credential:'fixture'});el.append(b);},
+    disableAutoSelect(){}
+   },oauth2:{initTokenClient(){return{requestAccessToken(){window.testDriveRequested=true;}};}}}};
+  `}));
+  await context.route('https://www.googleapis.com/drive/**',route=>{driveProbes++;return route.fulfill({json:{files:[]}})});
+  await context.route('**/api/member-session*',route=>{
+    const {pathname}=new URL(route.request().url());
+    assert.equal(route.request().method(),'POST');
+    authChecks++;
+    const json=o=>route.fulfill({json:o,headers:{'Cache-Control':'no-store'}});
+    if(pathname.endsWith('/challenge')) return json({nonce:'fixture',clientId:'fixture'});
+    if(pathname.endsWith('/login')){assert.equal(route.request().postDataJSON().remember,true);valid=true;}
+    if(pathname.endsWith('/logout'))valid=false;
+    return json({ready:enabled,authenticated:valid,expires:valid?Math.floor(Date.now()/1000)+2592000:null});
+  });
+  const root='http://127.0.0.1:8766/';
+  let page=await context.newPage();
+  await page.goto(root,{waitUntil:'domcontentloaded'});
+  await page.locator('html[data-lhs-view="public"]').waitFor();
+  assert.equal(authChecks,0);
+  await page.goto(root+'#member',{waitUntil:'domcontentloaded'});
+  await page.locator('html[data-lhs-view="login"]').waitFor();
+  assert.equal(await page.locator('#lhsRememberPanel').isVisible(),false);
+  enabled=true;
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.locator('#lhsRememberPanel').waitFor();
+  await page.locator('#lhsRememberDevice').check();
+  await page.getByRole('button',{name:'Mock Google'}).click();
+  await page.locator('html[data-lhs-view="member"]').waitFor();
+  assert.equal(driveProbes,0);
+  await page.close();
+  page=await context.newPage();
+  await page.goto(root+'#member',{waitUntil:'domcontentloaded'});
+  await page.locator('html[data-lhs-view="member"]').waitFor();
+  assert.equal(await page.evaluate(()=>Boolean(sessionStorage.getItem('lhs.drive.session.v1'))),false);
+  assert.equal(driveProbes,0);
+  await page.locator('#lhsEndMemberSession').evaluate(el=>el.click());
+  await page.locator('html[data-lhs-view="login"]').waitFor();
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.locator('html[data-lhs-view="login"]').waitFor();
+  await page.locator('#lhsRememberPanel').waitFor();
+  console.log('PASS: mobile public unchanged, opt-in, reopen member without Drive, logout and reload.');
+ }finally{await browser.close();}
+})().catch(err=>{console.error(err);process.exitCode=1;});
