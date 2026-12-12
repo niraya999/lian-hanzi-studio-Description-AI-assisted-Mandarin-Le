@@ -65,9 +65,13 @@ try{
   await approver.getByRole('button',{name:'Mock Google approve'}).click();
   await approver.getByText('TV approved.').waitFor();
   await receiver.waitForURL('**/?tvMember=1#member');
-  await receiver.getByRole('link',{name:'Install LHS TV'}).waitFor();
+  const install=receiver.getByRole('link',{name:'Install LHS TV'});
+  await install.waitFor();
+  await install.click();
+  await receiver.getByText('APK ready. Press the download icon again to save it.',{exact:true}).waitFor();
+  assert.match(await install.getAttribute('href'),/^blob:/);
   const downloadEvent=receiver.waitForEvent('download');
-  await receiver.getByRole('link',{name:'Install LHS TV'}).click();
+  await install.click();
   const file=await downloadEvent;
   assert.equal(file.suggestedFilename(),'LHS-TV-Member-Pilot.apk');
   assert.equal(readFileSync(await file.path(),'utf8'),'fake APK for testing');
