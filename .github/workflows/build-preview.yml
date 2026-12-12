@@ -72,6 +72,11 @@ jobs:
         run: |
           node --test tests/audio-recording-engine.test.mjs
           python3 -m unittest discover -s tests -p 'test_*.py'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate remembered member sessions
+        run: npm --prefix member-session ci && npm --prefix member-session test
       - name: Browser smoke test (mobile viewport)
         run: |
           npm install --no-save playwright@1.65.2
@@ -80,6 +85,7 @@ jobs:
           node scripts/bcs-browser-smoke.cjs
           node tests/mandarin-voice-browser.mjs
           node scripts/recording-browser-smoke.cjs
+          MEMBER_SMOKE_ORIGIN=http://127.0.0.1:8765/ node scripts/member-session-browser.cjs
       - name: Upload mobile browser screenshot
         if: always()
         uses: actions/upload-artifact@v4

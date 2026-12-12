@@ -42,7 +42,7 @@ export function worker(verify=verifyGoogle, now=()=>Math.floor(Date.now()/1000))
     async fetch(req,env) {
       const u=new URL(req.url);
       if (u.origin !== env.MEMBER_ORIGIN || ![BASE,BASE+'/challenge',BASE+'/login',BASE+'/logout'].includes(u.pathname)) return reply(404,{ready:false});
-      const configured=!!(env.MEMBER_SESSIONS && /^[A-Za-z0-9-]+\.apps\.googleusercontent\.com$/.test(env.GOOGLE_CLIENT_ID||'') && env.PILOT_EMAIL && env.PILOT_HOSTED_DOMAIN && env.PILOT_GOOGLE_SUB);
+      const configured=!!(env.MEMBER_SESSIONS && /^[A-Za-z0-9-]+\.apps\.googleusercontent\.com$/.test(env.GOOGLE_CLIENT_ID||'') && env.PILOT_EMAIL && env.PILOT_HOSTED_DOMAIN);
       if (!configured) return reply(503,{ready:false});
       const {MEMBER_SESSIONS:db}=env;
       const s=now();
@@ -54,7 +54,9 @@ export function worker(verify=verifyGoogle, now=()=>Math.floor(Date.now()/1000))
         if (!data || Array.isArray(data) || typeof data!=='object') return reply(400,{error:'REQUEST'});
         if (u.pathname===BASE) {
           const key=cookie(req,SID);
-          const session=key && await db.prepare('SELECT expires FROM sessions WHERE digest=? AND subject=? AND expires>?').bind(await digest(key),env.PILOT_GOOGLE_SUB,s).first();
+          const session=env.PILOT_ENABLED==='1' && key && await db.prepare(
+            'SELECT sessions.expires FROM sessions JOIN pilot_identities ON sessions.subject=pilot_identities.subject WHERE sessions.digest=? AND pilot_identities.email=? AND sessions.expires>?'
+          ).bind(await digest(key),env.PILOT_EMAIL,s).first();
           return reply(200,{ready:env.PILOT_ENABLED==='1',authenticated:env.PILOT_ENABLED==='1'&&!!session,expires:env.PILOT_ENABLED==='1'&&session?session.expires:null});
         }
         if (u.pathname===BASE+'/logout') {
@@ -64,6 +66,15 @@ export function worker(verify=verifyGoogle, now=()=>Math.floor(Date.now()/1000))
           return reply(200,{authenticated:false},[setCookie(SID,'',0),setCookie(CID,'',0)]);
         }
         if (env.PILOT_ENABLED!=='1') return reply(404,{ready:false});
+        if (u.pathname===BASE+'/challenge' || u.pathname===BASE+'/login') {
+          // Key is scoped to a one-minute window and mixed with a deployment-only secret.
+          const ip=req.headers.get('CF-Connecting-IP');
+          if (!ip || !env.LIMIT_SALT) return reply(503,{error:'UNAVAILABLE'});
+          const expires=Math.floor(s/60)*60+60;
+          const bucket=await digest(env.LIMIT_SALT+'|'+ip+'|'+expires);
+          const hit=await db.prepare('INSERT INTO request_limits VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 WHERE attempts<10').bind(bucket,expires).run();
+          if(hit.meta.changes!==1) return reply(429,{error:'RETRY_LATER'});
+        }
         if (u.pathname===BASE+'/challenge') {
           const old=cookie(req,CID);
           if(old) await db.prepare('DELETE FROM challenges WHERE digest=?').bind(await digest(old)).run();
@@ -79,9 +90,13 @@ export function worker(verify=verifyGoogle, now=()=>Math.floor(Date.now()/1000))
         if (!pending) return reply(401,{error:'SIGN_IN'});
         let identity;
         try {identity=await verify(data.credential,env.GOOGLE_CLIENT_ID);} catch {return reply(401,{error:'SIGN_IN'});}
-        if (identity.nonce!==pending.nonce || identity.email_verified!==true || identity.hd!==env.PILOT_HOSTED_DOMAIN || identity.email!==env.PILOT_EMAIL || identity.sub!==env.PILOT_GOOGLE_SUB) return reply(403,{error:'NOT_ALLOWED'});
+        if (identity.nonce!==pending.nonce || identity.email_verified!==true || identity.hd!==env.PILOT_HOSTED_DOMAIN || identity.email!==env.PILOT_EMAIL || !/^[0-9]{1,30}$/.test(identity.sub||'')) return reply(403,{error:'NOT_ALLOWED'});
         const consumed=await db.prepare('DELETE FROM challenges WHERE digest=? AND expires>?').bind(key,s).run();
         if (consumed.meta.changes!==1) return reply(401,{error:'SIGN_IN'});
+        // Pin the stable Google account ID only after verifying the pre-approved Workspace address.
+        await db.prepare('INSERT OR IGNORE INTO pilot_identities VALUES (?,?)').bind(env.PILOT_EMAIL,identity.sub).run();
+        const bound=await db.prepare('SELECT subject FROM pilot_identities WHERE email=?').bind(env.PILOT_EMAIL).first();
+        if (bound?.subject!==identity.sub) return reply(403,{error:'NOT_ALLOWED'});
         const prior=cookie(req,SID);
         if (prior) await db.prepare('DELETE FROM sessions WHERE digest=?').bind(await digest(prior)).run();
         const session=random(), expires=s+THIRTY_DAYS;
@@ -91,7 +106,7 @@ export function worker(verify=verifyGoogle, now=()=>Math.floor(Date.now()/1000))
     },
     async scheduled(_event,env) {
       const s=now(),db=env.MEMBER_SESSIONS;
-      if(db) await db.batch([db.prepare('DELETE FROM challenges WHERE expires<=?').bind(s),db.prepare('DELETE FROM sessions WHERE expires<=?').bind(s)]);
+      if(db) await db.batch([db.prepare('DELETE FROM challenges WHERE expires<=?').bind(s),db.prepare('DELETE FROM sessions WHERE expires<=?').bind(s),db.prepare('DELETE FROM request_limits WHERE expires<=?').bind(s)]);
     }
   };
 }

@@ -8,17 +8,17 @@ const origin='https://lhs.installindonesia.org', path='/api/member-session';
 const sid='__Host-lhs-member', cid='__Host-lhs-member-challenge';
 function system(){
   const sql=new DatabaseSync(':memory:');
-  sql.exec(readFileSync(new URL('./migrations/0001_member_sessions.sql',import.meta.url),'utf8'));
+  for(const name of ['0001_member_sessions','0002_pilot_identity']) sql.exec(readFileSync(new URL('./migrations/'+name+'.sql',import.meta.url),'utf8'));
   const db={prepare(query){return{bind(...args){return{
     async first(){return sql.prepare(query).get(...args)??null;},
     async run(){return{meta:{changes:sql.prepare(query).run(...args).changes}};}
   };}};},async batch(stmts){for(const stmt of stmts) await stmt.run();}};
-  const env={MEMBER_ORIGIN:origin,GOOGLE_CLIENT_ID:'test.apps.googleusercontent.com',PILOT_HOSTED_DOMAIN:'example.com',PILOT_EMAIL:'owner@example.com',PILOT_GOOGLE_SUB:'1234',PILOT_ENABLED:'1',MEMBER_SESSIONS:db};
+  const env={MEMBER_ORIGIN:origin,GOOGLE_CLIENT_ID:'test.apps.googleusercontent.com',PILOT_HOSTED_DOMAIN:'example.com',PILOT_EMAIL:'owner@example.com',LIMIT_SALT:'fixture-only',PILOT_GOOGLE_SUB:'1234',PILOT_ENABLED:'1',MEMBER_SESSIONS:db};
   let now=1797033600, jwt=null;
   const clock=()=>now;
   const verify=async(credential,audience)=>{if(credential!=='mock-id-token'||audience!==env.GOOGLE_CLIENT_ID||!jwt)throw Error('invalid Google token');return jwt;};
   let app=worker(verify,clock);
-  const request=(route='',{method='POST',cookies='',data={},from=origin}={})=>app.fetch(new Request(origin+path+route,{method,headers:{cookie:cookies,...(method==='POST'?{origin:from,'content-type':'application/json'}:{})},...(method==='POST'?{body:JSON.stringify(data)}:{})}),env);
+  const request=(route='',{method='POST',cookies='',data={},from=origin}={})=>app.fetch(new Request(origin+path+route,{method,headers:{cookie:cookies,'CF-Connecting-IP':'192.0.2.1',...(method==='POST'?{origin:from,'content-type':'application/json'}:{})},...(method==='POST'?{body:JSON.stringify(data)}:{})}),env);
   async function challenge(){
     const c=await request('/challenge',{method:'POST'}), cookies=c.headers.getSetCookie()[0].split(';')[0], x=await c.json();
     jwt={nonce:x.nonce,hd:env.PILOT_HOSTED_DOMAIN,email:env.PILOT_EMAIL,email_verified:true,sub:env.PILOT_GOOGLE_SUB};
@@ -44,7 +44,7 @@ test('Google session survives worker recreation, expires exactly 30 days, httpOn
   assert.equal((await (await s.request('',{cookies:key})).json()).authenticated,false);
 });
 test('blocks wrong Google identities, invalid signature result, missing opt-in, and cross-origin actions',async()=>{
-  for(const claims of [{sub:'9999'},{hd:'other.com'},{email:'other@example.com'},{email_verified:false},{nonce:'other'}]){
+  for(const claims of [{sub:'not-numeric'},{hd:'other.com'},{email:'other@example.com'},{email_verified:false},{nonce:'other'}]){
     const s=system(), {cookies}=await s.challenge();
     s.setClaims(claims);
     assert.equal((await s.login(cookies)).status,403);
@@ -96,4 +96,16 @@ test('real verifier checks cryptographic signature, Google issuer, audience and 
   await assert.rejects(verify(await sign({iss:'https://other.example'}),audience));
   await assert.rejects(verify(await sign({exp:1}),audience));
   await assert.rejects(googleVerifier(other)(await sign(),audience));
+});
+
+test('verified first sign-in pins the stable Google subject and throttles further challenge requests',async()=>{
+  const s=system(), c=await s.challenge();
+  assert.equal((await s.login(c.cookies)).status,200);
+  assert.equal(s.sql.prepare('SELECT subject FROM pilot_identities').get().subject,'1234');
+  const d=await s.challenge();s.setClaims({sub:'9999'});
+  assert.equal((await s.login(d.cookies)).status,403);
+  assert.equal(s.sql.prepare('SELECT subject FROM pilot_identities').get().subject,'1234');
+  for(let i=0;i<6;i++) assert.equal((await s.request('/challenge')).status,200);
+  assert.equal((await s.request('/challenge')).status,429);
+  assert.equal(s.sql.prepare('SELECT count(*) n FROM sessions').get().n,1);
 });
