@@ -1,6 +1,7 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 (async()=>{
+ const tvRemote=require('node:fs').readFileSync('android-tv/assets/remote.js','utf8');
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
  try{
   const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'allow'});
@@ -78,6 +79,40 @@ const assert=require('node:assert/strict');
   await page.locator('#lhsEndMemberSession').evaluate(el=>el.click());
   await page.locator('html[data-lhs-view="login"]').waitFor();
   console.log('PASS: TV session restores and signs out on legacy WebView.');
+  valid=true;
+  await page.setViewportSize({width:1280,height:720});
+  await page.goto(root+'?tvMember=1#member',{waitUntil:'domcontentloaded'});
+  await page.locator('html[data-lhs-view="member"][data-lhs-tv-nav="1"]').waitFor();
+  await page.addScriptTag({content:tvRemote});
+  const nav=page.locator('#studioTabs');
+  assert.equal(await nav.evaluate(el=>getComputedStyle(el).position),'sticky');
+  assert.ok((await nav.boundingBox()).y<130,'TV nav is near the top');
+  assert.equal(await nav.getByRole('link',{name:'Eduverse'}).count(),0);
+  const home=nav.getByRole('button',{name:'Home'});
+  await home.focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('aria-label')),'Living Book');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('aria-label')),'Music');
+  await page.keyboard.press('Enter');
+  await page.locator('#player:not([hidden])').waitFor();
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(()=>!!document.activeElement.closest('#player')),true,'Down enters Music controls');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('aria-label')),'Music');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
+  await page.locator('#hub:not([hidden])').waitFor();
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(root+'#member',{waitUntil:'domcontentloaded'});
+  // Remove the TV query via a full page navigation, not a section change.
+  await page.locator('html[data-lhs-view="member"]:not([data-lhs-tv-nav])').waitFor();
+  assert.equal(await nav.evaluate(el=>getComputedStyle(el).position),'fixed');
+  assert.equal(await nav.getByRole('link',{name:'Eduverse'}).count(),1);
+  console.log('PASS: TV remote uses top menu; regular phone keeps bottom navigation.');
   console.log('PASS: mobile public unchanged, opt-in, reopen member without Drive, logout and reload.');
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});
