@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>TV remote smoke</title>
+<main id="lhsPublic">
+  <a id="lhsOpenMember" href="#member">Member</a>
+  <section id="music">
+    <button id="before">Browse</button><button id="after">Play</button>
+    <a id="foreign" href="https://example.org">Outside</a>
+  </section>
+  <section id="living-book"><button id="preview">Read sample</button></section>
+  <dialog id="detail"><button id="close">Close</button></dialog>
+</main>
+<output id="result">PENDING</output>
+<script src="../assets/remote.js"></script>
+<script>
+try {
+  history.replaceState(null,'','#music');
+  const a=document.querySelector('#before'), b=document.querySelector('#after');
+  function assert(ok,label){if(!ok)throw Error(label)}
+  lhsTvFocus();
+  assert(document.activeElement===a,'first control');
+  a.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+  assert(document.activeElement===b,'right moves focus');
+  let ev=new MouseEvent('click',{bubbles:true,cancelable:true});
+  assert(!document.querySelector('#foreign').dispatchEvent(ev),'outside link blocked');
+  assert(getComputedStyle(document.querySelector('#lhsOpenMember')).display==='none','member entry hidden');
+  history.replaceState(null,'','#living-book');
+  lhsTvFocus();
+  assert(document.activeElement.id==='preview','book section');
+  detail.showModal();
+  lhsTvFocus();
+  assert(document.activeElement.id==='close','dialog focus');
+  assert(lhsTvCloseDialog()&&!detail.open,'Back closes dialog');
+  document.querySelector('#result').textContent='PASS TV controls';
+} catch(e) { document.querySelector('#result').textContent='FAIL '+e.message; }
+</script></html>
