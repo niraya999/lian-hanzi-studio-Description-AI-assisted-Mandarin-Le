@@ -13,7 +13,7 @@ const assert=require('node:assert/strict');
    },oauth2:{initTokenClient(){return{requestAccessToken(){window.testDriveRequested=true;}};}}}};
   `}));
   await context.route('https://www.googleapis.com/drive/**',route=>{driveProbes++;return route.fulfill({json:{files:[]}})});
-  await context.route('**/api/member-session*',route=>{
+  await context.route(url=>url.pathname==='/api/member-session'||url.pathname.startsWith('/api/member-session/'),route=>{
     const {pathname}=new URL(route.request().url());
     assert.equal(route.request().method(),'POST');
     authChecks++;
