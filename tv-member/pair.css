@@ -1,0 +1,15 @@
+:root{color-scheme:dark;font:1.05rem/1.5 system-ui,sans-serif;background:#151929;color:#fff0ce}
+body{margin:0;padding:clamp(1rem,4vw,3rem)}
+.book{border:1px solid #c19562;box-shadow:0 15px 45px #0007,inset 0 0 0 6px #181e2d;margin:auto;max-width:41rem;padding:clamp(1rem,4vw,2.5rem);border-radius:.7rem;background:linear-gradient(140deg,#2d3650,#1d2537);text-align:center}
+.stamp{display:inline-block;border:1px solid #d1a36c;border-radius:4px;background:#733a34;color:#ffe4b7;padding:.25rem .9rem;letter-spacing:.18em}
+h1{font:3.1rem/1.1 Georgia,serif;margin:.2em 0}
+h2{font:1.5rem/1.1 Georgia,serif}
+button,input{background:#72392f;color:#fff1d4;border:1px solid #d1a36c;border-radius:.45rem;padding:.55rem .95rem;font:inherit;min-height:48px;box-sizing:border-box}
+button:disabled{opacity:.55}input{background:#111722;width:8rem;margin:.2rem .4rem}
+label{display:block}
+a{color:#ffdb91;text-underline-offset:.18em}
+:focus-visible{outline:3px solid #ffd376;outline-offset:4px}
+#qr{display:block;width:min(248px,100%);height:auto;margin:1rem auto .4rem;border:7px solid #fff}
+#code{font-size:2.1rem;font-family:monospace;font-weight:700;letter-spacing:.22em;margin:.25rem 0}
+#google:not([hidden]){display:grid;place-items:center;margin-top:1rem}
+#status:empty{display:none}

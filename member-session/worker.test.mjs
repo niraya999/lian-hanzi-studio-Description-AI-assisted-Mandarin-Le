@@ -8,7 +8,7 @@ const origin='https://lhs.installindonesia.org', path='/api/member-session';
 const sid='__Host-lhs-member', cid='__Host-lhs-member-challenge';
 function system(){
   const sql=new DatabaseSync(':memory:');
-  for(const name of ['0001_member_sessions','0002_pilot_identity']) sql.exec(readFileSync(new URL('./migrations/'+name+'.sql',import.meta.url),'utf8'));
+  for(const name of ['0001_member_sessions','0002_pilot_identity','0003_tv_pairing']) sql.exec(readFileSync(new URL('./migrations/'+name+'.sql',import.meta.url),'utf8'));
   const db={prepare(query){return{bind(...args){return{
     async first(){return sql.prepare(query).get(...args)??null;},
     async run(){return{meta:{changes:sql.prepare(query).run(...args).changes}};}
@@ -25,7 +25,7 @@ function system(){
     return {c,cookies,x};
   }
   const login=(cookies,data={credential:'mock-id-token',remember:true})=>request('/login',{method:'POST',cookies,data});
-  return {sql,env,request,challenge,login,setClaims:claims=>Object.assign(jwt,claims),advance:s=>now+=s,restart:()=>{app=worker(verify,clock);}};
+  return {sql,env,request,challenge,login,setMockClaims:claims=>{jwt=claims;},setClaims:claims=>Object.assign(jwt,claims),advance:s=>now+=s,restart:()=>{app=worker(verify,clock);}};
 }
 const thirty=2592000;
 test('Google session survives worker recreation, expires exactly 30 days, httpOnly secure cookie',async()=>{
@@ -108,4 +108,97 @@ test('verified first sign-in pins the stable Google subject and throttles furthe
   for(let i=0;i<6;i++) assert.equal((await s.request('/challenge')).status,200);
   assert.equal((await s.request('/challenge')).status,429);
   assert.equal(s.sql.prepare('SELECT count(*) n FROM sessions').get().n,1);
+});
+
+const tvCookie=r=>r.headers.getSetCookie()[0].split(';')[0];
+function readyTv(){
+  const s=system();
+  s.env.TV_PAIRING_SCHEMA='1';s.env.TV_PAIRING_ENABLED='1';
+  return s;
+}
+async function tvStart(s){
+  const r=await s.request('/tv/start');
+  assert.equal(r.status,200);
+  const {id,code}=await r.json();
+  assert.match(id,/^[a-f0-9]{32}$/);
+  assert.match(code,/^\d{6}$/);
+  return {id,code,claim:tvCookie(r)};
+}
+async function tvPhone(s,id,code){
+  const r=await s.request('/tv/challenge',{data:{id,code}});
+  assert.equal(r.status,200);
+  const d=await r.json();
+  s.setMockClaims({nonce:d.nonce,hd:s.env.PILOT_HOSTED_DOMAIN,email:s.env.PILOT_EMAIL,email_verified:true,sub:s.env.PILOT_GOOGLE_SUB});
+  return tvCookie(r);
+}
+const tvApprove=(s,id,cookies,confirm=true)=>s.request('/tv/approve',{cookies,data:{id,credential:'mock-id-token',confirm}});
+test('TV QR is off without explicit flag and no effect on ordinary login',async()=>{
+  const s=system();
+  assert.equal((await s.request('/tv/start')).status,404);
+  s.env.TV_PAIRING_ENABLED='1';
+  assert.equal((await s.request('/tv/start')).status,404);
+  const a=await s.challenge();
+  assert.equal((await s.login(a.cookies)).status,200);
+});
+test('TV pairing requires independent claim cookie and explicit approval from verified owner; one claim wins',async()=>{
+  const s=readyTv(), {id,code,claim}=await tvStart(s);
+  assert.equal((await s.request('/tv/claim',{data:{id}})).status,401);
+  assert.equal((await s.request('/tv/claim',{cookies:claim,data:{id}})).status,202);
+  const phone=await tvPhone(s,id,code);
+  assert.equal((await tvApprove(s,id,phone,false)).status,401);
+  assert.equal((await tvApprove(s,id,phone)).status,200);
+  assert.equal((await tvApprove(s,id,phone)).status,401);
+  assert.equal((await s.request('/tv/claim',{cookies:phone,data:{id}})).status,401);
+  const rounds=await Promise.all([s.request('/tv/claim',{cookies:claim,data:{id}}),s.request('/tv/claim',{cookies:claim,data:{id}})]);
+  assert.deepEqual(rounds.map(r=>r.status).sort(),[200,401]);
+  const sessionResponse=rounds.find(r=>r.status===200), tv=tvCookie(sessionResponse);
+  assert.match(sessionResponse.headers.getSetCookie()[0],/^__Host-lhs-member-tv=.*; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax$/);
+  s.restart();
+  assert.equal((await (await s.request('',{cookies:tv})).json()).authenticated,true);
+  assert.equal((await (await s.request('',{cookies:phone})).json()).authenticated,false);
+  s.env.TV_PAIRING_ENABLED='0';
+  assert.equal((await (await s.request('',{cookies:tv})).json()).authenticated,false);
+});
+test('wrong account, wrong nonce, and wrong code are rejected before granting the TV',async()=>{
+  const s=readyTv(),{id,code,claim}=await tvStart(s);
+  const other=code==='000000'?'111111':'000000';
+  assert.equal((await s.request('/tv/challenge',{data:{id,code:other}})).status,401);
+  const phone=await tvPhone(s,id,code);
+  s.setClaims({email:'someone-else@example.com'});
+  assert.equal((await tvApprove(s,id,phone)).status,403);
+  s.setClaims({email:s.env.PILOT_EMAIL,nonce:'wrong'});
+  assert.equal((await tvApprove(s,id,phone)).status,403);
+  assert.equal((await s.request('/tv/claim',{cookies:claim,data:{id}})).status,202);
+});
+test('TV QR expires, can be cancelled, and own session can be revoked',async()=>{
+  const s=readyTv(), p=await tvStart(s);
+  const phone=await tvPhone(s,p.id,p.code);
+  s.advance(300);
+  assert.equal((await tvApprove(s,p.id,phone)).status,401);
+  const c=await tvStart(s);
+  assert.equal((await s.request('/tv/cancel',{cookies:c.claim,data:{id:c.id}})).status,200);
+  assert.equal((await s.request('/tv/claim',{cookies:c.claim,data:{id:c.id}})).status,401);
+  const n=await tvStart(s);
+  assert.equal((await tvApprove(s,n.id,await tvPhone(s,n.id,n.code))).status,200);
+  const tv=tvCookie(await s.request('/tv/claim',{cookies:n.claim,data:{id:n.id}}));
+  assert.equal((await s.request('/logout',{cookies:tv})).status,200);
+  assert.equal((await (await s.request('',{cookies:tv})).json()).authenticated,false);
+});
+test('only the paired TV can download a configured private APK, never cached',async()=>{
+  const s=readyTv(), p=await tvStart(s);
+  assert.equal((await s.request('/tv/download',{method:'GET'})).status,401);
+  assert.equal((await s.request('/tv/internal/LHS-TV-Member-Pilot.apk',{method:'GET'})).status,404);
+  assert.equal((await tvApprove(s,p.id,await tvPhone(s,p.id,p.code))).status,200);
+  const sid=tvCookie(await s.request('/tv/claim',{cookies:p.claim,data:{id:p.id}}));
+  assert.equal((await s.request('/tv/download',{method:'GET',cookies:sid})).status,503);
+  s.env.TV_APK_ASSETS={fetch:async req=>{
+    assert.ok(req.url.endsWith('/tv/internal/LHS-TV-Member-Pilot.apk'));return new Response('fixture');
+  }};
+  const file=await s.request('/tv/download',{method:'GET',cookies:sid});
+  assert.equal(file.status,200);
+  assert.match(file.headers.get('content-type'),/android.package-archive/);
+  assert.match(file.headers.get('cache-control'),/no-store/);
+  assert.equal(await file.text(),'fixture');
+  s.advance(thirty);
+  assert.equal((await s.request('/tv/download',{method:'GET',cookies:sid})).status,401);
 });

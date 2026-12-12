@@ -1,3 +1,4 @@
+import {tvRoutes,tvPairing,tvEnabled,tvSession,tvCleanup,TVSID} from './tv-pairing.mjs';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 const jwks = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 export const googleVerifier = (keys=jwks) => async (credential, audience) => (await jwtVerify(credential, keys, {
@@ -38,32 +39,46 @@ async function body(req) {
   try {return JSON.parse(raw+decoder.decode());} catch {return null;}
 }
 export function worker(verify=verifyGoogle, now=()=>Math.floor(Date.now()/1000)) {
+  const tv=tvPairing({cookie,setCookie,reply,random,digest,verify});
   return {
     async fetch(req,env) {
       const u=new URL(req.url);
-      if (u.origin !== env.MEMBER_ORIGIN || ![BASE,BASE+'/challenge',BASE+'/login',BASE+'/logout'].includes(u.pathname)) return reply(404,{ready:false});
+      if (u.origin !== env.MEMBER_ORIGIN || (![BASE,BASE+'/challenge',BASE+'/login',BASE+'/logout'].includes(u.pathname)&&!(u.pathname.startsWith(BASE)&&tvRoutes.has(u.pathname.slice(BASE.length))))) return reply(404,{ready:false});
       const configured=!!(env.MEMBER_SESSIONS && /^[A-Za-z0-9-]+\.apps\.googleusercontent\.com$/.test(env.GOOGLE_CLIENT_ID||'') && env.PILOT_EMAIL && env.PILOT_HOSTED_DOMAIN);
       if (!configured) return reply(503,{ready:false});
       const {MEMBER_SESSIONS:db}=env;
       const s=now();
       try {
+        // Only the authenticated APK download uses GET; the service worker excludes this path.
+        if(u.pathname===BASE+'/tv/download'&&req.method==='GET'){
+          const site=req.headers.get('sec-fetch-site');
+          if(site&&site!=='same-origin')return reply(403,{error:'ORIGIN'});
+          return await tv('/tv/download',req,{},env,db,s);
+        }
         // POST only: earlier published service workers already ignore all POST requests.
         if (req.method!=='POST') return reply(405,{error:'METHOD'});
         if (req.headers.get('origin') !== env.MEMBER_ORIGIN) return reply(403,{error:'ORIGIN'});
         const data=await body(req);
         if (!data || Array.isArray(data) || typeof data!=='object') return reply(400,{error:'REQUEST'});
+        if(tvRoutes.has(u.pathname.slice(BASE.length))){
+          return await tv(u.pathname.slice(BASE.length),req,data,env,db,s);
+        }
         if (u.pathname===BASE) {
           const key=cookie(req,SID);
-          const session=env.PILOT_ENABLED==='1' && key && await db.prepare(
+          const standard=env.PILOT_ENABLED==='1' && key && await db.prepare(
             'SELECT sessions.expires FROM sessions JOIN pilot_identities ON sessions.subject=pilot_identities.subject WHERE sessions.digest=? AND pilot_identities.email=? AND sessions.expires>?'
           ).bind(await digest(key),env.PILOT_EMAIL,s).first();
+          const tvKey=cookie(req,TVSID);
+          const session=standard||(tvEnabled(env)&&tvKey&&await tvSession(db,await digest(tvKey),env.PILOT_EMAIL,s));
           return reply(200,{ready:env.PILOT_ENABLED==='1',authenticated:env.PILOT_ENABLED==='1'&&!!session,expires:env.PILOT_ENABLED==='1'&&session?session.expires:null});
         }
         if (u.pathname===BASE+'/logout') {
           const key=cookie(req,SID), c=cookie(req,CID);
           if (key) await db.prepare('DELETE FROM sessions WHERE digest=?').bind(await digest(key)).run();
+          const tvKey=cookie(req,TVSID);
+          if(tvKey&&env.TV_PAIRING_SCHEMA==='1')await db.prepare('DELETE FROM tv_sessions WHERE digest=?').bind(await digest(tvKey)).run();
           if (c) await db.prepare('DELETE FROM challenges WHERE digest=?').bind(await digest(c)).run();
-          return reply(200,{authenticated:false},[setCookie(SID,'',0),setCookie(CID,'',0)]);
+          return reply(200,{authenticated:false},[setCookie(SID,'',0),setCookie(CID,'',0),setCookie(TVSID,'',0)]);
         }
         if (env.PILOT_ENABLED!=='1') return reply(404,{ready:false});
         if (u.pathname===BASE+'/challenge' || u.pathname===BASE+'/login') {
@@ -106,7 +121,7 @@ export function worker(verify=verifyGoogle, now=()=>Math.floor(Date.now()/1000))
     },
     async scheduled(_event,env) {
       const s=now(),db=env.MEMBER_SESSIONS;
-      if(db) await db.batch([db.prepare('DELETE FROM challenges WHERE expires<=?').bind(s),db.prepare('DELETE FROM sessions WHERE expires<=?').bind(s),db.prepare('DELETE FROM request_limits WHERE expires<=?').bind(s)]);
+      if(db) await db.batch([db.prepare('DELETE FROM challenges WHERE expires<=?').bind(s),db.prepare('DELETE FROM sessions WHERE expires<=?').bind(s),db.prepare('DELETE FROM request_limits WHERE expires<=?').bind(s),...(env.TV_PAIRING_SCHEMA==='1'?tvCleanup(db,s):[])]);
     }
   };
 }
