@@ -1,0 +1,37 @@
+/* Mode is only marked by the explicit TV member entry point. */
+html[data-lhs-view="member"][data-lhs-tv-nav="1"] body {
+  --lhs-dock-nav: 0px !important;
+}
+html[data-lhs-view="member"][data-lhs-tv-nav="1"] #studioTabs {
+  position: sticky;
+  top: 0;
+  bottom: auto;
+  z-index: 49;
+  padding: 10px 12px;
+  gap: clamp(6px, 1vw, 14px);
+  border: 1px solid #594c3e;
+  border-radius: 0 0 14px 14px;
+  background: #1b1d25 !important;
+}
+html[data-lhs-view="member"][data-lhs-tv-nav="1"] #studioTabs button[data-tab] {
+  flex-direction: row;
+  gap: 8px;
+  min-height: 48px;
+  max-width: 190px;
+}
+html[data-lhs-view="member"][data-lhs-tv-nav="1"] #studioTabs .studio-tab-label {
+  margin: 0;
+  font-size: clamp(10px, 1.5vw, 18px);
+}
+html[data-lhs-view="member"][data-lhs-tv-nav="1"] #studioTabs button[data-tab]:focus {
+  outline: 3px solid #ffdc81 !important;
+  outline-offset: -3px;
+  background: #46405b !important;
+  color: #fff0cd !important;
+}
+html[data-lhs-view="member"][data-lhs-tv-nav="1"] #studioTabs .studio-external-link {
+  display: none !important;
+}
+@media (max-width: 480px) {
+  html[data-lhs-view="member"][data-lhs-tv-nav="1"] #studioTabs button[data-tab] svg {display:none;}
+}
