@@ -41,6 +41,7 @@ const assert=require('node:assert/strict');
   await page.locator('#lhsRememberDevice').click();
   await google.waitFor({state:'visible'});
   assert.equal(await legacy.isVisible(),false,'Only one Google button in portrait');
+  assert.equal(await page.locator('#lhsRememberGoogle').evaluate(el=>getComputedStyle(el).borderTopColor),'rgb(196, 154, 105)','VoD frame surrounds the provider button');
   await page.setViewportSize({width:844,height:390});
   assert.equal(await legacy.isVisible(),false,'Only one Google button in landscape');
   await page.setViewportSize({width:390,height:844});

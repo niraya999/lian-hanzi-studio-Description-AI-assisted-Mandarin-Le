@@ -252,7 +252,11 @@ html[data-lhs-view="public"] body > :not(#lhsPublic):not(script),html[data-lhs-v
 #lhsRememberDevice .remember-check{opacity:0}
 #lhsRememberDevice[aria-pressed="true"] .remember-check{opacity:1}
 #lhsWelcome #lhsRememberDevice[aria-pressed="true"]{color:#fff1cb;background:#87352b;border-color:#e4b27f;box-shadow:inset 0 0 0 2px #e4b27f4d,0 0 10px #d59e4f38}
-#lhsRememberGoogle:not(:empty){min-height:46px;display:grid;place-items:center}
+/* VoD frames the Google control without covering or recoloring its rendered button. */
+#lhsWelcome #lhsWelcomeGoogle:not([hidden]){outline:1px solid #b98e62;outline-offset:3px;box-shadow:0 0 0 4px #65352e}
+#lhsWelcome #lhsWelcomeGoogle:focus-visible{outline:2px solid #f3cf92;outline-offset:4px}
+#lhsWelcome #lhsRememberGoogle:not(:empty){min-width:52px;min-height:52px;padding:5px;box-sizing:border-box;display:grid;place-items:center;background:#65352e;border:1px solid #c49a69;border-radius:50%;box-shadow:0 0 0 2px #65352e55}
+#lhsWelcome #lhsRememberGoogle:focus-within{outline:2px solid #f3cf92;outline-offset:3px}
 #lhsEndMemberSession:not([hidden]){min-width:44px;min-height:44px}
 #lhsWelcomeBack{margin-top:9px;background:none;color:#d7d8e7;border:1px solid transparent}
 #lhsWelcome button:focus-visible{outline:2px solid #a6b9ff;outline-offset:4px}
