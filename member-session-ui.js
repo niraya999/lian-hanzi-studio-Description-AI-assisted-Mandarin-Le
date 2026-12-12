@@ -32,9 +32,9 @@
       refreshing=api('',{},AbortSignal.timeout(5000)).then(data=>{
         if(revision!==epoch) return;
         panel.hidden=data.ready!==true || !pilotLink;
-        if(panel.hidden) legacy.classList.remove('lhs-session-legacy-hidden');
+        if(panel.hidden && selected) useLegacy();
         sync(data.authenticated===true?data.expires:0);
-      }).catch(()=>{if(revision===epoch){sync();panel.hidden=true;legacy.classList.remove('lhs-session-legacy-hidden');}})
+      }).catch(()=>{if(revision===epoch){sync();panel.hidden=true;useLegacy();}})
         .finally(()=>{refreshing=null;});
       return refreshing;
     }
@@ -42,13 +42,13 @@
       pending?.abort(); pending=null;
       selected=false;remember.setAttribute('aria-pressed','false');
       button.replaceChildren();
-      legacy.classList.remove('lhs-session-legacy-hidden');
+      legacy.hidden=false;
     }
     async function enable(){
       if(!selected){useLegacy();return;}
       pending?.abort();
       const preparation=new AbortController();pending=preparation;
-      legacy.classList.add('lhs-session-legacy-hidden');
+      legacy.hidden=true;
       message.textContent='Loading secure Google sign-in…';
       try{
         const data=await api('/challenge',{},AbortSignal.any([preparation.signal,AbortSignal.timeout(6000)]));
