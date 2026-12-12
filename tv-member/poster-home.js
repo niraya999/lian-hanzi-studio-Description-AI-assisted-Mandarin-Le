@@ -12,33 +12,11 @@
   {id:'act2',title:'Voices of Dawn · Act II',detail:'Season I',art:'act2-cover.jpg'},
   {id:'season2',title:'Voice of Dawn II · Aftermath',detail:'Season II · Act I',art:'season2-cover.jpg'}
  ];
- let lastBook=null,job=0;
  const active=()=>root.dataset.lhsView==='member'&&location.hash==='#member';
  const visible=()=>active()&&!hub.hidden&&!home.hidden&&!document.querySelector('dialog[open]');
- function child(){try{return by('livingBookFrame')?.contentDocument;}catch{return null;}}
- function openBook(book){
-  const seq=++job;
-  tabs('living-book')?.click();
-  const started=Date.now(), wait=()=>{
-   if(seq!==job||!active()||by('livingBook').hidden)return;
-   const doc=child(), card=doc?.getElementById('epubBookCard-'+book.id);
-   if(card){lastBook=book;card.click();return;}
-   if(Date.now()-started<6000)setTimeout(wait,150);
-  };
-  wait();
- }
- function findAlbum(title){
-  tabs('library')?.click();
-  const search=by('catalogSearch');
-  if(search&&title){search.value=title;search.dispatchEvent(new Event('input',{bubbles:true}));}
- }
- function findDeity(title){
-  tabs('bcs')?.click();
-  if(title){
-   window.lhsPublicDeitySelection=title;
-   document.dispatchEvent(new Event('lhs:view-change'));
-  }
- }
+ function openBook(book){window.lhsTvCatalog?.book(book.id);}
+ function findAlbum(title){window.lhsTvCatalog?.music(title);}
+ function findDeity(title){window.lhsTvCatalog?.deity(title);}
  function button(title,cls,fn){
   const b=node('button',cls,title);b.type='button';b.dataset.tvCard='1';b.addEventListener('click',fn);return b;
  }
@@ -55,7 +33,6 @@
  const hero=node('div','tv-poster-hero');hero.dataset.tvRow='1';
  hero.append(node('span','tv-poster-kicker','LIAN UNIVERSE'),node('h2','','Voice of Dawn II'),node('p','','Aftermath · Season II'),button('Open Aftermath','tv-hero-action',()=>openBook(books[2])));
  home.append(hero);
- let continueShelf=null;
  const add=(title,items)=>{const section=shelf(title,items);section.lastElementChild.dataset.tvRow='1';home.append(section);};
  add('Living Book',books.map(book=>({...book,go:()=>openBook(book)})));
  add('Music',[
@@ -71,20 +48,7 @@
  add('Tools',[{title:'Settings',detail:'Account & preferences',mark:'⚙',color:'tv-indigo',go:()=>by('openSettings')?.click()}]);
  hub.prepend(home);
  hub.classList.add('tv-poster-ready');
- function sync(){
-  if(!active()){lastBook=null;++job;}
-  home.hidden=!active();
-  if(!active()||hub.hidden)return;
-  const reader=child()?.querySelector('#epubReader:not([hidden])');
-  const dock=by('lhsMusicDock'), song=dock&&!dock.hidden?by('playingTitle')?.textContent?.trim():'';
-  const items=[];
-  if(lastBook&&reader)items.push({...lastBook,detail:'Continue reading',go:()=>tabs('living-book')?.click()});
-  if(song&&song!=='Now playing')items.push({title:song,detail:'Back to player',mark:'♫',color:'tv-indigo',go:()=>findAlbum('')});
-  const signature=items.map(it=>it.title+it.detail).join('~');
-  if(continueShelf?.dataset.signature===signature)return;
-  continueShelf?.remove();continueShelf=null;
-  if(items.length){continueShelf=shelf('Continue',items);continueShelf.dataset.signature=signature;continueShelf.lastElementChild.dataset.tvRow='1';hero.after(continueShelf);}
- }
+ function sync(){home.hidden=!active();}
  const watch=new MutationObserver(sync);
  watch.observe(root,{attributes:true,attributeFilter:['data-lhs-view']});watch.observe(hub,{attributes:true,attributeFilter:['hidden']});
  window.addEventListener('hashchange',sync);sync();
