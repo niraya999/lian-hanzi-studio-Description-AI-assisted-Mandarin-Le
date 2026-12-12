@@ -26,10 +26,17 @@
       if(!r.ok || !/^application\/json\b/i.test(r.headers.get('Content-Type')||'')) throw new Error('Session unavailable');
       return r.json();
     }
+    // Android TV WebViews may support AbortController but not AbortSignal.timeout.
+    async function apiWithTimeout(path,data,ms){
+      const controller=typeof AbortController==='function'?new AbortController():null;
+      const timer=controller?setTimeout(()=>controller.abort(),ms):null;
+      try{return await api(path,data,controller?.signal);}
+      finally{if(timer!==null) clearTimeout(timer);}
+    }
     function refresh(){
       if(refreshing) return refreshing;
       const revision=epoch;
-      refreshing=api('',{},AbortSignal.timeout(5000)).then(data=>{
+      refreshing=apiWithTimeout('',{},5000).then(data=>{
         if(revision!==epoch) return;
         panel.hidden=data.ready!==true || !pilotLink;
         if(panel.hidden && selected) useLegacy();
@@ -75,7 +82,7 @@
       workspaceStatus.textContent='';
       ++epoch;
       try{
-        await api('/logout',{},AbortSignal.timeout(8000));
+        await apiWithTimeout('/logout',{},8000);
         window.google?.accounts?.id?.disableAutoSelect();
         useLegacy();sync();
         document.dispatchEvent(new Event('lhs:member-signout'));
