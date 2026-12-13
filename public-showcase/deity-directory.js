@@ -22,7 +22,10 @@
   grid.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button || !grid.contains(button)) return;
-    title.textContent = button.textContent.trim();
+    title.textContent = button.dataset.entryName || button.textContent.trim();
+    detail.querySelector('p').textContent = grid.closest('#lhsTvCatalog')
+      ? 'Public directory. For private artwork, open Settings → My Drive.'
+      : 'Artwork and references for this entry are in the Member Area.';
     detail.showModal();
   });
   openMember.addEventListener('click', () => {

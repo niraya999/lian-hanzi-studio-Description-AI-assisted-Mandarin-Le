@@ -50,3 +50,47 @@ html[data-lhs-tv-nav="1"] #settings :is(button,summary):focus-visible {
   outline: 3px solid #976326 !important; outline-offset: 3px;
 }
 html[data-lhs-tv-nav="1"] #lhsDriveEntry { box-sizing: border-box; }
+
+/* TV catalog: use the ink-on-paper set as a pair, even inside the dark workspace. */
+html[data-lhs-view="member"][data-lhs-tv-nav="1"] body > #lhsTvCatalog:not([hidden]) {
+  background: #f4e7ce !important;
+  border: 1px solid #b39a72;
+  color: #2c211c;
+}
+html[data-lhs-tv-nav="1"] #lhsTvCatalog .ink-heading {
+  margin-bottom: clamp(16px, 2vw, 28px);
+}
+#lhsTvCatalog .ink-deity-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr));
+  gap: 14px;
+}
+#lhsTvCatalog #publicDeityGrid > li > button {
+  display: grid;
+  grid-template-columns: 54px minmax(0,1fr) 15px;
+  align-items: center;
+  gap: 10px;
+  min-height: 82px;
+  padding: 10px;
+  border: 1px solid #ad916a;
+  border-radius: 9px;
+  color: #261c17;
+  background: #fff8e7;
+  font-size: clamp(.96rem, 1.35vw, 1.24rem);
+}
+#lhsTvCatalog #publicDeityGrid > li > button:focus-visible {
+  background: #fff1c7;
+  outline: 3px solid #75372e !important;
+  outline-offset: 2px;
+}
+.tv-deity-seal {display:none}
+#lhsTvCatalog .tv-deity-seal {
+  display: grid; place-items: center;
+  height: 54px; border: 2px double #e2c996; border-radius: 5px;
+  background: #683127; color: #fff0c4;
+  font: 600 1.7rem Georgia, serif;
+}
+#lhsTvCatalog .tv-deity-seal[data-ink="1"] {background: #1f4a46}
+#lhsTvCatalog .tv-deity-seal[data-ink="2"] {background: #423653}
+#lhsTvCatalog .tv-deity-seal[data-ink="3"] {background: #504027}
+#lhsTvCatalog #publicDeityGrid > li {border: 0; background: transparent;}
+#lhsTvCatalog .tv-deity-name {overflow-wrap: anywhere; text-align: start;}

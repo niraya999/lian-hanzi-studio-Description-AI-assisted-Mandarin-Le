@@ -29,6 +29,44 @@ public final class MainActivity extends Activity {
     static final String[] LABEL = {"Member", "Music", "Deity Library", "Living Book"};
     private final Button[] tabs = new Button[4];
     private WebView page;
+    private LinearLayout nativeBar;
+    private boolean foreground;
+    private boolean manualBar;
+    private int pageGeneration;
+
+    private final Runnable watchMenu = new Runnable() {
+        @Override public void run() {
+            syncMenu();
+            if (foreground && page != null) page.postDelayed(this, 750);
+        }
+    };
+
+    private static boolean memberWorkspace(Uri uri) {
+        String path=uri.getPath();
+        return lhsPage(uri) && ("/".equals(path) || "/index.html".equals(path))
+            && "member".equals(uri.getFragment()) && "1".equals(uri.getQueryParameter("tvMember"));
+    }
+
+    private void syncMenu() {
+        if (!foreground || page == null || nativeBar == null) return;
+        String url=page.getUrl();
+        if (manualBar || url==null || !memberWorkspace(Uri.parse(url))) {
+            nativeBar.setVisibility(View.VISIBLE);
+            return;
+        }
+        final int generation=pageGeneration;
+        page.evaluateJavascript(
+            "Boolean(document.documentElement.dataset.lhsView==='member' && document.documentElement.dataset.lhsTvNav==='1' && document.getElementById('studioTabs') && document.getElementById('studioTabs').getClientRects().length)",
+            value->{
+                if (!foreground || page==null || generation!=pageGeneration || !url.equals(page.getUrl()) || manualBar) return;
+                boolean ready="true".equals(value);
+                if (ready && nativeBar.getVisibility()!=View.GONE) {
+                    page.requestFocus();
+                    page.evaluateJavascript("(()=>{const b=document.querySelector('#studioTabs [aria-current=true]');if(b)b.focus({preventScroll:true})})()",null);
+                }
+                nativeBar.setVisibility(ready?View.GONE:View.VISIBLE);
+            });
+    }
     private int selected;
     private String remoteScript;
     private boolean recovering;
@@ -60,7 +98,7 @@ public final class MainActivity extends Activity {
         } catch (Exception e) { return ""; }
     }
     private void open(int index) {
-        selected = index; recovering = false;
+        selected = index; recovering = false; manualBar=false;
         for (int i=0;i<tabs.length;i++) tabs[i].setSelected(i==index);
         page.loadUrl(index==0 ? HOME+"tv-member/?app=1" : HOME+"#"+HASH[index]);
     }
@@ -71,6 +109,7 @@ public final class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(color("#141824"));
         LinearLayout bar = new LinearLayout(this);
+        nativeBar=bar;
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(22), dp(9), dp(22), dp(9));
         bar.setBackgroundColor(color("#1b2232"));
@@ -109,8 +148,12 @@ public final class MainActivity extends Activity {
                     view.post(() -> view.loadUrl(HOME+"tv-member/?app=1"));
                 } else if (lhsPage(Uri.parse(url))) recovering=false;
             }
+            @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon) {
+                pageGeneration++;
+                nativeBar.setVisibility(View.VISIBLE);
+            }
             @Override public void onPageFinished(WebView view,String url) {
-                if (lhsPage(Uri.parse(url))) {CookieManager.getInstance().flush();view.evaluateJavascript(remoteScript,null);}
+                if (lhsPage(Uri.parse(url))) {CookieManager.getInstance().flush();view.evaluateJavascript(remoteScript,null);syncMenu();}
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if(request.isForMainFrame()) Toast.makeText(MainActivity.this,"Could not load LHS. Check the connection and select a section again.",Toast.LENGTH_LONG).show();
@@ -153,18 +196,23 @@ public final class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
         if(page.hasFocus()){
-            page.evaluateJavascript("Boolean(window.lhsTvCloseDialog && window.lhsTvCloseDialog())",
-              value->{ if (!"true".equals(value)) tabs[selected].requestFocus(); });
+            page.evaluateJavascript("(()=>{if(window.lhsTvCloseDialog&&window.lhsTvCloseDialog())return true;const b=document.querySelector('#studioTabs [data-tab=hub]');if(document.documentElement.dataset.lhsView==='member'&&b&&b.getClientRects().length&&b.getAttribute('aria-current')!=='true'){b.click();b.focus({preventScroll:true});return true}return false})()",
+              value->{
+                  if ("true".equals(value) || page==null) return;
+                  manualBar=true;
+                  nativeBar.setVisibility(View.VISIBLE);
+                  tabs[selected].requestFocus();
+              });
         } else super.onBackPressed();
     }
     @Override public void onWindowFocusChanged(boolean hasFocus){
         super.onWindowFocusChanged(hasFocus);
         if(hasFocus) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     }
-    @Override protected void onResume(){super.onResume(); if(page!=null) page.onResume();}
-    @Override protected void onPause(){ if(page!=null) {CookieManager.getInstance().flush();page.onPause();} super.onPause();}
+    @Override protected void onResume(){super.onResume(); foreground=true; if(page!=null) {page.onResume(); page.removeCallbacks(watchMenu); page.post(watchMenu);}}
+    @Override protected void onPause(){ foreground=false; if(page!=null) {page.removeCallbacks(watchMenu);CookieManager.getInstance().flush();page.onPause();} super.onPause();}
     @Override protected void onDestroy(){
-        if(page!=null){page.stopLoading();page.destroy();}
+        if(page!=null){page.removeCallbacks(watchMenu);page.stopLoading();page.destroy();page=null;}
         super.onDestroy();
     }
 }
