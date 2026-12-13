@@ -18,6 +18,17 @@
     el.before(marker);
     return [id,{el,marker}];
   }));
+  // Decorative initials identify entries without implying private portraits are public.
+  by('publicDeityGrid').querySelectorAll('button').forEach((button,index)=>{
+    const name=button.textContent.trim();
+    const seal=document.createElement('span');seal.className='tv-deity-seal';seal.setAttribute('aria-hidden','true');
+    seal.dataset.ink=String(index%4);seal.textContent=Array.from(name)[0];
+    const label=document.createElement('span');label.className='tv-deity-name';label.textContent=name;
+    const arrow=button.querySelector('svg');
+    button.dataset.entryName=name;button.setAttribute('aria-label',name);
+    button.replaceChildren(seal,label);
+    if(arrow){arrow.setAttribute('aria-hidden','true');button.append(arrow);}
+  });
   const baseShow=window.showTab;
   const settingsTab=document.createElement('button');
   settingsTab.type='button';settingsTab.dataset.tab='settings';settingsTab.setAttribute('aria-label','Settings');
@@ -85,7 +96,7 @@
       show('bcs');
       const search=by('publicDeitySearch');
       search.value='';search.dispatchEvent(new Event('input'));
-      const entry=title&&Array.from(by('publicDeityGrid').querySelectorAll('button')).find(b=>b.textContent.trim()===title);
+      const entry=title&&Array.from(by('publicDeityGrid').querySelectorAll('button')).find(b=>(b.dataset.entryName||b.textContent.trim())===title);
       if(entry){entry.focus();entry.click();}
       else focus(by('publicDeityGrid').querySelector('button')||search);
     },

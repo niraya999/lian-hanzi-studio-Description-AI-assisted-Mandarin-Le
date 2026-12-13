@@ -22,7 +22,7 @@ mapfile -t classes < <(find "$tmp/classes" -name '*.class' | sort)
 cp "$tmp/base.apk" "$tmp/unaligned.apk"
 (cd "$tmp/dex"; zip -q -0 "$tmp/unaligned.apk" classes.dex)
 "$BUILD_TOOLS/zipalign" -f 4 "$tmp/unaligned.apk" "$tmp/aligned.apk"
-"$BUILD_TOOLS/apksigner" sign --ks "$LHS_TV_KEYSTORE" --ks-key-alias lhs-tv-pilot --ks-pass env:LHS_TV_SIGN_PASS --out out/LHS-TV-Member-Pilot.apk "$tmp/aligned.apk"
+"$BUILD_TOOLS/apksigner" sign --v1-signing-enabled true --ks "$LHS_TV_KEYSTORE" --ks-key-alias lhs-tv-pilot --ks-pass env:LHS_TV_SIGN_PASS --out out/LHS-TV-Member-Pilot.apk "$tmp/aligned.apk"
 "$BUILD_TOOLS/apksigner" verify --verbose --print-certs out/LHS-TV-Member-Pilot.apk
 "$BUILD_TOOLS/aapt2" dump badging out/LHS-TV-Member-Pilot.apk
 sha256sum out/LHS-TV-Member-Pilot.apk
