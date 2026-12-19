@@ -1,5 +1,5 @@
 import { effects, suggestEffect, chapterTarget, chapterKey, cleanExperience, previewEffect } from './chapter-experience.mjs?v=2';
-import { publishedBooks } from './published-books.mjs?v=1';
+import { publishedBooks } from './published-books.mjs?v=2';
 import { createBookAction } from './book-actions.mjs?v=1';
 
 const DRIVE = 'https://www.googleapis.com/drive/v3/';

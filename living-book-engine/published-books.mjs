@@ -1,3 +1,4 @@
+import { act2PrivateBooks } from './season2-act2.mjs';
 import { season2Book } from './season2-book.mjs?v=2';
 
 export const EPUB_BOOKS = {
@@ -12,6 +13,8 @@ export const EPUB_BOOKS = {
     bookKey: 'vod-act2-mobile-v1-1', cacheKey: 'vod-act2-mobile-v1-4', cover: 'assets/act2-cover.jpg', title: 'Voices of Dawn — Act II',
     edition: 'ACT II · EPUB EDITION', language:'id'
   },
-  season2: season2Book
+  season2: season2Book,
+  act2PrivateZh: act2PrivateBooks[0],
+  act2PrivateId: act2PrivateBooks[1]
 };
 export const publishedBooks=Object.freeze(Object.values(EPUB_BOOKS));

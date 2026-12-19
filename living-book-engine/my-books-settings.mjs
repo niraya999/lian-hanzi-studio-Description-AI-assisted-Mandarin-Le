@@ -1,5 +1,5 @@
 import { createDriveAuthorization } from './drive-auth.mjs';
-import { EPUB_BOOKS, publishedBooks } from './published-books.mjs?v=1';
+import { EPUB_BOOKS, publishedBooks } from './published-books.mjs?v=2';
 import { resolveSeason2Registry } from './season2-registry.mjs?v=3';
 import { mountMyBooks } from './my-books.mjs?v=5';
 
