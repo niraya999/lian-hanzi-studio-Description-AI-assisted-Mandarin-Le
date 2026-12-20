@@ -1,11 +1,11 @@
-import { isPrivateSeasonBook, isAct2PrivateBook, resolveAct2Registry, lookupPrivateAct2Registry, verifyAct2Bytes } from './season2-act2.mjs?v=act2-private-2';
+import { isPrivateSeasonBook, isAct2PrivateBook, resolveAct2Registry, lookupPrivateAct2Registry, verifyAct2Bytes } from './season2-act2.mjs?v=act2-art-1';
 import { chapterKey } from './chapter-experience.mjs?v=2';
 import { createBookAction } from './book-actions.mjs?v=1';
 import { createDriveAuthorization } from './drive-auth.mjs';
 import { season2Book } from './season2-book.mjs?v=2';
-import { EPUB_BOOKS, publishedBooks } from './published-books.mjs?v=2';
+import { EPUB_BOOKS, publishedBooks } from './published-books.mjs?v=3';
 import { resolveSeason2Registry } from './season2-registry.mjs?v=3';
-import { mountShelfSpines } from './shelf-spines.mjs?v=public-art-1';
+import { mountShelfSpines } from './shelf-spines.mjs?v=public-art-2';
 import { mountShelfControls } from './shelf-controls.mjs?v=3';
 import { boundedEpubEntries, createMyBooksStore, guardEpubZip, mountMyBooks, shareDriveBook, showShareLink } from './my-books.mjs?v=5';
 
