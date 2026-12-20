@@ -11,7 +11,7 @@ test('fixed editions use only their deployment ID and the caller Drive grant', a
   const response=await act2Registry(req(),{bookId,registryId:'not-accepted'},env,reply,async(url,opts)=>{
    assert.equal(url,'https://www.googleapis.com/drive/v3/files/'+id+'?fields=id,mimeType,trashed');
    assert.equal(opts.headers.Authorization,'Bearer test-grant-123');
-   assert.equal(opts.redirect,'error');
+   assert.equal(opts.redirect,'manual');
    return json(id);
   });
   assert.deepEqual(await response.json(),{registryId:id});

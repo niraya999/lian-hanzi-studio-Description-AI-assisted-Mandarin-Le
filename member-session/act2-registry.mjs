@@ -14,7 +14,7 @@ export async function act2Registry(req, data, env, reply, googleFetch = fetch) {
   const authorization=req.headers.get('authorization')||'';
   if (!bearer.test(authorization)) return reply(401,{error:'SIGN_IN'});
   const meta=await googleFetch('https://www.googleapis.com/drive/v3/files/'+id+'?fields=id,mimeType,trashed',{
-    headers:{Authorization:authorization},redirect:'error',cache:'no-store',
+    headers:{Authorization:authorization},redirect:'manual',cache:'no-store',
     signal:AbortSignal.timeout(5000)
   });
   if ([401,403,404].includes(meta.status)) return reply(404,{error:'NOT_FOUND'});
