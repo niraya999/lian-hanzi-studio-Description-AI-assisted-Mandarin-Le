@@ -1,4 +1,4 @@
-import { isPrivateSeasonBook, isAct2PrivateBook, resolveAct2Registry, verifyAct2Bytes } from './season2-act2.mjs';
+import { isPrivateSeasonBook, isAct2PrivateBook, resolveAct2Registry, lookupPrivateAct2Registry, verifyAct2Bytes } from './season2-act2.mjs?v=act2-private-2';
 import { chapterKey } from './chapter-experience.mjs?v=2';
 import { createBookAction } from './book-actions.mjs?v=1';
 import { createDriveAuthorization } from './drive-auth.mjs';
@@ -608,7 +608,7 @@ async function resolvePrivateBookState(book=season2Book,{allowPrompt=true}={}) {
   const session = await privateSession(allowPrompt);
   let registryId = '';
   try { registryId = localStorage.getItem(registryPreferenceKey(session.accountId,book)) || ''; } catch {}
-  const registry = book.id === season2Book.id ? await resolveSeason2Registry({ session, registryId }) : await resolveAct2Registry({book,session,registryId});
+  const registry = book.id === season2Book.id ? await resolveSeason2Registry({ session, registryId }) : await resolveAct2Registry({book,session,registryId,lookupPrivate:lookupPrivateAct2Registry});
   return { session, book: { ...book, fileId: registry.epubFileId, pdfFileId: registry.pdfFileId || '', spineFileId: registry.spineFileId, sha256: registry.sha256,
     cacheKey: JSON.stringify([book.bookKey, registry.accountId, registry.version]) } };
 }

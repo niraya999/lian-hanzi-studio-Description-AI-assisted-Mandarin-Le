@@ -1,3 +1,4 @@
+import { act2Registry } from './act2-registry.mjs';
 import {tvRoutes,tvPairing,tvEnabled,tvSession,tvCleanup,TVSID} from './tv-pairing.mjs';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 const jwks = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
@@ -38,12 +39,12 @@ async function body(req) {
   }
   try {return JSON.parse(raw+decoder.decode());} catch {return null;}
 }
-export function worker(verify=verifyGoogle, now=()=>Math.floor(Date.now()/1000)) {
+export function worker(verify=verifyGoogle, now=()=>Math.floor(Date.now()/1000), googleFetch=fetch) {
   const tv=tvPairing({cookie,setCookie,reply,random,digest,verify});
   return {
     async fetch(req,env) {
       const u=new URL(req.url);
-      if (u.origin !== env.MEMBER_ORIGIN || (![BASE,BASE+'/challenge',BASE+'/login',BASE+'/logout'].includes(u.pathname)&&!(u.pathname.startsWith(BASE)&&tvRoutes.has(u.pathname.slice(BASE.length))))) return reply(404,{ready:false});
+      if (u.origin !== env.MEMBER_ORIGIN || (![BASE,BASE+'/challenge',BASE+'/login',BASE+'/logout',BASE+'/act2-registry'].includes(u.pathname)&&!(u.pathname.startsWith(BASE)&&tvRoutes.has(u.pathname.slice(BASE.length))))) return reply(404,{ready:false});
       const configured=!!(env.MEMBER_SESSIONS && /^[A-Za-z0-9-]+\.apps\.googleusercontent\.com$/.test(env.GOOGLE_CLIENT_ID||'') && env.PILOT_EMAIL && env.PILOT_HOSTED_DOMAIN);
       if (!configured) return reply(503,{ready:false});
       const {MEMBER_SESSIONS:db}=env;
@@ -60,6 +61,7 @@ export function worker(verify=verifyGoogle, now=()=>Math.floor(Date.now()/1000))
         if (req.headers.get('origin') !== env.MEMBER_ORIGIN) return reply(403,{error:'ORIGIN'});
         const data=await body(req);
         if (!data || Array.isArray(data) || typeof data!=='object') return reply(400,{error:'REQUEST'});
+        if (u.pathname===BASE+'/act2-registry') return await act2Registry(req,data,env,reply,googleFetch);
         if(tvRoutes.has(u.pathname.slice(BASE.length))){
           return await tv(u.pathname.slice(BASE.length),req,data,env,db,s);
         }

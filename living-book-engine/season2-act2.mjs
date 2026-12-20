@@ -9,7 +9,20 @@ export function isAct2PrivateBook(book) {
 export function isPrivateSeasonBook(book) {
   return book?.id === 'voices-of-dawn-s02' || act2PrivateBooks.some(b=>b.id===book?.id);
 }
-export async function resolveAct2Registry({book,session,registryId='',fetchImpl=fetch}) {
+export async function lookupPrivateAct2Registry(book, session) {
+  try {
+    const response=await fetch('/api/member-session/act2-registry',{
+      method:'POST',cache:'no-store',credentials:'omit',redirect:'error',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.token},
+      body:JSON.stringify({bookId:book.id}),signal:AbortSignal.timeout(6500)
+    });
+    if (!response.ok) return '';
+    const {registryId}=await response.json();
+    return /^[A-Za-z0-9_-]{10,128}$/.test(registryId||'') ? registryId : '';
+  } catch { return ''; }
+}
+
+export async function resolveAct2Registry({book,session,registryId='',fetchImpl=fetch, lookupPrivate}) {
   if (!act2PrivateBooks.some(b=>b.id===book?.id)) throw new Error('Unknown edition');
   const failAuth=()=>Object.assign(new Error('Drive authorization required'),{code:'AUTH_REQUIRED'});
   const needLink=()=>Object.assign(new Error('Private Act II registry not found uniquely'),{code:'REGISTRY_LINK_REQUIRED'});
@@ -26,8 +39,9 @@ export async function resolveAct2Registry({book,session,registryId='',fetchImpl=
   if(!registryId) {
     const q=new URLSearchParams({q:"name = '"+book.registryName+"' and mimeType = 'application/json' and trashed = false",fields:'nextPageToken,files(id)',pageSize:'2',spaces:'drive'});
     const found=await read(base+'?'+q);
-    if(found.nextPageToken || found.files?.length!==1) throw needLink();
-    registryId=found.files[0].id;
+    if(!found.nextPageToken && found.files?.length===1) registryId=found.files[0].id;
+    else if (lookupPrivate) registryId=await lookupPrivate(book,session);
+    if(!/^[A-Za-z0-9_-]+$/.test(registryId||'')) throw needLink();
   }
   const meta=await read(base+'/'+registryId+'?fields=id,name,mimeType,trashed');
   if(meta.id!==registryId || meta.name!==book.registryName || meta.mimeType!=='application/json' || meta.trashed) throw needLink();
