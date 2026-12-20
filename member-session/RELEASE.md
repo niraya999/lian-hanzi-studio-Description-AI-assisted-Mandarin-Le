@@ -21,3 +21,23 @@ Node 24+, `npm ci` then `npm test` from this folder. Root browser smoke `scripts
 ## First Worker deployment
 
 Deploy the reviewed session backend from this branch with the pilot switch still OFF. After the deployment check, disable automatic builds again. This checkpoint does not publish the Member Area frontend.
+
+## Act II registry lookup (separate optional same-origin route)
+
+Before deploying, reconcile the active live Worker with the reviewed source.
+Provision the existing approved private v1.1 registry IDs as server-only
+`ACT2_ZH_REGISTRY_ID` and `ACT2_ID_REGISTRY_ID`; never commit the IDs. The two
+registry files and EPUBs keep their Drive ACLs. The same-origin POST sends the
+reader's already-issued Google Drive grant as an Authorization header only;
+the Worker forwards it to the fixed Google Drive metadata host and never logs
+it, persists it, or follows redirects. Confirm production logging does not
+capture header values. Never configure a service-account credential for this
+route. This route does not enable persistent login and does not use pilot cookies.
+
+Deploy the Worker first without changing existing bindings, routes or flags.
+Confirm absent credentials and wrong-account credentials do not disclose an ID.
+Then release the versioned reader/frontend, verify both editions in a fresh
+authorized session with no manual registry preference, and confirm the parsed
+TOC and v1.1 SHA-256 match the definitive publication record. Do not release
+either cover or the draft v1.3. To roll back, restore the previous Worker and
+revert the Pages commit with a new shell cache version.

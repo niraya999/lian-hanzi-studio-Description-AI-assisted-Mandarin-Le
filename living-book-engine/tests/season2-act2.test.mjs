@@ -30,3 +30,20 @@ test('downloaded bytes must match the approved SHA-256',async()=>{
  await verifyAct2Bytes(bytes,'f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d');
  await assert.rejects(verifyAct2Bytes(bytes,'a'.repeat(64)),/mismatch/);
 });
+
+test('automatic mapping recovers zero or ambiguous search results and still checks edition', async () => {
+ for (const files of [[],[{id:'reg'},{id:'other'}]]) {
+  const normal=mock();
+  const fetchImpl=(url,opts)=>url.includes('name+%3D') ? Promise.resolve(Response.json({files})) : normal(url,opts);
+  let requests=0;
+  const result=await resolveAct2Registry({book,session,fetchImpl,lookupPrivate:async (requested, current)=>{
+    requests++;
+    assert.equal(requested.id,book.id);
+    assert.equal(current,session);
+    return 'reg';
+  }});
+  assert.equal(requests,1);
+  assert.equal(result.epubFileId,'epub');
+  await assert.rejects(resolveAct2Registry({book,session,fetchImpl,lookupPrivate:async ()=>'https://example.invalid'}),e=>e.code==='REGISTRY_LINK_REQUIRED');
+ }
+});
