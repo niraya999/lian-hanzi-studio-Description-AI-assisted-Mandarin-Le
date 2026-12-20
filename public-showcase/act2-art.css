@@ -1,0 +1,13 @@
+/* A public artwork display. The member reader and its private media are separate. */
+#lhsPublic .ink-act2{margin:clamp(2.5rem,7vw,5rem) auto 0;padding:clamp(1.15rem,4vw,2.5rem) 0 0;border-top:1px solid rgba(216,173,94,.38);text-align:center}
+#lhsPublic .ink-act2 h3{margin:.45rem 0 1.35rem;font-size:clamp(1.25rem,3vw,2rem)}
+#lhsPublic .ink-act2-editions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:650px;margin:auto;gap:clamp(.85rem,3vw,2rem)}
+#lhsPublic .ink-act2-edition{margin:0;min-width:0}
+#lhsPublic .ink-act2-art{display:grid;grid-template-columns:minmax(0,104fr) minmax(0,377.37fr);gap:2px;align-items:stretch}
+#lhsPublic .ink-act2-art img{display:block;width:100%;height:100%;object-fit:contain;border-radius:2px;box-shadow:0 7px 20px rgba(0,0,0,.36)}
+#lhsPublic .ink-act2-art .ink-act2-spine{aspect-ratio:104/540}
+#lhsPublic .ink-act2-art .ink-act2-cover{aspect-ratio:724/1036}
+#lhsPublic .ink-act2-edition figcaption{margin-top:.65rem;color:#ecd4a5;font-size:clamp(.88rem,2.1vw,1rem)}
+#lhsPublic .ink-act2-member{display:inline-flex;align-items:center;gap:.5rem;min-height:44px;margin-top:.85rem;color:#f1d69d;text-decoration:underline;text-underline-offset:.25em}
+#lhsPublic .ink-act2-member:focus-visible{outline:2px solid currentColor;outline-offset:4px}
+@media(max-width:570px){#lhsPublic .ink-act2-editions{grid-template-columns:minmax(0,1fr);max-width:290px;gap:1.4rem}}

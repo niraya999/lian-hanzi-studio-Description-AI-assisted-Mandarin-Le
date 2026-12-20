@@ -1,7 +1,7 @@
 // Private Act II editions. Drive ACLs and checksums are checked on every open.
 export const act2PrivateBooks = Object.freeze([
-  Object.freeze({id:'vod-s02-act2-zh',bookKey:'vod-s02-act2-zh',title:'破曉之聲 II・餘波 — Act II',edition:'ACT II · 繁體中文',language:'zh-Hant',cover:'',registryName:'LHS-VoiceOfDawn-S02-ActII-zh-Hant-Final-Registry-v1.json',locale:'zh-Hant'}),
-  Object.freeze({id:'vod-s02-act2-id',bookKey:'vod-s02-act2-id',title:'Voice of Dawn II — Aftermath · Act II',edition:'ACT II · BAHASA INDONESIA',language:'id-ID',cover:'',registryName:'LHS-VoiceOfDawn-S02-ActII-id-Final-Registry-v1.json',locale:'id-ID'})
+  Object.freeze({id:'vod-s02-act2-zh',bookKey:'vod-s02-act2-zh',title:'破曉之聲 II・餘波 — Act II',edition:'ACT II · 繁體中文',language:'zh-Hant',cover:'assets/S2-Act2-ZH-Cover.webp',registryName:'LHS-VoiceOfDawn-S02-ActII-zh-Hant-Final-Registry-v1.json',locale:'zh-Hant'}),
+  Object.freeze({id:'vod-s02-act2-id',bookKey:'vod-s02-act2-id',title:'Voice of Dawn II — Aftermath · Act II',edition:'ACT II · BAHASA INDONESIA',language:'id-ID',cover:'assets/S2-Act2-ID-Cover.webp',registryName:'LHS-VoiceOfDawn-S02-ActII-id-Final-Registry-v1.json',locale:'id-ID'})
 ]);
 export function isAct2PrivateBook(book) {
   return act2PrivateBooks.some(b=>b.id===book?.id);

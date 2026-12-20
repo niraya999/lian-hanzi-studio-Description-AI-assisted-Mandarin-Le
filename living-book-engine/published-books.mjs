@@ -1,4 +1,4 @@
-import { act2PrivateBooks } from './season2-act2.mjs';
+import { act2PrivateBooks } from './season2-act2.mjs?v=act2-art-1';
 import { season2Book } from './season2-book.mjs?v=2';
 
 export const EPUB_BOOKS = {

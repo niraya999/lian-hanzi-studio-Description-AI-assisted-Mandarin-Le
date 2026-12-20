@@ -1,7 +1,9 @@
 // Public display artwork only. Never resolve Drive files or EPUB permissions here.
 const artwork = [
   ['#epubBookCard-act1, #epubBookCard-act2', new URL('./assets/season1-spine.svg',import.meta.url).href],
-  ['#epubBookCard-voices-of-dawn-s02', new URL('./assets/season2-spine.svg',import.meta.url).href]
+  ['#epubBookCard-voices-of-dawn-s02', new URL('./assets/season2-spine.svg',import.meta.url).href],
+  ['#epubBookCard-vod-s02-act2-zh', new URL('./assets/S2-Act2-ZH-Spine.svg',import.meta.url).href],
+  ['#epubBookCard-vod-s02-act2-id', new URL('./assets/S2-Act2-ID-Spine.svg',import.meta.url).href]
 ];
 const selector = artwork.map(([cards])=>cards).join(',');
 export function mountShelfSpines({root=document.querySelector('#library')}={}) {
