@@ -23,28 +23,73 @@ const goodGrade=g=>Number.isInteger(g)&&g>=1&&g<=12;
 const validId=s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(s);
 const opt=(v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t;return o};
 const node=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=String(txt);if(cls)n.className=cls;return n};
-let examEpoch=0,examRequest=null,examData=null;
-function resetExam(){resetEngine();examEpoch++;examRequest?.abort();examRequest=null;examData=null;for(const id of ['examReports','examClosed'])$(id).replaceChildren();$('examSnapshot').textContent='';$('examStatus').textContent='';$('examRefresh').disabled=false;}
+let examEpoch=0,examRequest=null,examData=null,engineListData=null,engineArchiveData=null;
+const examName=value=>String(value??'').trim().replace(/\s+/g,' ').toLocaleLowerCase();
+const examGrade=value=>goodGrade(Number(value))?String(Number(value)):'unknown';
+function examLearner(label,studentId=undefined){
+ if(studentId)return 'id:'+studentId;
+ const n=examName(label);if(studentId===null)return 'name:'+n;
+ const matches=roster.filter(r=>examName(r.displayName)===n);
+ return matches.length===1?'id:'+matches[0].studentId:'name:'+n;
+}
+function examPass(g,label,studentId=undefined){
+ const gradeFilter=$('examFilterGrade')?.value||'all',studentFilter=$('examFilterStudent')?.value||'all';
+ return (gradeFilter==='all'||gradeFilter===examGrade(g))&&(studentFilter==='all'||studentFilter===examLearner(label,studentId));
+}
+function legacyReportGrade(r,d){
+ if(examGrade(r.studyGrade)!=='unknown')return examGrade(r.studyGrade);
+ const matches=d.closedRecords.filter(e=>e.title===r.title&&(e.students||[]).some(st=>examName(st.label)===examName(r.student)));
+ const grades=[...new Set(matches.map(e=>examGrade(e.grade)))];
+ return grades.length===1?grades[0]:'unknown';
+}
+function nativeReportScope(p,d){
+ const e=d.exams.find(x=>x.id===p.examId),participant=e?.participants.find(x=>x.participantId===p.participantId);
+ return {grade:e?.grade,label:participant?.label||p.label,studentId:participant?.studentId};
+}
+function examFilterOptions(){
+ const select=$('examFilterStudent');if(!select)return;
+ const previous=select.value||'all',names=new Map();
+ const add=(label,id=undefined)=>{if(label){const k=examLearner(label,id);if(!names.has(k))names.set(k,label);}};
+ for(const st of roster)if(st.studentId!==dummy)add(st.displayName,st.studentId);
+ for(const e of examData?.closedRecords||[])for(const st of e.students||[])add(st.label);
+ for(const r of examData?.reports||[])add(r.student);
+ for(const e of engineListData?.exams||[])for(const st of e.participants||[])add(st.label,st.studentId);
+ for(const p of engineArchiveData?.reports||[]){const x=nativeReportScope(p,engineListData||{exams:[]});add(x.label,x.studentId);}
+ select.replaceChildren(opt('all','All students'),...[...names].sort((a,b)=>a[1].localeCompare(b[1])).map(([v,t])=>opt(v,t)));
+ select.value=previous==='all'||names.has(previous)?previous:'all';
+}
+function redrawExamFilters(){
+ if(!access)return;
+ if(examData)renderExam(examData);
+ if(engineListData&&engineArchiveData)renderEngineMonitor(engineListData,engineArchiveData);
+}
+$('examFilterStudent')?.addEventListener('change',redrawExamFilters);
+$('examFilterGrade')?.addEventListener('change',redrawExamFilters);
+$('examFilterReset')?.addEventListener('click',()=>{$('examFilterStudent').value='all';$('examFilterGrade').value='all';redrawExamFilters();});
+function resetExam(){resetEngine();examEpoch++;examRequest?.abort();examRequest=null;examData=null;if($('examFilterStudent')){$('examFilterStudent').replaceChildren(opt('all','All students'));$('examFilterGrade').value='all';}for(const id of ['examReports','examClosed'])$(id).replaceChildren();$('examSnapshot').textContent='';$('examStatus').textContent='';$('examRefresh').disabled=false;}
 function formatExamDate(v){const d=new Date(v);return Number.isFinite(d.valueOf())?new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Jakarta'}).format(d)+' WIB':'';}
 function renderExam(d){
  $('examReports').replaceChildren();$('examClosed').replaceChildren();
  $('examSnapshot').textContent='Imported closed-exam snapshot · '+formatExamDate(d.snapshotAt)+'. Not a live monitor.';
- const closed=node('details');closed.append(node('summary','Closed exams ('+d.closedRecords.length+')'));
- for(const r of d.closedRecords){const row=node('div',undefined,'exam-record');row.append(node('strong',r.title),node('p',(r.subject||'')+' · Grade '+r.grade+' · '+formatExamDate(r.closesAt),'small muted'));for(const st of r.students||[])row.append(node('p',st.label+' · '+(st.submitted?'Submitted':'No submission')+(Number.isFinite(st.score)?' · Score '+st.score+'/100':''),'small'));closed.append(row);}
+ const matches=d.closedRecords.map(r=>({...r,students:(r.students||[]).filter(st=>examPass(r.grade,st.label))})).filter(r=>r.students.length);
+ const closed=node('details');closed.open=($('examFilterStudent')?.value||'all')!=='all'||($('examFilterGrade')?.value||'all')!=='all';closed.append(node('summary','Closed exams ('+matches.length+')'));
+ for(const r of matches){const row=node('div',undefined,'exam-record');row.append(node('strong',r.title),node('p',(r.subject||'')+' · Grade '+r.grade+' · '+formatExamDate(r.closesAt),'small muted'));for(const st of r.students||[])row.append(node('p',st.label+' · '+(st.submitted?'Submitted':'No submission')+(Number.isFinite(st.score)?' · Score '+st.score+'/100':''),'small'));closed.append(row);}
  $('examClosed').append(closed);
- for(const r of [...d.reports].sort((a,b)=>a.kind===b.kind?(a.kind==='archive'?(b.archivedAt||0)-(a.archivedAt||0):a.id.localeCompare(b.id)):a.kind==='archive'?-1:1)){
+ const reports=d.reports.filter(r=>examPass(legacyReportGrade(r,d),r.student));
+ for(const r of [...reports].sort((a,b)=>a.kind===b.kind?(a.kind==='archive'?(b.archivedAt||0)-(a.archivedAt||0):a.id.localeCompare(b.id)):a.kind==='archive'?-1:1)){
   const card=node('article',undefined,'exam-card');card.append(node('span',r.kind==='archive'?'ARCHIVED':'HISTORICAL','exam-tag'),node('h3',r.title));
   if(r.kind==='historical'){card.append(node('p',r.subtitle||''),node('p','Grade '+r.studyGrade+' · '+r.date+' · '+r.questions+' questions','small muted'),node('p','Score '+r.score+'/100','count'),node('p','Regenerated from verified historical evidence','small muted'));}
-  else card.append(node('p',r.student+' · '+formatExamDate(r.archivedAt),'small muted'),node('p',r.showScore?'With score':'Blank score box','small muted'));
+  else card.append(node('p',r.student+' · '+(legacyReportGrade(r,d)==='unknown'?'Grade unknown':'Grade '+legacyReportGrade(r,d))+' · '+formatExamDate(r.archivedAt),'small muted'),node('p',r.showScore?'With score':'Blank score box','small muted'));
   const button=node('button','Download PDF');button.type='button';button.addEventListener('click',()=>downloadExam(r,button));card.append(button);$('examReports').append(card);
  }
- $('examStatus').textContent=d.reports.length+' verified PDF reports · D1';
+ if(!reports.length)$('examReports').append(node('p','No matching PDF reports.','muted'));
+ $('examStatus').textContent=reports.length+' of '+d.reports.length+' verified PDF reports · D1';
 }
 async function loadExam(){
  if(qa){$('examStatus').textContent='Exam history is unavailable in synthetic QA.';return;}
  if(!access||document.hidden)return;
  const rev=++examEpoch;examRequest?.abort();examRequest=new AbortController();const signal=examRequest.signal;$('examStatus').textContent='Loading D1 exam snapshot…';$('examRefresh').disabled=true;
- try{const d=await api({op:'exam-list'},signal);if(rev!==examEpoch||signal.aborted||!access||document.hidden)return;if(d.storage!=='D1'||!Array.isArray(d.reports)||!Array.isArray(d.closedRecords)||d.liveMonitor!=='LEGACY')throw Error('Exam data not verified.');examData=d;renderExam(d);}
+ try{const d=await api({op:'exam-list'},signal);if(rev!==examEpoch||signal.aborted||!access||document.hidden)return;if(d.storage!=='D1'||!Array.isArray(d.reports)||!Array.isArray(d.closedRecords)||d.liveMonitor!=='LEGACY')throw Error('Exam data not verified.');examData=d;examFilterOptions();renderExam(d);}
  catch(e){if(rev!==examEpoch||signal.aborted)return;if(e.auth)clear(e.message);else{$('examStatus').textContent='Exam snapshot unavailable. Original exam workspace remains available.';}}
  finally{if(rev===examEpoch){examRequest=null;$('examRefresh').disabled=false;}}
 }
@@ -196,7 +241,7 @@ window.addEventListener('focus',()=>{if(!access&&!busy&&!document.hidden)refresh
 setInterval(async()=>{if(document.hidden||!access||busy)return;const rev=epoch;try{const d=await api({op:'get',studentId:selected});if(rev===epoch)verifyGet(d,selected);}catch{if(rev===epoch)clear('Member session could not be verified. Refresh after signing in.');}},15000);
 let engineRev=0,engineAbort=null,engineCatalog=[],engineDraft=[],engineBusy=false,engineRequestId=null,engineForm=null;
 const engineToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
-function resetEngine(){engineRev++;engineAbort?.abort();engineAbort=null;engineCatalog=[];engineDraft=[];engineRequestId=null;engineForm=null;engineBusy=false;for(const id of ['nativeExamBuilder','nativeExamMonitor','nativeExamPdfs','nativeExamDelivery'])$(id)?.replaceChildren();if($('nativeExamStatus'))$('nativeExamStatus').textContent='';if($('nativeExam'))$('nativeExam').hidden=true;}
+function resetEngine(){engineListData=null;engineArchiveData=null;engineRev++;engineAbort?.abort();engineAbort=null;engineCatalog=[];engineDraft=[];engineRequestId=null;engineForm=null;engineBusy=false;for(const id of ['nativeExamBuilder','nativeExamMonitor','nativeExamPdfs','nativeExamDelivery'])$(id)?.replaceChildren();if($('nativeExamStatus'))$('nativeExamStatus').textContent='';if($('nativeExam'))$('nativeExam').hidden=true;}
 async function engineApi(d,signal,bridge=true){
  const r=await fetch(root,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d),credentials:'same-origin',cache:'no-store',redirect:'error',signal});
  if(r.status===401&&bridge&&await bridgeFromCurrentTab(signal))return engineApi(d,signal,false);
@@ -263,10 +308,16 @@ function gradeForEngine(){return goodGrade(grade)?grade:4;}
 async function engineDownload(d,rev){const bytes=Uint8Array.from(atob(d.pdf),c=>c.charCodeAt(0)),digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');if(!engineActive(rev))return;if(digest!==d.sha256||!/^Exam-[a-f0-9]{32}\.pdf$/.test(d.filename)||new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-')throw Error('PDF integrity failed');const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),a=node('a');a.href=url;a.download=d.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}
 async function engineRefreshMonitor(rev){
  const [d,archive]=await Promise.all([engineApi({op:'engine-list'},engineAbort?.signal),engineApi({op:'engine-pdf-list'},engineAbort?.signal)]);if(!engineActive(rev))return;
+ engineListData=d;engineArchiveData=archive;examFilterOptions();redrawExamFilters();
+}
+function renderEngineMonitor(d,archive){
  const host=$('nativeExamMonitor');host.replaceChildren(node('h3','Live exams · D1'));
- if(!d.exams.length)host.append(node('p','No exams created in D1 yet.','muted'));
- for(const e of d.exams){const row=node('article',undefined,'exam-card');row.append(node('h3',e.title),node('p','Grade '+e.grade+' · '+e.subject+' · '+e.status+' · '+e.total+' questions','small muted'),node('p',formatExamDate(e.opensAt)+' – '+formatExamDate(e.closesAt),'small muted'));
- if(e.status!=='closed'){const close=engineButton('Close exam',()=>engineTask(async v=>{if(!window.confirm('Close '+e.title+'? New submissions will be stopped.'))return;await engineApi({op:'engine-close',id:e.id});if(engineActive(v))await engineRefreshMonitor(v);},close));row.append(close);}
+ const exams=d.exams.map(e=>({...e,allParticipants:e.participants.length,participants:e.participants.filter(p=>examPass(e.grade,p.label,p.studentId))})).filter(e=>e.participants.length);
+ host.append(node('p',exams.length+' of '+d.exams.length+' exams','small muted'));
+ if(!exams.length)host.append(node('p',d.exams.length?'No matching exams.':'No exams created in D1 yet.','muted'));
+ for(const e of exams){const row=node('article',undefined,'exam-card');row.append(node('h3',e.title),node('p','Grade '+e.grade+' · '+e.subject+' · '+e.status+' · '+e.total+' questions','small muted'),node('p',formatExamDate(e.opensAt)+' – '+formatExamDate(e.closesAt),'small muted'));
+ if(e.participants.length!==e.allParticipants)row.append(node('p',e.participants.length+' of '+e.allParticipants+' participants shown','small muted'));
+ if(e.status!=='closed'){const close=engineButton('Close exam',()=>engineTask(async v=>{if(!window.confirm('Close '+e.title+' for all '+e.allParticipants+' participants? New submissions will be stopped.'))return;await engineApi({op:'engine-close',id:e.id});if(engineActive(v))await engineRefreshMonitor(v);},close));row.append(close);}
  for(const p of e.participants){const item=node('div',undefined,'exam-record');item.append(node('p',p.label+(p.submittedAt?' · Score '+p.score:' · Not submitted')));
  if(p.submittedAt){
   const compare=engineButton('Compare answers',()=>engineTask(async v=>{const x=await engineApi({op:'engine-compare',id:e.id,participantId:p.participantId});if(!engineActive(v))return;const panel=node('details');panel.open=true;panel.append(node('summary','Comparison · '+p.label));for(const q of x.items)panel.append(node('p',q.prompt+' · Answer: '+q.options[q.answer]+' · Key: '+q.options[q.correct]+(q.isCorrect?' (Correct)':' (Incorrect)')));item.append(panel);compare.disabled=true;},compare));item.append(compare);
@@ -274,7 +325,7 @@ async function engineRefreshMonitor(rev){
  }else if(e.status!=='closed'){const b=engineButton('Reissue access code',()=>engineTask(async v=>{if(!window.confirm('Replace the old, unsubmitted access code for '+p.label+'?'))return;const x=await engineApi({op:'engine-reissue',id:e.id,participantId:p.participantId});if(engineActive(v))engineDeliveries({id:e.id,deliveries:[x]});},b));item.append(b);}
  if(e.status==='closed'&&!e.parentId){const mode=p.submittedAt?'remedial':'makeup';const b=engineButton('Offer '+mode,()=>engineTask(async v=>{const start=window.prompt('Start (WIB, YYYY-MM-DDTHH:mm)',engineDate()),end=start&&window.prompt('End (WIB, YYYY-MM-DDTHH:mm)',engineDate(86400000));if(!start||!end)return;if(!window.confirm('Publish '+mode+' for '+p.label+'?'))return;const r=await engineApi({op:'engine-followup',id:e.id,participantId:p.participantId,requestId:engineToken(),opensAt:engineWib(start),closesAt:engineWib(end),mode});if(engineActive(v)){engineDeliveries(r);await engineRefreshMonitor(v);}},b));item.append(b);}row.append(item);
  }host.append(row);}
- const pdfs=$('nativeExamPdfs');pdfs.replaceChildren(node('h3','New archived PDFs · D1'));if(!archive.reports.length)pdfs.append(node('p','No native exam PDFs archived yet.','small muted'));for(const p of archive.reports){const div=node('div',undefined,'exam-record');const b=engineButton('Download PDF',()=>engineTask(async v=>engineDownload(await engineApi({op:'engine-pdf-read',reportId:p.reportId}),v),b));div.append(node('p',p.title+' · '+p.label+' · '+(p.showScore?'With score':'Blank score box')),b);pdfs.append(div);}
+ const pdfs=$('nativeExamPdfs');pdfs.replaceChildren(node('h3','New archived PDFs · D1'));const reports=archive.reports.filter(p=>{const x=nativeReportScope(p,d);return examPass(x.grade,x.label,x.studentId);});if(!reports.length)pdfs.append(node('p',archive.reports.length?'No matching native exam PDFs.':'No native exam PDFs archived yet.','small muted'));for(const p of reports){const div=node('div',undefined,'exam-record');const b=engineButton('Download PDF',()=>engineTask(async v=>engineDownload(await engineApi({op:'engine-pdf-read',reportId:p.reportId}),v),b));const scope=nativeReportScope(p,d),g=examGrade(scope.grade);div.append(node('p',p.title+' · '+p.label+' · '+(g==='unknown'?'Grade unknown':'Grade '+g)+' · '+(p.showScore?'With score':'Blank score box')),b);pdfs.append(div);}
 }
 async function loadEngine(){
  if(qa||!access||document.hidden||!$('nativeExam'))return;
