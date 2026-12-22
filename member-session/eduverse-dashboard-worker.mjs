@@ -589,6 +589,7 @@ async function hProcess(env,d){
  const st=await hStudent(db)(d.studentId);
  if(!st)return hErr(403,'STUDENT_NOT_AUTHORIZED');
  const sv=hStudentView(st);
+ if(typeof d.op==='string'&&d.op.startsWith('exam-'))return hxProcess(env,d,sv);
  if(d.op==='overview'&&hKeys(d,['op','studentId'])){
   const counts=await hRows(db,'SELECT study_level,count(*) AS total FROM hanzi_checkpoints WHERE student_id=? GROUP BY study_level ORDER BY study_level',d.studentId);
   const pending=await hRows(db,'SELECT disposition,count(*) AS total FROM hanzi_pending_archive WHERE student_id=? GROUP BY disposition',d.studentId);
@@ -698,3 +699,107 @@ export async function handleHanzi(req,env){
 }
 
 
+
+// Hanzi diagnostic mock exam v1, independent of school exams and ordinary study checkpoints.
+// Only owner-cookie route hProcess can dispatch this module; signed progress plugin cannot.
+const HX_SKILLS=['vocabulary','reading','listening'];
+const hxMode=v=>v==='all'||HX_SKILLS.includes(v);
+const hxScope=mode=>mode==='all'?HX_SKILLS:[mode];
+const hxAttemptId=v=>typeof v==='string'&&/^hxe-[a-f0-9]{64}$/.test(v);
+const hxSelect='SELECT attempt_id,student_id,request_id,level,mode,status,started_at,updated_at,submitted_at,revision,questions_json,answers_json,result_json FROM hanzi_exam_attempts';
+const hxGet=(db,student,id)=>hOne(db,hxSelect+' WHERE student_id=? AND attempt_id=?',student,id);
+function hxShuffled(items){
+ const a=[...items];
+ for(let i=a.length-1;i>0;i--){const n=crypto.getRandomValues(new Uint32Array(1))[0]%(i+1);[a[i],a[n]]=[a[n],a[i]];}
+ return a;
+}
+function hxQuestion(r){
+ if(!r||!hId(r.question_id)||!hLevel(r.level)||!HX_SKILLS.includes(r.skill))throw Error('BANK_INTEGRITY');
+ const p=JSON.parse(r.question_json);
+ if(!hKeys(p,r.skill==='listening'?['stem','options','correct','speech']:['stem','options','correct'])||!hText(p.stem,700,1)||!Array.isArray(p.options)||p.options.length!==4||!p.options.every(x=>hText(x,300,1))||new Set(p.options).size!==4||!Number.isInteger(p.correct)||p.correct<0||p.correct>3||(r.skill==='listening'&&!hText(p.speech,1200,1)))throw Error('BANK_INTEGRITY');
+ const shuffled=hxShuffled(p.options.map((x,i)=>({x,correct:i===p.correct})));
+ return {id:r.question_id,skill:r.skill,stem:p.stem,options:shuffled.map(x=>x.x),correct:shuffled.findIndex(x=>x.correct),...(r.skill==='listening'?{speech:p.speech}:{})};
+}
+function hxScore(qs,ans){
+ const skills={};
+ for(let i=0;i<qs.length;i++){
+  const skill=qs[i].skill,x=skills[skill]??={correct:0,total:0};x.total++;if(ans[i]===qs[i].correct)x.correct++;
+ }
+ for(const x of Object.values(skills))x.percent=Math.round(x.correct*100/x.total);
+ const correct=qs.reduce((n,q,i)=>n+(ans[i]===q.correct?1:0),0);
+ return {correct,total:qs.length,percent:Math.round(correct*100/qs.length),skills};
+}
+function hxParse(r){
+ const qs=JSON.parse(r.questions_json),answers=JSON.parse(r.answers_json);
+ if(!Array.isArray(qs)||qs.length!==(r.mode==='all'?12:4)||!Array.isArray(answers)||answers.length!==qs.length||!answers.every(x=>x===null||Number.isInteger(x)&&x>=0&&x<=3)||!hxMode(r.mode)||!hLevel(r.level)||!Number.isInteger(r.revision)||!hxAttemptId(r.attempt_id)||!['IN_PROGRESS','SUBMITTED'].includes(r.status)||!qs.every(q=>hId(q.id)&&HX_SKILLS.includes(q.skill)&&typeof q.stem==='string'&&Array.isArray(q.options)&&q.options.length===4&&Number.isInteger(q.correct)&&q.correct>=0&&q.correct<=3)||new Set(qs.map(q=>q.id)).size!==qs.length)throw Error('ATTEMPT_INTEGRITY');
+ const submitted=r.status==='SUBMITTED';
+ if(submitted&&(answers.some(x=>x===null)||!r.result_json||JSON.stringify(hxScore(qs,answers))!==r.result_json))throw Error('SCORE_INTEGRITY');
+ return {qs,answers,submitted,result:submitted?hxScore(qs,answers):null};
+}
+function hxSummary(r){
+ const {qs,answers,result}=hxParse(r);
+ return {id:r.attempt_id,level:r.level,mode:r.mode,status:r.status,startedAt:r.started_at,updatedAt:r.updated_at,submittedAt:r.submitted_at,n:qs.length,answered:answers.filter(a=>a!==null).length,result};
+}
+function hxView(r){
+ const {qs,answers,submitted,result}=hxParse(r);
+ return {...hxSummary(r),revision:r.revision,answers,result,questions:qs.map(q=>({id:q.id,skill:q.skill,stem:q.stem,options:q.options,...(q.skill==='listening'?{speech:q.speech}:{}),...(submitted?{correct:q.correct}:{})}))};
+}
+async function hxProcess(env,d,sv){
+ if(env.EDUVERSE_HANZI_EXAM!=='1')return hErr(404,'NOT_ENABLED');
+ const db=env.EDUVERSE_DB,student=sv.studentId;
+ const answer=(r,status=200)=>hOk(status,{...sv,attempt:hxView(r)});
+ if(d.op==='exam-catalog'&&hKeys(d,['op','studentId'])){
+  const counts=await hRows(db,'SELECT level,skill,count(*) AS total FROM hanzi_exam_questions WHERE active=1 GROUP BY level,skill');
+  return hOk(200,{...sv,kind:'HSK_DIAGNOSTIC_V1',counts:[1,2,3,4,5].map(level=>({level,skills:Object.fromEntries(HX_SKILLS.map(skill=>[skill,Number(counts.find(r=>r.level===level&&r.skill===skill)?.total||0)]))})),questionsPerSkill:4});
+ }
+ if(d.op==='exam-list'&&hKeys(d,['op','studentId','cursor'])&&(d.cursor===null||hxAttemptId(d.cursor))){
+  let rows;
+  if(d.cursor===null)rows=await hRows(db,hxSelect+' WHERE student_id=? ORDER BY started_at DESC,attempt_id DESC LIMIT 51',student);
+  else{const c=await hxGet(db,student,d.cursor);if(!c)return hErr(400,'INVALID_CURSOR');rows=await hRows(db,hxSelect+' WHERE student_id=? AND (started_at,attempt_id)<(?,?) ORDER BY started_at DESC,attempt_id DESC LIMIT 51',student,c.started_at,c.attempt_id);}
+  const page=rows.slice(0,50);return hOk(200,{...sv,attempts:page.map(hxSummary),nextCursor:rows.length>50?page.at(-1).attempt_id:null});
+ }
+ if(d.op==='exam-start'&&hKeys(d,['op','studentId','level','mode','requestId'])&&hLevel(d.level)&&hxMode(d.mode)&&hRequest(d.requestId)){
+  const id='hxe-'+await hSha('hanzi-exam-v1:'+student+':'+d.requestId);
+  let row=await hxGet(db,student,id);
+  if(row){if(row.level!==d.level||row.mode!==d.mode)return hErr(409,'REQUEST_CONFLICT');return answer(row);}
+  const qs=[];
+  for(const skill of hxScope(d.mode)){
+   const pool=await hRows(db,'SELECT question_id,level,skill,question_json FROM hanzi_exam_questions WHERE level=? AND skill=? AND active=1 ORDER BY question_id LIMIT 1001',d.level,skill);
+   if(pool.length<4||pool.length>1000)return hErr(503,'MATERIAL_UNAVAILABLE');
+   qs.push(...hxShuffled(pool).slice(0,4).map(hxQuestion));
+  }
+  const now=new Date().toISOString();
+  const ins=await hRun(db,"INSERT INTO hanzi_exam_attempts(attempt_id,student_id,request_id,level,mode,status,started_at,updated_at,revision,questions_json,answers_json) VALUES(?,?,?,?,?,'IN_PROGRESS',?,?,0,?,?) ON CONFLICT(student_id,request_id) DO NOTHING",id,student,d.requestId,d.level,d.mode,now,now,JSON.stringify(qs),JSON.stringify(qs.map(()=>null)));
+  row=await hxGet(db,student,id);if(!row||row.level!==d.level||row.mode!==d.mode)return hErr(409,'REQUEST_CONFLICT');
+  return answer(row,ins.meta?.changes===1?201:200);
+ }
+ if(d.op==='exam-detail'&&hKeys(d,['op','studentId','attemptId'])&&hxAttemptId(d.attemptId)){
+  const row=await hxGet(db,student,d.attemptId);return row?answer(row):hErr(404,'EXAM_NOT_FOUND');
+ }
+ if(d.op==='exam-answer'&&hKeys(d,['op','studentId','attemptId','revision','questionId','choice'])&&hxAttemptId(d.attemptId)&&Number.isInteger(d.revision)&&d.revision>=0&&hId(d.questionId)&&Number.isInteger(d.choice)&&d.choice>=0&&d.choice<4){
+  const row=await hxGet(db,student,d.attemptId);if(!row)return hErr(404,'EXAM_NOT_FOUND');
+  const {qs,answers,submitted}=hxParse(row);if(submitted)return hErr(409,'ALREADY_SUBMITTED');
+  const i=qs.findIndex(q=>q.id===d.questionId);if(i<0)return hErr(400,'INVALID_QUESTION');
+  // Safe identical retry; other stale browser tabs cannot replace a saved answer.
+  if(row.revision!==d.revision){if(answers[i]===d.choice)return answer(row);return hErr(409,'REVISION_CONFLICT');}
+  if(answers[i]===d.choice)return answer(row);
+  answers[i]=d.choice;
+  const upd=await hRun(db,"UPDATE hanzi_exam_attempts SET answers_json=?,updated_at=?,revision=revision+1 WHERE student_id=? AND attempt_id=? AND revision=? AND status='IN_PROGRESS'",JSON.stringify(answers),new Date().toISOString(),student,row.attempt_id,row.revision);
+  if(upd.meta?.changes!==1)return hErr(409,'REVISION_CONFLICT');
+  const after=await hxGet(db,student,row.attempt_id);if(!after||after.revision!==row.revision+1||after.answers_json!==JSON.stringify(answers))return hErr(503,'ANSWER_UNVERIFIED');
+  return answer(after);
+ }
+ if(d.op==='exam-submit'&&hKeys(d,['op','studentId','attemptId','revision','submit'])&&hxAttemptId(d.attemptId)&&Number.isInteger(d.revision)&&d.revision>=0&&d.submit===true){
+  const row=await hxGet(db,student,d.attemptId);if(!row)return hErr(404,'EXAM_NOT_FOUND');
+  const {qs,answers,submitted}=hxParse(row);
+  if(submitted)return answer(row);
+  if(row.revision!==d.revision)return hErr(409,'REVISION_CONFLICT');
+  if(answers.some(a=>a===null))return hErr(400,'INCOMPLETE');
+  const result=JSON.stringify(hxScore(qs,answers)),now=new Date().toISOString();
+  const upd=await hRun(db,"UPDATE hanzi_exam_attempts SET status='SUBMITTED',result_json=?,submitted_at=?,updated_at=?,revision=revision+1 WHERE student_id=? AND attempt_id=? AND revision=? AND status='IN_PROGRESS'",result,now,now,student,row.attempt_id,row.revision);
+  if(upd.meta?.changes!==1){const after=await hxGet(db,student,row.attempt_id);return after?.status==='SUBMITTED'&&after.result_json===result?answer(after):hErr(409,'REVISION_CONFLICT');}
+  const after=await hxGet(db,student,row.attempt_id);if(!after||after.status!=='SUBMITTED'||after.result_json!==result)return hErr(503,'SUBMISSION_UNVERIFIED');
+  return answer(after);
+ }
+ return hErr(400,'INVALID_EXAM_REQUEST');
+}
