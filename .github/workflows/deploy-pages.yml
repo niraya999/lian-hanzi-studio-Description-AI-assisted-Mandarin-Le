@@ -12,8 +12,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare site
         run: |
-          mkdir -p dist/bcs dist/lcf dist/eduverse
-          cp eduverse/index.html eduverse/app.mjs dist/eduverse/
+          mkdir -p dist/bcs dist/lcf dist/eduverse dist/eduverse-hanzi
+          cp eduverse/index.html eduverse/app.mjs eduverse/dashboard.css dist/eduverse/
+          mkdir -p dist/eduverse/exam dist/eduverse-hanzi
+          cp eduverse/exam/index.html eduverse/exam/student.mjs eduverse/exam/student.css dist/eduverse/exam/
+          cp eduverse-hanzi/index.html eduverse-hanzi/app.mjs eduverse-hanzi/hanzi.css dist/eduverse-hanzi/
           cp bcs/bcs-native.js bcs/deity-gallery.js dist/bcs/
           cp lcf/index.html lcf/app.js lcf/style.css lcf/articles.json dist/lcf/
           cp index.html member-session-ui.js mandarin-voice.js word-of-the-day.js verified-words.js home-card-images.js home-menu-config.json sw.js manifest.webmanifest icon.svg landscape.svg CNAME audio-recording-ui.js audio-recording-engine.mjs audio-capture.worklet.js mp3-encoder.worker.js dist/
