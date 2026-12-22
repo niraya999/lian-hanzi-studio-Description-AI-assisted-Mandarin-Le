@@ -12,6 +12,43 @@
     let expires=0, expiryTimer, pending, epoch=0, refreshing;
     const pilotLink=new URLSearchParams(location.search).get('memberPilot')==='1';
     let selected=false;
+    let driveBridge=null, driveBridgeController=null, signingOut=false;
+    // Exchange only the already connected owner's Drive token for a short member session.
+    async function ensureDriveMember(){
+      if(active())return true;
+      if(signingOut||!window.lhsDriveBroker?.connected?.())return false;
+      if(driveBridge)return driveBridge;
+      const revision=epoch,controller=new AbortController();driveBridgeController=controller;
+      const timer=setTimeout(()=>controller.abort(),20000);
+      driveBridge=(async()=>{
+        try{
+          const {token}=await window.lhsDriveBroker.getAccessToken();
+          if(!token||revision!==epoch||signingOut)return false;
+          const r=await fetch(base+'/drive-login',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:'{}',credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal});
+          if(!r.ok||!/^application\/json\b/i.test(r.headers.get('Content-Type')||''))return false;
+          const data=await r.json();
+          if(revision!==epoch||signingOut||data.authenticated!==true||!Number.isSafeInteger(data.expires)||data.expires<=Date.now()/1000)return false;
+          sync(data.expires);return true;
+        }catch{return false;}
+        finally{clearTimeout(timer);if(driveBridgeController===controller)driveBridgeController=null;driveBridge=null;}
+      })();
+      return driveBridge;
+    }
+    window.addEventListener('lhs-drive-connected',()=>{if(location.hash==='#member')void ensureDriveMember();});
+    function eduverseNavigate(e){
+      if(active()||!window.lhsDriveBroker?.connected?.()||e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+      const nav=e.currentTarget,url=nav.href,external=nav.target==='_blank';e.preventDefault();
+      const popup=external?window.open('about:blank','_blank'):null;if(popup)popup.opener=null;
+      workspaceStatus.textContent='Connecting member session…';
+      ensureDriveMember().then(ok=>{
+        workspaceStatus.textContent=ok?'':'Eduverse member session requires the authorized Google account.';
+        if(popup&&!popup.closed)popup.location.replace(url);
+        else if(!external)location.assign(url);
+        else if(ok)workspaceStatus.textContent='Member connected. Open Eduverse again.';
+      });
+    }
+    document.getElementById('openEduverse')?.addEventListener('click',eduverseNavigate);
+
     const active=()=>expires>Date.now()/1000;
     function sync(expiresAt=0){
       const previous=expires;
@@ -80,8 +117,9 @@
     signOut.addEventListener('click',async()=>{
       signOut.disabled=true;
       workspaceStatus.textContent='';
-      ++epoch;
+      ++epoch;signingOut=true;
       try{
+        if(driveBridge)await driveBridge.catch(()=>false);
         await apiWithTimeout('/logout',{},8000);
         window.google?.accounts?.id?.disableAutoSelect();
         useLegacy();sync();
@@ -89,7 +127,7 @@
         document.dispatchEvent(new Event('lhs:d1-local-logout'));
       }catch{
         workspaceStatus.textContent='Could not end the remembered session. Check the connection and try again.';
-      }finally{signOut.disabled=false;}
+      }finally{signOut.disabled=false;signingOut=false;}
     });
     remember.addEventListener('click',()=>{
       selected=!selected;remember.setAttribute('aria-pressed',String(selected));enable();
@@ -98,7 +136,7 @@
     // Only a current standard owner session can display the Eduverse entry here.
     let d1Card, d1Epoch=0, d1Request;
     const d1Channel=typeof BroadcastChannel==='function'?new BroadcastChannel('lhs-member-session'):null;
-    d1Channel?.addEventListener('message',e=>{if(e.data==='logout'){++epoch;useLegacy();sync();document.dispatchEvent(new Event('lhs:member-signout'));}});
+    d1Channel?.addEventListener('message',e=>{if(e.data==='logout'){++epoch;driveBridgeController?.abort();useLegacy();sync();document.dispatchEvent(new Event('lhs:member-signout'));}});
     document.addEventListener('lhs:d1-local-logout',()=>{d1Channel?.postMessage('logout');});
     function clearD1(){
       ++d1Epoch;d1Request?.abort();d1Request=null;d1Card?.remove();d1Card=null;
@@ -126,7 +164,7 @@
     document.addEventListener('lhs:member-session-changed',showD1);
     function onReturn(){
       if(document.hidden)return;
-      if(location.hash==='#member')refresh().then(()=>{if(active()&&!d1Request)showD1();});
+      if(location.hash==='#member')refresh().then(async()=>{if(!active())await ensureDriveMember();if(active()&&!d1Request)showD1();});
       else clearD1();
     }
     window.addEventListener('hashchange',onReturn);

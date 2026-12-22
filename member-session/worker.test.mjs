@@ -6,7 +6,7 @@ import {SignJWT, generateKeyPair} from 'jose';
 import {worker,googleVerifier} from './worker.mjs';
 const origin='https://lhs.installindonesia.org', path='/api/member-session';
 const sid='__Host-lhs-member', cid='__Host-lhs-member-challenge';
-function system(){
+function system(googleFetch=fetch){
   const sql=new DatabaseSync(':memory:');
   for(const name of ['0001_member_sessions','0002_pilot_identity','0003_tv_pairing']) sql.exec(readFileSync(new URL('./migrations/'+name+'.sql',import.meta.url),'utf8'));
   const db={prepare(query){return{bind(...args){return{
@@ -17,15 +17,15 @@ function system(){
   let now=1797033600, jwt=null;
   const clock=()=>now;
   const verify=async(credential,audience)=>{if(credential!=='mock-id-token'||audience!==env.GOOGLE_CLIENT_ID||!jwt)throw Error('invalid Google token');return jwt;};
-  let app=worker(verify,clock);
-  const request=(route='',{method='POST',cookies='',data={},from=origin}={})=>app.fetch(new Request(origin+path+route,{method,headers:{cookie:cookies,'CF-Connecting-IP':'192.0.2.1',...(method==='POST'?{origin:from,'content-type':'application/json'}:{})},...(method==='POST'?{body:JSON.stringify(data)}:{})}),env);
+  let app=worker(verify,clock,googleFetch);
+  const request=(route='',{method='POST',cookies='',data={},from=origin,authorization=''}={})=>app.fetch(new Request(origin+path+route,{method,headers:{cookie:cookies,authorization,'CF-Connecting-IP':'192.0.2.1',...(method==='POST'?{origin:from,'content-type':'application/json'}:{})},...(method==='POST'?{body:JSON.stringify(data)}:{})}),env);
   async function challenge(){
     const c=await request('/challenge',{method:'POST'}), cookies=c.headers.getSetCookie()[0].split(';')[0], x=await c.json();
     jwt={nonce:x.nonce,hd:env.PILOT_HOSTED_DOMAIN,email:env.PILOT_EMAIL,email_verified:true,sub:env.PILOT_GOOGLE_SUB};
     return {c,cookies,x};
   }
   const login=(cookies,data={credential:'mock-id-token',remember:true})=>request('/login',{method:'POST',cookies,data});
-  return {sql,env,request,challenge,login,setMockClaims:claims=>{jwt=claims;},setClaims:claims=>Object.assign(jwt,claims),advance:s=>now+=s,restart:()=>{app=worker(verify,clock);}};
+  return {sql,env,request,challenge,login,setMockClaims:claims=>{jwt=claims;},setClaims:claims=>Object.assign(jwt,claims),advance:s=>now+=s,restart:()=>{app=worker(verify,clock,googleFetch);}};
 }
 const thirty=2592000;
 test('Google session survives worker recreation, expires exactly 30 days, httpOnly secure cookie',async()=>{
@@ -201,4 +201,23 @@ test('only the paired TV can download a configured private APK, never cached',as
   assert.equal(await file.text(),'fixture');
   s.advance(thirty);
   assert.equal((await s.request('/tv/download',{method:'GET',cookies:sid})).status,401);
+});
+
+test('Drive bridge uses only the pinned subject, expected client, owner address and short expiry',async()=>{
+ const client='405638478714-hikhdrp7r0ebg35an8asc41guqc014ep.apps.googleusercontent.com';
+ let info={aud:client,azp:client,sub:'1234',scope:'https://www.googleapis.com/auth/drive.readonly',exp:'1797034800'},email='owner@example.com';
+ const google=async(url,opt)=>url.includes('tokeninfo')?Response.json(info):Response.json({user:{emailAddress:email}});
+ const s=system(google),auth='Bearer synthetic-token-for-qa-only';
+ assert.equal((await s.request('/drive-login',{authorization:auth})).status,403);
+ const c=await s.challenge(),l=await s.login(c.cookies);assert.equal(l.status,200);
+ const id=l.headers.getSetCookie()[0].split(';')[0];
+ const kept=await s.request('/drive-login',{cookies:id,authorization:auth});assert.equal(kept.status,200);assert.equal((await kept.json()).expires,1797033600+2592000);
+ await s.request('/logout',{cookies:id});
+ assert.equal((await s.request('/drive-login',{authorization:auth,from:'https://other.example'})).status,403);
+ const old=info;info={...old,sub:'9999'};assert.equal((await s.request('/drive-login',{authorization:auth})).status,403);
+ info=old;email='wrong@example.com';assert.equal((await s.request('/drive-login',{authorization:auth})).status,403);
+ email='owner@example.com';const r=await s.request('/drive-login',{authorization:auth});assert.equal(r.status,200);const k=r.headers.getSetCookie()[0].split(';')[0];
+ assert.match(r.headers.getSetCookie()[0],/Max-Age=1190; Secure; HttpOnly; SameSite=Lax/);
+ assert.equal((await (await s.request('',{cookies:k})).json()).authenticated,true);
+ await s.request('/logout',{cookies:k});assert.equal((await(await s.request('',{cookies:k})).json()).authenticated,false);
 });

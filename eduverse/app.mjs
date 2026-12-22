@@ -2,6 +2,19 @@ const $=id=>document.getElementById(id);
 const root='/api/eduverse-d1/teacher';
 const qa=new URLSearchParams(location.search).get('qa')==='1';
 const dummy='DUMMY-D1-ACCEPTANCE';
+let bridgeAttempted=false;
+const DRIVE_SESSION_KEY='lhs.drive.session.v1';
+async function bridgeFromCurrentTab(signal){
+ if(bridgeAttempted)return false;bridgeAttempted=true;
+ let v;try{v=JSON.parse(sessionStorage.getItem(DRIVE_SESSION_KEY)||'null');}catch{return false;}
+ if(!v||typeof v.token!=='string'||!Number.isFinite(v.expires)||v.expires<=Date.now()+30000)return false;
+ try{
+  const r=await fetch('/api/member-session/drive-login',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+v.token},body:'{}',credentials:'same-origin',cache:'no-store',redirect:'error',signal});
+  if(!r.ok)return false;
+  const data=await r.json();return data.authenticated===true&&Number.isSafeInteger(data.expires)&&data.expires>Date.now()/1000;
+ }catch{return false;}
+}
+
 let roster=[],selected=null,grade=null,checkpoints=[],epoch=0,busy=false,access=false,request=null;
 const defaults=['BAHASA_INDONESIA','BAHASA_INGGRIS','MATEMATIKA','PENDIDIKAN_PANCASILA','IPAS','PJOK','PAK'];
 const display={BAHASA_INDONESIA:'Bahasa Indonesia',BAHASA_INGGRIS:'Bahasa Inggris',MATEMATIKA:'Matematika',PENDIDIKAN_PANCASILA:'Pendidikan Pancasila',IPAS:'IPAS',PJOK:'PJOK',PAK:'PAK',IPA:'IPA',IPS:'IPS',INFORMATIKA:'Informatika',FISIKA:'Fisika',KIMIA:'Kimia',BIOLOGI:'Biologi'};
@@ -19,8 +32,9 @@ function clear(message='Sign in through LHS with your authorized member account.
  $('currentGrade').value='';$('saveGrade').disabled=true;
 }
 function controls(){ $('saveGrade').disabled=!access||busy||!selected||!goodGrade(Number($('currentGrade').value))||Number($('currentGrade').value)===grade;$('currentGrade').disabled=!access||busy;$('student').disabled=!access||busy;$('refresh').disabled=!access||busy;}
-async function api(data,signal){
+async function api(data,signal,allowBridge=true){
  const r=await fetch(root,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),credentials:'same-origin',cache:'no-store',redirect:'error',signal});
+ if(r.status===401&&allowBridge&&await bridgeFromCurrentTab(signal))return api(data,signal,false);
  if(r.status===401||r.status===403)throw Object.assign(Error('Member sign-in required'),{auth:true});
  if(!r.ok||!/^application\/json\b/i.test(r.headers.get('content-type')||''))throw Error(r.status===409?'Grade changed elsewhere. Refresh and try again.':'D1 temporarily unavailable.');
  const d=await r.json();if(d.storage!=='D1'&&d.status!=='GRADE_CONFIRMED')throw Error('D1 response not verified.');return d;
@@ -75,7 +89,7 @@ async function saveGrade(){
 for(let g=1;g<=12;g++){$('currentGrade').append(opt(g,'Grade '+g));$('studyGrade').append(opt(g,'Grade '+g));}
 $('student').addEventListener('change',chooseStudent);$('currentGrade').addEventListener('change',controls);$('studyGrade').addEventListener('change',showProgress);$('saveGrade').addEventListener('click',saveGrade);$('refresh').addEventListener('click',()=>refresh({keepStudy:true}));
 const bc=typeof BroadcastChannel==='function'?new BroadcastChannel('lhs-member-session'):null;bc?.addEventListener('message',e=>{if(e.data==='logout')clear('Signed out. Return to LHS to sign in.');});
-$('logout').addEventListener('click',async()=>{clear('Signing out…');try{const r=await fetch('/api/member-session/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',credentials:'same-origin',cache:'no-store',redirect:'error'});const d=await r.json();if(!r.ok||d.authenticated!==false)throw Error('Sign out not confirmed.');bc?.postMessage('logout');clear('Signed out. Return to LHS to sign in.');}catch(e){clear('Sign out not confirmed. Return to LHS and retry.');}});
+$('logout').addEventListener('click',async()=>{bridgeAttempted=true;try{sessionStorage.removeItem(DRIVE_SESSION_KEY);localStorage.removeItem('lhs.drive.linked');}catch{}clear('Signing out…');try{const r=await fetch('/api/member-session/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',credentials:'same-origin',cache:'no-store',redirect:'error'});const d=await r.json();if(!r.ok||d.authenticated!==false)throw Error('Sign out not confirmed.');bc?.postMessage('logout');clear('Signed out. Return to LHS to sign in.');}catch(e){clear('Sign out not confirmed. Return to LHS and retry.');}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();else refresh();});window.addEventListener('pagehide',()=>clear());window.addEventListener('pageshow',e=>{if(e.persisted)refresh();});
 // Revalidate on focus but do not discard an open grade selection or ongoing request. Never persist data.
 window.addEventListener('focus',()=>{if(!access&&!busy&&!document.hidden)refresh();});
