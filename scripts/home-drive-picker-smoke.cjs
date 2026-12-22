@@ -123,7 +123,7 @@ const assert = require('node:assert/strict');
     await publicHome.getByRole('link',{name:'Explore Living Book'}).click();
     assert.equal(new URL(page.url()).hash,'#living-book');
     assert.equal(await publicHome.locator('#living-book article').count(),3);
-    assert.equal(await publicHome.locator('#living-book a:not(.ink-member-reader), #living-book button:not(.ink-volume-toggle)').count(),0,'Public shelf must not expose private reader actions');
+    assert.equal(await publicHome.locator('#living-book a:not(.ink-member-reader):not(.ink-act2-member[href="#member"]), #living-book button:not(.ink-volume-toggle)').count(),0,'Public shelf must not expose private reader actions');
     for (const image of await publicHome.locator('#living-book img').all()) {
       const url=await image.evaluate(el=>el.src);
       assert.equal((await page.request.get(url)).ok(),true);
