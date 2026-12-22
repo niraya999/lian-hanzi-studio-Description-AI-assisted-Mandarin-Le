@@ -24,7 +24,7 @@ jobs:
           assert 'word-of-the-day.js' in html and 'word-of-the-day.js' in sw
           print('Static source checks passed')
           PY
-          node --test tests/word-of-the-day-timezone.test.mjs tests/mandarin-voice.test.mjs
+          node --test tests/word-of-the-day-timezone.test.mjs tests/mandarin-voice.test.mjs scripts/eduverse-d1-ui.test.mjs
       - name: Validate BCS integration and JavaScript syntax
         run: |
           python3 - <<'PY'
@@ -107,6 +107,8 @@ jobs:
           cp index.html member-session-ui.js mandarin-voice.js word-of-the-day.js verified-words.js sw.js manifest.webmanifest icon.svg landscape.svg audio-recording-ui.js audio-recording-engine.mjs audio-capture.worklet.js mp3-encoder.worker.js dist/
           cp tv-member-entry.js dist/
           cp -R tv-member dist/
+          mkdir -p dist/eduverse
+          cp eduverse/index.html eduverse/app.mjs dist/eduverse/
           mkdir -p dist/vendor/audio
           cp vendor/audio/lamejs.iife.js vendor/audio/LGPL-3.0.txt dist/vendor/audio/
           mkdir -p dist/bcs

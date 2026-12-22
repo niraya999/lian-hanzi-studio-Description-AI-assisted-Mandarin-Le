@@ -1,4 +1,4 @@
-const C='lhs-shell-v266';
+const C='lhs-shell-v267';
 const VENDOR='lhs-vendor-v1';
 const VENDOR_URLS=[
   'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
@@ -10,7 +10,7 @@ const APP_URLS=[
   './living-book-engine/assets/S2-Act2-ZH-Spine.svg','./living-book-engine/assets/S2-Act2-ID-Spine.svg',
   './living-book-engine/season2-act2.mjs?v=act2-art-1',
   './tv-member/workspace-nav.css?v=tv-readability-20261213','./tv-member/workspace-nav.js?v=tv-readability-20261213','./tv-member/poster-home.js?v=tv-public-20261212',
-  './','./index.html','./member-session-ui.js?v=eduverse-native-d1-1','./public-showcase/wuxia.css?v=tv-public-20261212','./public-showcase/hero-rain.js?v=7','./public-showcase/deity-directory.js?v=tv-readability-20261213','./public-showcase/guest-music.js?v=2','./public-showcase/ink-pass.svg','./mandarin-voice.js?v=1','./word-of-the-day.js?v=067','./verified-words.js?v=065','./kura-lou/launcher.js?v=15','./kura-lou/launcher.css?v=6','./kura-lou/poses/rest.webp','./kura-lou/poses/cheer.webp?v=4','./kura-lou/poses/answered.webp?v=4','./kura-lou/poses/thinking.webp?v=4','./kura-lou/poses/wag.webp?v=4','./icon.svg','./landscape.svg','./manifest.webmanifest','./home-card-images.js?v=14',
+  './','./index.html','./member-session-ui.js?v=eduverse-students-d1-1','./public-showcase/wuxia.css?v=tv-public-20261212','./public-showcase/hero-rain.js?v=7','./public-showcase/deity-directory.js?v=tv-readability-20261213','./public-showcase/guest-music.js?v=2','./public-showcase/ink-pass.svg','./mandarin-voice.js?v=1','./word-of-the-day.js?v=067','./verified-words.js?v=065','./kura-lou/launcher.js?v=15','./kura-lou/launcher.css?v=6','./kura-lou/poses/rest.webp','./kura-lou/poses/cheer.webp?v=4','./kura-lou/poses/answered.webp?v=4','./kura-lou/poses/thinking.webp?v=4','./kura-lou/poses/wag.webp?v=4','./icon.svg','./landscape.svg','./manifest.webmanifest','./home-card-images.js?v=14',
   './lcf/index.html','./lcf/app.js','./lcf/style.css','./lcf/articles.json','./bcs/bcs-native.js?v=2.3','./bcs/deity-gallery.js?v=2.5','./mudra/deity-drafts.js?v=2','./mudra/data/DI_MU_MUDRA_DRAFT_V0.1.json',
   './audio-recording-ui.js?v=1','./audio-recording-engine.mjs','./living-book-engine/index.html','./living-book-engine/styles.css?v=public-spines-1',
   './living-book-engine/reader.mjs','./living-book-engine/voices-reader.mjs?v=phase1-audiobook-8','./living-book-engine/epub-reader.mjs?v=act2-art-1','./vod-track-gates.js?v=1',
