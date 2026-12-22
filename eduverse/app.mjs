@@ -23,9 +23,47 @@ const goodGrade=g=>Number.isInteger(g)&&g>=1&&g<=12;
 const validId=s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(s);
 const opt=(v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t;return o};
 const node=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=String(txt);if(cls)n.className=cls;return n};
+let examEpoch=0,examRequest=null,examData=null;
+function resetExam(){examEpoch++;examRequest?.abort();examRequest=null;examData=null;for(const id of ['examReports','examClosed'])$(id).replaceChildren();$('examSnapshot').textContent='';$('examStatus').textContent='';$('examRefresh').disabled=false;}
+function formatExamDate(v){const d=new Date(v);return Number.isFinite(d.valueOf())?new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Jakarta'}).format(d)+' WIB':'';}
+function renderExam(d){
+ $('examReports').replaceChildren();$('examClosed').replaceChildren();
+ $('examSnapshot').textContent='Imported closed-exam snapshot · '+formatExamDate(d.snapshotAt)+'. Not a live monitor.';
+ const closed=node('details');closed.append(node('summary','Closed exams ('+d.closedRecords.length+')'));
+ for(const r of d.closedRecords){const row=node('div',undefined,'exam-record');row.append(node('strong',r.title),node('p',(r.subject||'')+' · Grade '+r.grade+' · '+formatExamDate(r.closesAt),'small muted'));for(const st of r.students||[])row.append(node('p',st.label+' · '+(st.submitted?'Submitted':'No submission')+(Number.isFinite(st.score)?' · Score '+st.score+'/100':''),'small'));closed.append(row);}
+ $('examClosed').append(closed);
+ for(const r of [...d.reports].sort((a,b)=>a.kind===b.kind?(a.kind==='archive'?(b.archivedAt||0)-(a.archivedAt||0):a.id.localeCompare(b.id)):a.kind==='archive'?-1:1)){
+  const card=node('article',undefined,'exam-card');card.append(node('span',r.kind==='archive'?'ARCHIVED':'HISTORICAL','exam-tag'),node('h3',r.title));
+  if(r.kind==='historical'){card.append(node('p',r.subtitle||''),node('p','Grade '+r.studyGrade+' · '+r.date+' · '+r.questions+' questions','small muted'),node('p','Score '+r.score+'/100','count'),node('p','Regenerated from verified historical evidence','small muted'));}
+  else card.append(node('p',r.student+' · '+formatExamDate(r.archivedAt),'small muted'),node('p',r.showScore?'With score':'Blank score box','small muted'));
+  const button=node('button','Download PDF');button.type='button';button.addEventListener('click',()=>downloadExam(r,button));card.append(button);$('examReports').append(card);
+ }
+ $('examStatus').textContent=d.reports.length+' verified PDF reports · D1';
+}
+async function loadExam(){
+ if(qa){$('examStatus').textContent='Exam history is unavailable in synthetic QA.';return;}
+ if(!access||document.hidden)return;
+ const rev=++examEpoch;examRequest?.abort();examRequest=new AbortController();const signal=examRequest.signal;$('examStatus').textContent='Loading D1 exam snapshot…';$('examRefresh').disabled=true;
+ try{const d=await api({op:'exam-list'},signal);if(rev!==examEpoch||signal.aborted||!access||document.hidden)return;if(d.storage!=='D1'||!Array.isArray(d.reports)||!Array.isArray(d.closedRecords)||d.liveMonitor!=='LEGACY')throw Error('Exam data not verified.');examData=d;renderExam(d);}
+ catch(e){if(rev!==examEpoch||signal.aborted)return;if(e.auth)clear(e.message);else{$('examStatus').textContent='Exam snapshot unavailable. Original exam workspace remains available.';}}
+ finally{if(rev===examEpoch){examRequest=null;$('examRefresh').disabled=false;}}
+}
+async function downloadExam(report,button){
+ if(!access||qa||document.hidden||!examData?.reports.some(r=>r.id===report.id))return;
+ const rev=examEpoch;button.disabled=true;button.textContent='Preparing PDF…';
+ try{const d=await api({op:'exam-pdf',reportId:report.id});if(rev!==examEpoch||!access||document.hidden)return;
+ if(d.storage!=='D1'||d.reportId!==report.id||d.sha256!==report.sha256||d.filename!==report.filename||typeof d.pdf!=='string'||!/^[-\p{L}\p{N}_]+\.pdf$/u.test(d.filename))throw Error('PDF identity not verified.');
+ const bytes=Uint8Array.from(atob(d.pdf),c=>c.charCodeAt(0));const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
+ if(digest!==d.sha256||new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-'||rev!==examEpoch||!access||document.hidden)throw Error('PDF integrity not verified.');
+ const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));const a=node('a');a.href=url;a.download=d.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);button.textContent='Download PDF';$('examStatus').textContent='Verified PDF ready for download.';
+ }catch(e){if(rev===examEpoch){if(e.auth)clear(e.message);else $('examStatus').textContent='PDF unavailable. Use the original exam workspace.';}}finally{if(rev===examEpoch){button.disabled=false;button.textContent='Download PDF';}}
+}
+$('examRefresh').addEventListener('click',loadExam);
+
 let dashboardData=null,curriculumData=[],dashboardEpoch=0,desiredDashboardGrade=null;
 const cleanDashboard=()=>{dashboardEpoch++;dashboardData=null;curriculumData=[];for(const id of ['coverageCards','unmatched','radarProgress','radarOverview','overviewStats','curChapters','curSubject'])$(id).replaceChildren();for(const id of ['learnerLabel','academicLabel','dashboardStatus','curStatus'])$(id).textContent='';$('tabs').hidden=true;$('d1Badge').hidden=true;};
 function activateTab(id){
+ if(id==='tab-exam'&&access)loadExam();
  for(const b of document.querySelectorAll('#tabs [role=tab]')){const yes=b.id===id;b.setAttribute('aria-selected',String(yes));b.tabIndex=yes?0:-1;$(b.getAttribute('aria-controls')).hidden=!yes;}
 }
 for(const b of document.querySelectorAll('#tabs [role=tab]')){b.addEventListener('click',()=>activateTab(b.id));b.addEventListener('keydown',e=>{const all=[...document.querySelectorAll('#tabs [role=tab]')],i=all.indexOf(b);const next={ArrowLeft:(i+all.length-1)%all.length,ArrowRight:(i+1)%all.length,Home:0,End:all.length-1}[e.key];if(next!==undefined){e.preventDefault();activateTab(all[next].id);all[next].focus();}});}
@@ -87,7 +125,7 @@ $('radarJump').addEventListener('click',()=>$('learning-radar').scrollIntoView({
 
 function notify(t,cls=''){ $('gradeStatus').textContent=t;$('gradeStatus').className='status '+cls; }
 function clear(message='Sign in through LHS with your authorized member account.'){
- ++epoch;request?.abort();request=null;cleanDashboard();access=false;busy=false;roster=[];selected=null;grade=null;checkpoints=[];
+ ++epoch;request?.abort();request=null;cleanDashboard();resetExam();access=false;busy=false;roster=[];selected=null;grade=null;checkpoints=[];
  $('workspace').hidden=true;$('logout').hidden=true;$('gate').hidden=false;
  $('gate').replaceChildren(node('h2','Member access required'),node('p',message));
  $('student').replaceChildren();$('subjects').replaceChildren();$('progressCount').textContent='';notify('');
