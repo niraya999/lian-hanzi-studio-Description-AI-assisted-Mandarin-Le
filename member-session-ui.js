@@ -94,7 +94,45 @@
       selected=!selected;remember.setAttribute('aria-pressed',String(selected));enable();
     });
     window.lhsMemberSession=Object.freeze({active});
-    function onReturn(){if(!document.hidden && location.hash==='#member') refresh();}
+    // The isolated API requires a current owner member session, with no TV fallback.
+    let d1Card, d1Epoch=0, d1Request;
+    function clearD1(){
+      ++d1Epoch;
+      d1Request?.abort();d1Request=null;
+      d1Card?.remove(); d1Card=null;
+    }
+    async function showD1(){
+      clearD1();
+      if(!active()||location.hash!=='#member')return;
+      const anchor=document.getElementById('hub')?.querySelector('.hub-heading');
+      if(!anchor)return;
+      const version=d1Epoch, controller=new AbortController();d1Request=controller;
+      const timeout=setTimeout(()=>controller.abort(),5000);
+      try{
+        const response=await fetch('/api/eduverse-d1/progress',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal});
+        if(!response.ok||!/^application\/json\b/i.test(response.headers.get('Content-Type')||''))return;
+        const data=await response.json();
+        if(version!==d1Epoch||!active()||location.hash!=='#member'||data.storage!=='D1'||data.synthetic!==true)return;
+        const cp=data.checkpoint;
+        if(cp&&(cp.checkpointId!=='DUMMY-D1-ACCEPTANCE:DEMO-PLUGIN-01'||cp.grade!==5||cp.currentGrade!==5||cp.subject!=='IPAS'||cp.progressStatus!=='PAUSED'||cp.resumeQuestion!==2))return;
+        d1Card=document.createElement('section');
+        d1Card.setAttribute('aria-label','Progress Uji D1');
+        d1Card.style.cssText='margin:12px 0 18px;padding:14px;border:1px solid #9d8052;border-radius:12px;background:rgba(125,99,55,.12);';
+        const h=document.createElement('h3');h.textContent='Progress Uji D1';
+        const label=document.createElement('p');
+        label.textContent=cp?'DUMMY-D1 · IPAS Kelas 5 · Tersimpan · Lanjut soal 2':'Belum ada checkpoint dummy.';
+        const note=document.createElement('p');note.textContent='Uji privat. Riwayat Eduverse tidak berubah.';
+        d1Card.append(h,label,note);
+        anchor.insertAdjacentElement('afterend',d1Card);
+      }catch{/* Leave the existing Eduverse link unchanged. */}
+      finally{clearTimeout(timeout);if(d1Request===controller)d1Request=null;}
+    }
+    document.addEventListener('lhs:member-session-changed',showD1);
+    function onReturn(){
+      if(document.hidden)return;
+      if(location.hash==='#member')refresh().then(()=>{if(active()&&!d1Request)showD1();});
+      else clearD1();
+    }
     window.addEventListener('hashchange',onReturn);
     window.addEventListener('pageshow',onReturn);
     window.addEventListener('focus',onReturn);
