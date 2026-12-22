@@ -1,42 +1,14 @@
 <!doctype html>
-<html lang="id">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#121319">
-<link rel="icon" href="../icon.svg">
-<title>Eduverse · Dashboard Guru LHS</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="same-origin"><meta name="theme-color" content="#15131a"><title>Lian Eduverse · Students &amp; Progress</title><link rel="icon" href="../icon.svg">
 <style>
-:root{color-scheme:dark}*{box-sizing:border-box}
-body{margin:0;background:#121319;color:#f3f2f5;font:16px/1.55 system-ui,sans-serif}
-main{max-width:780px;margin:auto;padding:32px max(20px,env(safe-area-inset-left)) 54px}
-a{color:#a9e7d0}a:focus-visible{outline:3px solid #a9e7d0;outline-offset:5px}
-.hero{margin-top:24px;padding:clamp(20px,5vw,40px);border:1px solid #365a5e;border-radius:22px;background:linear-gradient(140deg,#1c2940,#21443f)}
-.kicker{color:#b8f1d9;font-size:.8rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
-.login{display:inline-block;margin-top:8px;padding:9px 16px;border-radius:10px;background:#a9e7d0;color:#13231e;text-decoration:none;font-weight:700}h1{font-size:clamp(2rem,7vw,3.5rem);line-height:1.05;margin:.28em 0}.hero p{max-width:48ch}
-.notice{margin-top:22px;padding:16px 20px;border:1px solid #62564a;border-radius:14px;background:#2d2723}
-.notice p,.feature p{margin:.3em 0 0;color:#d7e0e2}.features{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px;margin-top:18px}
-.feature{padding:16px;border:1px solid #3b4553;border-radius:14px;background:#1c1e26}.feature h2{font-size:1rem;margin:0}
-</style>
-</head>
-<body>
-<main>
-<nav aria-label="Navigasi"><a href="../">← Kembali ke Home LHS</a></nav>
-<header class="hero">
-<div class="kicker">Lian Hanzi Studio · Area guru</div>
-<h1>Eduverse</h1>
-<p>Dashboard guru untuk semua mata pelajaran. Chat dan pembelajaran tetap berlangsung di Project Lian Eduverse di ChatGPT.</p>
-</header>
-<aside class="notice" aria-label="Status integrasi">
-<strong>Akses khusus guru</strong>
-<p>Dasbor memakai sesi Google Workspace pemilik Eduverse yang sudah aktif. Kamu tidak perlu menghubungkan Google Drive di Home untuk membuka dasbor. Jika Google meminta memilih akun, gunakan akun Workspace yang memiliki akses guru.</p>
-<p><a class="login" href="https://script.google.com/a/macros/installindonesia.org/s/AKfycbz1Bn6sUf279pTvb646jJiemXPZaKaIh_Y1_eRE2AN8xhXMDhlkAqiJkHlRV7nuNN31mQ/exec">Buka dasbor guru →</a></p>
-</aside>
-<div class="features" aria-label="Fitur Eduverse">
-<section class="feature"><h2>Kurikulum &amp; progres</h2><p>Pantau kelas, mata pelajaran, bab, dan titik lanjut belajar.</p></section>
-<section class="feature"><h2>Persetujuan Simpan</h2><p>Tinjau bukti belajar dan status penyimpanan.</p></section>
-<section class="feature"><h2>PDF tugas</h2><p>Belum tersedia.</p></section>
-</div>
-</main>
-</body>
-</html>
+:root{color-scheme:dark;--bg:#15131a;--surface:#211e27;--border:#514337;--gold:#dcc18b;--muted:#bfb7c5;--text:#f6f1e8;--ok:#8be0a5}*{box-sizing:border-box}body{margin:0;font:16px/1.6 system-ui,sans-serif;color:var(--text);background:radial-gradient(ellipse at 90% 0%,#332527 0%,var(--bg) 47%);min-height:100vh}header,main,footer{max-width:1150px;margin:auto;padding:1rem 1.25rem}header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--border)}h1,h2,h3,p{margin:0}.eyebrow{letter-spacing:.12em;font-size:.82rem;color:var(--gold);text-transform:uppercase}h1{font-size:clamp(1.6rem,4vw,2.45rem);line-height:1.2}h2{font-size:1.3rem;margin:0 0 .8rem}h3{font-size:1.04rem;margin-bottom:.3rem}a{color:var(--gold);text-decoration:none}a:hover{text-decoration:underline}button,select{font:inherit;color:var(--text);min-height:44px;border:1px solid var(--border);padding:.55rem .9rem;border-radius:9px;background:#2b2831}button{cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}button.primary{background:#bca06b;color:#17131a;border-color:#bca06b;font-weight:700}.topnav{display:flex;gap:.75rem;align-items:center;flex-wrap:wrap}.pill{display:inline-flex;background:#23392e;border:1px solid #43614e;color:var(--ok);padding:.1rem .55rem;border-radius:999px;font-size:.82rem}.muted{color:var(--muted)}main{display:grid;gap:1.1rem}.panel{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:1rem 1.2rem}.student-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;align-items:end}.student-grid label{display:flex;flex-direction:column;gap:.3rem;color:var(--muted)}.grade-row{display:flex;gap:.6rem;align-items:end}.grade-row label{flex:1}.grade-row button{margin-bottom:0}.grade-badge{font-weight:750;color:var(--gold)}.status{min-height:1.65em;color:var(--muted);margin-top:.5rem}.ok{color:var(--ok)}.error{color:#f0a5a5}.progress-header{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;flex-wrap:wrap}.progress-header label{display:grid;gap:.25rem;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:.8rem;margin-top:1rem}.card{border:1px solid var(--border);border-radius:12px;padding:1rem;background:#191820;min-width:0}.count{color:var(--gold);font-weight:700;font-size:.9rem}.small{font-size:.9rem;line-height:1.45}details{margin-top:.65rem}summary{color:var(--gold);cursor:pointer}.history{padding-left:1.15rem;overflow-wrap:anywhere}.history li{margin:.5rem 0}.archive{font-size:.9rem;color:var(--muted)}[hidden]{display:none!important}:focus-visible{outline:2px solid var(--gold);outline-offset:3px}@media(max-width:620px){header{align-items:start}header,main,footer{padding:.9rem}.student-grid{grid-template-columns:1fr}.panel{padding:1rem}.grade-row{align-items:end}header .topnav{justify-content:flex-end;gap:.4rem}}
+</style></head><body>
+<header><div><p class="eyebrow">Lian Universe · Education</p><h1>Lian Eduverse</h1></div><nav class="topnav" aria-label="Page navigation"><a id="homeLink" href="../?memberPilot=1#member">⌂ Home</a><button id="logout" type="button" hidden>Sign out</button></nav></header>
+<main><section id="gate" class="panel" role="status" aria-live="polite"><h2>Checking member access…</h2><p>Progress is private. Sign in through LHS to view the student workspace.</p></section>
+<div id="workspace" hidden><section class="panel" aria-labelledby="studentsTitle"><div class="progress-header"><div><p class="eyebrow">Teacher workspace</p><h2 id="studentsTitle">Students</h2></div><span id="d1Badge" class="pill">D1 connected</span></div>
+<div class="student-grid"><label>Student<select id="student" aria-label="Student"></select></label><div class="grade-row"><label>Current Grade<select id="currentGrade" aria-label="Current Grade"></select></label><button id="saveGrade" class="primary" type="button" disabled>Save</button></div></div>
+<p class="small muted" style="margin-top:.6rem">Official grade is teacher-controlled. Students can explore any study grade. Changing Current Grade preserves all previous learning history.</p><p id="gradeStatus" class="status" role="status" aria-live="polite"></p></section>
+<section class="panel" aria-labelledby="progressTitle" style="margin-top:1rem"><div class="progress-header"><div><p class="eyebrow">Learning record</p><h2 id="progressTitle">Progress</h2><p id="progressCount" class="muted"></p></div><label>Study Grade<select id="studyGrade" aria-label="Study Grade"><option value="all">All grades</option></select></label><button id="refresh" type="button" title="Refresh verified progress">↻ Refresh</button></div><div id="subjects" class="cards" aria-live="polite"></div></section>
+</div><noscript><p>JavaScript is required to securely retrieve private progress.</p></noscript></main>
+<footer class="archive"><p>New teaching checkpoints are stored directly in D1 through Lian Eduverse Save. Google Sheets remains the historical backup.</p><p><a href="https://script.google.com/a/macros/installindonesia.org/s/AKfycbz1Bn6sUf279pTvb646jJiemXPZaKaIh_Y1_eRE2AN8xhXMDhlkAqiJkHlRV7nuNN31mQ/exec" target="_blank" rel="noopener">Legacy curriculum &amp; exam reference ↗</a> · Historical app only; do not use it to change Current Grade or save new progress.</p></footer>
+<script type="module" src="./app.mjs?v=1"></script></body></html>
