@@ -23,9 +23,71 @@ const goodGrade=g=>Number.isInteger(g)&&g>=1&&g<=12;
 const validId=s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(s);
 const opt=(v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t;return o};
 const node=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=String(txt);if(cls)n.className=cls;return n};
+let dashboardData=null,curriculumData=[],dashboardEpoch=0,desiredDashboardGrade=null;
+const cleanDashboard=()=>{dashboardEpoch++;dashboardData=null;curriculumData=[];for(const id of ['coverageCards','unmatched','radarProgress','radarOverview','overviewStats','curChapters','curSubject'])$(id).replaceChildren();for(const id of ['learnerLabel','academicLabel','dashboardStatus','curStatus'])$(id).textContent='';$('tabs').hidden=true;$('d1Badge').hidden=true;};
+function activateTab(id){
+ for(const b of document.querySelectorAll('#tabs [role=tab]')){const yes=b.id===id;b.setAttribute('aria-selected',String(yes));b.tabIndex=yes?0:-1;$(b.getAttribute('aria-controls')).hidden=!yes;}
+}
+for(const b of document.querySelectorAll('#tabs [role=tab]')){b.addEventListener('click',()=>activateTab(b.id));b.addEventListener('keydown',e=>{const all=[...document.querySelectorAll('#tabs [role=tab]')],i=all.indexOf(b);const next={ArrowLeft:(i+all.length-1)%all.length,ArrowRight:(i+1)%all.length,Home:0,End:all.length-1}[e.key];if(next!==undefined){e.preventDefault();activateTab(all[next].id);all[next].focus();}});}
+const summaryText='No verified chapter match does not mean no learning.';
+const safeLink=value=>{try{const u=new URL(value);return u.protocol==='https:'&&['drive.google.com','repositori.kemendikdasmen.go.id','static.sc.cloudapp.web.id'].includes(u.hostname)?u.href:null;}catch{return null;}};
+function renderRadar(target,d){
+ const host=$(target);host.replaceChildren();if(!d)return;
+ host.append(node('p',d.radar.reviewed+' / '+d.radar.saved+' dated saved sessions reviewed · '+d.radar.bySubject.length+' subjects with evidence','muted'));
+ const wrap=node('div',undefined,'radar-layout'),svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 300 280');svg.setAttribute('role','img');svg.setAttribute('aria-label','Learning evidence radar. Missing metrics are not plotted.');
+ const point=(i,v)=>{const a=(i/5)*2*Math.PI-Math.PI/2;return [150+Math.cos(a)*105*v,140+Math.sin(a)*105*v]};
+ const line=(a,b,stroke,dash)=>{const x=document.createElementNS(svg.namespaceURI,'line');x.setAttribute('x1',a[0]);x.setAttribute('y1',a[1]);x.setAttribute('x2',b[0]);x.setAttribute('y2',b[1]);x.setAttribute('stroke',stroke);if(dash)x.setAttribute('stroke-dasharray','5 6');svg.append(x);};
+ for(let t=.25;t<=1;t+=.25){const poly=document.createElementNS(svg.namespaceURI,'polygon');poly.setAttribute('points',Array.from({length:5},(_,i)=>point(i,t).join(',')).join(' '));poly.setAttribute('fill','none');poly.setAttribute('stroke','#496579');svg.append(poly);}
+ d.radar.axes.forEach((a,i)=>{line([150,140],point(i,1),'#668497',a.percent===null);const p=point(i,1.16),label=document.createElementNS(svg.namespaceURI,'text');label.textContent=String(i+1);label.setAttribute('x',p[0]);label.setAttribute('y',p[1]+4);label.setAttribute('text-anchor','middle');label.setAttribute('fill','#d5eff6');svg.append(label);if(a.percent!==null){const q=point(i,a.percent/100),nxt=d.radar.axes[(i+1)%5];if(nxt.percent!==null)line(q,point((i+1)%5,nxt.percent/100),'#8ee5cb');const c=document.createElementNS(svg.namespaceURI,'circle');c.setAttribute('cx',q[0]);c.setAttribute('cy',q[1]);c.setAttribute('r',4);c.setAttribute('fill','#8ee5cb');svg.append(c);}});
+ const right=node('div',undefined,'radar-axes');d.radar.axes.forEach((a,i)=>{const row=node('div',undefined,'radar-axis');row.append(node('span',(i+1)+'. '+a.title),node('strong',a.percent===null?'Not enough evidence':a.numerator+'/'+a.denominator+' · '+a.percent+'%',a.percent===null?'muted':'count'));right.append(row);});
+ wrap.append(svg,right);host.append(wrap,node('p','Dashed axis: not enough evidence.','small muted'));const detail=node('details');detail.append(node('summary','Evidence by subject'));for(const a of d.radar.bySubject)detail.append(node('p',a.subject+' · '+a.n+' reviewed sessions','small muted'));host.append(detail);
+}
+function renderDashboard(){
+ const d=dashboardData;if(!d)return;
+ const name=roster.find(s=>s.studentId===selected)?.displayName||'';
+ $('learnerLabel').textContent=name;$('academicLabel').textContent='Grade '+d.studyGrade+' · Jul '+d.year+' – Jun '+(d.year+1)+' · '+d.groups.reduce((n,g)=>n+g.covered,0)+' indexed chapters with activity';
+ $('coverageCards').replaceChildren();
+ const sorted=[...d.groups].sort((a,b)=>b.covered-a.covered||a.subject.localeCompare(b.subject,'en'));
+ for(const g of sorted){
+  const card=node('details',undefined,'subject'),summ=node('summary'),info=node('div'),pct=node('div',undefined,'pct');
+  info.append(node('strong',g.subject==='Mathematics'?'Math':g.subject),node('p',g.chapters.length?g.covered+' of '+g.chapters.length+' chapters with activity':'Chapter not indexed yet','small muted'));
+  if(g.questionCount)info.append(node('div',g.questionCount+' Questions Saved','small count'));
+  info.append(node('div',g.examCount?'▧ Exam Recorded ('+g.examCount+')':'▧ No exam recorded','small muted'));
+  pct.append(node('span',g.percent===null?'—':g.percent+'%'));if(g.percent!==null){const bar=node('progress');bar.max=100;bar.value=g.percent;bar.setAttribute('aria-label',g.subject+' chapter coverage');pct.append(bar);}
+  summ.append(info,pct);card.append(summ);
+  for(const ch of g.chapters){const r=node('div',undefined,'details-row');r.append(node('strong',ch.title),node('p',ch.sessions.length?ch.sessions.length+' saved session(s)':'No verified saved activity','small muted'));for(const s of ch.sessions)r.append(node('p',s.title+' · '+s.date+(s.mappedQuestions?' · '+s.mappedQuestions+' mapped questions':''),'small'));card.append(r);}
+  $('coverageCards').append(card);
+ }
+ $('unmatched').replaceChildren();if(d.unmatched.length){const un=node('details');un.append(node('summary',d.unmatched.length+' saved record(s) without a verified chapter link'),node('p',summaryText,'small muted'));for(const x of d.unmatched)un.append(node('p',x.subject+' · '+x.title+' · '+x.date));$('unmatched').append(un);}
+ renderRadar('radarProgress',d);renderRadar('radarOverview',d);
+ $('overviewStats').replaceChildren();for(const [k,n] of [['Tracked sessions',d.stats.sessions],['Learners',1],['Subjects',d.stats.subjects],['Saved records',d.stats.records]]){const s=node('div',undefined,'stat');s.append(node('strong',n),node('span',k));$('overviewStats').append(s);}
+}
+function renderCurriculum(resetSubject=false){
+ const g=Number($('curGrade').value),items=curriculumData.filter(x=>x.grade===g),prev=$('curSubject').value;
+ $('curSubject').replaceChildren(...items.map(x=>opt(x.subject,x.subject)));
+ if(!resetSubject&&items.some(x=>x.subject===prev))$('curSubject').value=prev;else if(items.some(x=>x.subject==='Science & Social Studies (IPAS)'))$('curSubject').value='Science & Social Studies (IPAS)';
+ const s=items.find(x=>x.subject===$('curSubject').value);$('curChapters').replaceChildren();$('curStatus').textContent=s?s.subject+' · '+s.chapters.length+' chapters':'Curriculum index unavailable.';
+ if(!s?.chapters.length){$('curChapters').append(node('p','Chapter not indexed yet.','muted'));return;}
+ for(const c of s.chapters){const det=node('details',undefined,'chapter');det.append(node('summary',c.title+' · '+c.release),node('p','Official source: '+(c.verified?'Verified':'Not verified')+' · Teaching material: '+(c.release==='Indexed'?'Indexed only':c.release),'small muted'));for(const [title,value] of [['Topics',c.topics],['Learning objective',c.objective],['Printed page',c.page],['Textbook',c.book]])if(value)det.append(node('p',title+': '+value));if(c.entries?.length){const list=node('ul');for(const e of c.entries)list.append(node('li',e.label+' · '+e.status));det.append(list);}const url=safeLink(c.source);if(url){const a=node('a','Open source ↗');a.href=url;a.target='_blank';a.rel='noopener';det.append(a);}$('curChapters').append(det);}
+}
+async function loadDashboard(id,studyGrade,rev,signal){
+ const token=++dashboardEpoch;$('dashboardStatus').textContent='Loading D1 curriculum progress…';
+ try{
+ const d=await api({op:'dashboard',studentId:id,studyGrade},signal);
+ if(token!==dashboardEpoch||rev!==epoch||signal?.aborted||document.hidden)return;
+ if(d.studentId!==id||d.currentGrade!==grade||d.dashboard?.studyGrade!==studyGrade||!Array.isArray(d.dashboard.groups)||!Array.isArray(d.curriculum)||!Array.isArray(d.dashboard.radar?.axes))throw Error('Dashboard data not verified.');
+ dashboardData=d.dashboard;curriculumData=d.curriculum;desiredDashboardGrade=studyGrade;$('dashboardGrade').value=String(studyGrade);$('dashboardStatus').textContent='';renderDashboard();renderCurriculum();
+ }catch(e){if(token!==dashboardEpoch||rev!==epoch||signal?.aborted)return;if(e.auth){clear(e.message);return;}dashboardData=null;curriculumData=[];for(const k of ['coverageCards','unmatched','radarProgress','radarOverview','overviewStats','curChapters','curSubject'])$(k).replaceChildren();$('dashboardStatus').textContent='D1 dashboard is unavailable. Saved checkpoint history remains available.';$('curStatus').textContent='Curriculum reference unavailable.';}
+}
+for(let i=1;i<=12;i++){ $('dashboardGrade').append(opt(i,'Grade '+i));$('curGrade').append(opt(i,'Grade '+i));}
+$('dashboardGrade').addEventListener('change',()=>{if(access&&!busy&&selected)loadDashboard(selected,Number($('dashboardGrade').value),epoch);});
+$('curGrade').addEventListener('change',()=>renderCurriculum(true));$('curSubject').addEventListener('change',()=>renderCurriculum());
+for(const [id,chart] of [['cardsView',false],['chartView',true]])$(id).addEventListener('click',()=>{$('coverageCards').classList.toggle('chart',chart);$('cardsView').setAttribute('aria-pressed',String(!chart));$('chartView').setAttribute('aria-pressed',String(chart));});
+$('radarJump').addEventListener('click',()=>$('learning-radar').scrollIntoView({behavior:'smooth'}));
+
 function notify(t,cls=''){ $('gradeStatus').textContent=t;$('gradeStatus').className='status '+cls; }
 function clear(message='Sign in through LHS with your authorized member account.'){
- ++epoch;request?.abort();request=null;access=false;busy=false;roster=[];selected=null;grade=null;checkpoints=[];
+ ++epoch;request?.abort();request=null;cleanDashboard();access=false;busy=false;roster=[];selected=null;grade=null;checkpoints=[];
  $('workspace').hidden=true;$('logout').hidden=true;$('gate').hidden=false;
  $('gate').replaceChildren(node('h2','Member access required'),node('p',message));
  $('student').replaceChildren();$('subjects').replaceChildren();$('progressCount').textContent='';notify('');
@@ -54,7 +116,7 @@ function showProgress(){
 }
 function verifyGet(d,id){if(d.storage!=='D1'||d.studentId!==id||!goodGrade(d.currentGrade)||!Array.isArray(d.checkpoints)||d.checkpoints.some(c=>!validId(c.checkpointId)||!goodGrade(c.studyGrade)||typeof c.subject!=='string'||!c.progress||typeof c.progress.lessonTitle!=='string'||typeof c.progress.status!=='string'||typeof c.progress.summary!=='string'||c.currentGrade!==d.currentGrade))throw Error('D1 data verification failed.');return d;}
 async function loadStudent(id,rev,signal,keepStudy=false){const d=verifyGet(await api({op:'get',studentId:id},signal),id);if(rev!==epoch||signal?.aborted||document.hidden)return false;selected=id;grade=d.currentGrade;checkpoints=d.checkpoints;
- $('currentGrade').value=String(grade);if(!keepStudy)$('studyGrade').value='all';showProgress();return true;}
+ $('currentGrade').value=String(grade);if(!keepStudy){$('studyGrade').value='all';desiredDashboardGrade=grade;$('curGrade').value=String(grade);}showProgress();await loadDashboard(id,desiredDashboardGrade??grade,rev,signal);return rev===epoch&&!signal?.aborted;}
 async function refresh({keepStudy=false}={}){
  const existing=selected;const rev=++epoch;request?.abort();request=new AbortController();const signal=request.signal;busy=true;controls();
  try{
@@ -65,7 +127,7 @@ async function refresh({keepStudy=false}={}){
  roster=d.students;const id=roster.some(s=>s.studentId===existing)?existing:roster[0].studentId;
  if(!await loadStudent(id,rev,signal,keepStudy))return;
  $('student').replaceChildren(...roster.map(s=>opt(s.studentId,s.displayName)));$('student').value=id;
- access=true;$('workspace').hidden=false;$('gate').hidden=true;$('logout').hidden=false;
+ access=true;$('workspace').hidden=false;$('gate').hidden=true;$('logout').hidden=false;$('tabs').hidden=false;$('d1Badge').hidden=false;
  $('d1Badge').textContent=qa?'Synthetic QA · D1':'D1 connected';if(qa)$('studentsTitle').textContent='Students · QA only';
  }catch(e){if(rev!==epoch||signal.aborted)return;clear(e.auth?'Sign in via LHS to access Students and Progress.':e.message);}
  finally{if(rev===epoch){busy=false;request=null;controls();}}
@@ -82,7 +144,7 @@ async function saveGrade(){
  const readback=verifyGet(await api({op:'get',studentId:id},signal),id);
  if(rev!==epoch||signal.aborted||document.hidden)return;
  if(readback.currentGrade!==next||!before.every(cp=>readback.checkpoints.some(c=>c.checkpointId===cp)))throw Error('Grade or history readback did not match.');
- grade=readback.currentGrade;checkpoints=readback.checkpoints;$('currentGrade').value=String(grade);showProgress();notify('Saved · Current Grade '+grade+' · Previous history preserved.','ok');
+ grade=readback.currentGrade;checkpoints=readback.checkpoints;$('currentGrade').value=String(grade);showProgress();desiredDashboardGrade=grade;$('curGrade').value=String(grade);await loadDashboard(id,grade,rev,signal);if(rev!==epoch)return;notify('Saved · Current Grade '+grade+' · Previous history preserved.','ok');
  }catch(e){if(rev!==epoch||signal.aborted)return;if(e.auth)clear(e.message);else{notify(e.message+' Confirm by refreshing.', 'error');$('currentGrade').value=String(grade);}}
  finally{if(rev===epoch){busy=false;request=null;controls();}}
 }
@@ -95,3 +157,4 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();els
 window.addEventListener('focus',()=>{if(!access&&!busy&&!document.hidden)refresh();});
 setInterval(async()=>{if(document.hidden||!access||busy)return;const rev=epoch;try{const d=await api({op:'get',studentId:selected});if(rev===epoch)verifyGet(d,selected);}catch{if(rev===epoch)clear('Member session could not be verified. Refresh after signing in.');}},15000);
 refresh();
+
