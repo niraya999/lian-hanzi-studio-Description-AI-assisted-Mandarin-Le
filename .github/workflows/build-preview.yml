@@ -77,6 +77,8 @@ jobs:
           node-version: 24
       - name: Validate remembered member sessions
         run: npm --prefix member-session ci && npm --prefix member-session test
+      - name: Verify native Eduverse integration
+        run: node --test scripts/eduverse-exam-engine.test.mjs scripts/eduverse-exam-filter.test.mjs scripts/eduverse-legacy-detail.test.mjs scripts/eduverse-hanzi-api.test.mjs scripts/eduverse-hanzi-ui.test.mjs scripts/eduverse-hanzi-plugin.test.mjs
       - name: Browser smoke test (mobile viewport)
         run: |
           npm install --no-save playwright@1.65.2
@@ -107,8 +109,11 @@ jobs:
           cp index.html member-session-ui.js mandarin-voice.js word-of-the-day.js verified-words.js sw.js manifest.webmanifest icon.svg landscape.svg audio-recording-ui.js audio-recording-engine.mjs audio-capture.worklet.js mp3-encoder.worker.js dist/
           cp tv-member-entry.js dist/
           cp -R tv-member dist/
-          mkdir -p dist/eduverse
-          cp eduverse/index.html eduverse/app.mjs dist/eduverse/
+          mkdir -p dist/eduverse dist/eduverse-hanzi
+          cp eduverse/index.html eduverse/app.mjs eduverse/dashboard.css dist/eduverse/
+          mkdir -p dist/eduverse/exam dist/eduverse-hanzi
+          cp eduverse/exam/index.html eduverse/exam/student.mjs eduverse/exam/student.css dist/eduverse/exam/
+          cp eduverse-hanzi/index.html eduverse-hanzi/app.mjs eduverse-hanzi/hanzi.css dist/eduverse-hanzi/
           mkdir -p dist/vendor/audio
           cp vendor/audio/lamejs.iife.js vendor/audio/LGPL-3.0.txt dist/vendor/audio/
           mkdir -p dist/bcs

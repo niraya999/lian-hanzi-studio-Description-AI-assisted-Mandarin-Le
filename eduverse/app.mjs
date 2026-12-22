@@ -68,12 +68,32 @@ $('examFilterGrade')?.addEventListener('change',redrawExamFilters);
 $('examFilterReset')?.addEventListener('click',()=>{$('examFilterStudent').value='all';$('examFilterGrade').value='all';redrawExamFilters();});
 function resetExam(){resetEngine();examEpoch++;examRequest?.abort();examRequest=null;examData=null;if($('examFilterStudent')){$('examFilterStudent').replaceChildren(opt('all','All students'));$('examFilterGrade').value='all';}for(const id of ['examReports','examClosed'])$(id).replaceChildren();$('examSnapshot').textContent='';$('examStatus').textContent='';$('examRefresh').disabled=false;}
 function formatExamDate(v){const d=new Date(v);return Number.isFinite(d.valueOf())?new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Jakarta'}).format(d)+' WIB':'';}
+let legacyDetailEpoch=0;
+async function showLegacyDetail(r,st,panel,button,view){
+ if(!access||qa||document.hidden||view!==legacyDetailEpoch)return;
+ const rev=examEpoch;button.disabled=true;button.textContent='Loading history…';
+ try{
+  const d=await api({op:'exam-detail',id:r.id,participantIndex:st.detailIndex});
+  if(rev!==examEpoch||view!==legacyDetailEpoch||!access||document.hidden)return;
+  if(d.storage!=='D1'||d.kind!=='HISTORICAL_READ_ONLY'||d.id!==r.id||d.participantIndex!==st.detailIndex||d.label!==st.label||d.submitted!==st.submitted||d.score!==(st.score??null)||!Array.isArray(d.items)||!Array.isArray(d.followUps))throw Error('Historical detail identity mismatch.');
+  panel.replaceChildren(node('strong','Historical detail · Read only'),node('p',d.submitted?'Submitted · '+formatExamDate(d.submittedAt):'No submission recorded.','small muted'));
+  if(d.parent)panel.append(node('p','Historical '+d.parent.mode+' of: '+d.parent.title,'small'));
+  for(const f of d.followUps)panel.append(node('p','Historical '+f.mode+': '+f.title,'small'));
+  for(const [i,q] of d.items.entries())panel.append(node('p',(i+1)+'. '+q.prompt),node('p','Answer: '+q.options[q.answer]+' · Key: '+q.options[q.correct]+' · '+(q.isCorrect?'Correct':'Incorrect'),'small'));
+  button.textContent='History loaded';button.disabled=true;
+ }catch(e){
+  if(rev!==examEpoch||view!==legacyDetailEpoch)return;
+  if(e.auth)clear(e.message);else{panel.replaceChildren(node('p','Historical detail is unavailable. Existing archive is unchanged.','small muted'));button.disabled=false;button.textContent='View historical detail';}
+ }
+}
+
 function renderExam(d){
+ const view=++legacyDetailEpoch;
  $('examReports').replaceChildren();$('examClosed').replaceChildren();
  $('examSnapshot').textContent='Imported closed-exam snapshot · '+formatExamDate(d.snapshotAt)+'. Not a live monitor.';
- const matches=d.closedRecords.map(r=>({...r,students:(r.students||[]).filter(st=>examPass(r.grade,st.label))})).filter(r=>r.students.length);
+ const matches=d.closedRecords.map(r=>({...r,students:(r.students||[]).map((st,detailIndex)=>({...st,detailIndex})).filter(st=>examPass(r.grade,st.label))})).filter(r=>r.students.length);
  const closed=node('details');closed.open=($('examFilterStudent')?.value||'all')!=='all'||($('examFilterGrade')?.value||'all')!=='all';closed.append(node('summary','Closed exams ('+matches.length+')'));
- for(const r of matches){const row=node('div',undefined,'exam-record');row.append(node('strong',r.title),node('p',(r.subject||'')+' · Grade '+r.grade+' · '+formatExamDate(r.closesAt),'small muted'));for(const st of r.students||[])row.append(node('p',st.label+' · '+(st.submitted?'Submitted':'No submission')+(Number.isFinite(st.score)?' · Score '+st.score+'/100':''),'small'));closed.append(row);}
+ for(const r of matches){const row=node('div',undefined,'exam-record');row.append(node('strong',r.title),node('p',(r.subject||'')+' · Grade '+r.grade+' · '+formatExamDate(r.closesAt),'small muted'));for(const st of r.students||[]){row.append(node('p',st.label+' · '+(st.submitted?'Submitted':'No submission')+(Number.isFinite(st.score)?' · Score '+st.score+'/100':''),'small'));if(r.detailAvailable){const button=node('button','View historical detail'),panel=node('div');button.type='button';button.addEventListener('click',()=>showLegacyDetail(r,st,panel,button,view));row.append(button,panel);}}closed.append(row);}
  $('examClosed').append(closed);
  const reports=d.reports.filter(r=>examPass(legacyReportGrade(r,d),r.student));
  for(const r of [...reports].sort((a,b)=>a.kind===b.kind?(a.kind==='archive'?(b.archivedAt||0)-(a.archivedAt||0):a.id.localeCompare(b.id)):a.kind==='archive'?-1:1)){

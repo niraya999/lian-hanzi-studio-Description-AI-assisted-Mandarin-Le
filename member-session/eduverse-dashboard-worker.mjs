@@ -182,16 +182,57 @@ function safeExamReport(r){
  const p={};for(const k of archivedReportKeys)if(r[k]!==undefined)p[k]=r[k];
  return p;
 }
+// Historical detail is supplemental; legacy access secrets are deliberately excluded.
+const LD_ID=/^[a-f0-9]{24}$/;
+const ldText=(v,n)=>typeof v==='string'&&v.length>0&&v.length<=n&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v);
+const ldDate=v=>Number.isSafeInteger(v)&&v>0;
+const ldIndex=(v,n)=>Number.isInteger(v)&&v>=0&&v<n;
+function ldRecord(r,archive){
+ if(!gKeys(r,['id','title','grade','subject','chapters','questions','createdAt','opensAt','closesAt','closed','parentExamId','followUpMode','students'])||!LD_ID.test(r.id)||!ldText(r.title,500)||!grade(r.grade)||!ldText(r.subject,500)||!ldDate(r.createdAt)||!ldDate(r.opensAt)||!ldDate(r.closesAt)||r.opensAt>=r.closesAt||typeof r.closed!=='boolean'||(!r.closed&&r.closesAt>Date.now()))return false;
+ const a=archive.find(x=>x.id===r.id);
+ if(!a||['title','grade','subject','opensAt','closesAt','closed'].some(k=>String(a[k])!==String(r[k])))return false;
+ if(!Array.isArray(r.chapters)||!r.chapters.length||r.chapters.length>100||!r.chapters.every(c=>gKeys(c,['id','grade','subject','number','title'])&&['id','grade','subject','number','title'].every(k=>ldText(c[k],500)))||new Set(r.chapters.map(c=>c.id)).size!==r.chapters.length)return false;
+ if(!Array.isArray(r.questions)||!r.questions.length||r.questions.length>200||!r.questions.every(q=>gKeys(q,['chapterId','prompt','options','correct'])&&r.chapters.some(c=>c.id===q.chapterId)&&ldText(q.prompt,10000)&&Array.isArray(q.options)&&q.options.length>=2&&q.options.length<=10&&q.options.every(o=>ldText(o,5000))&&ldIndex(q.correct,q.options.length)))return false;
+ if(r.parentExamId===null?r.followUpMode!==null:!LD_ID.test(r.parentExamId)||r.parentExamId===r.id||!['remedial','makeup'].includes(r.followUpMode))return false;
+ if(!Array.isArray(r.students)||r.students.length!==(a.students||[]).length)return false;
+ return r.students.every((s,i)=>{
+  if(!gKeys(s,['label','result'])||!ldText(s.label,500)||s.label!==a.students[i].label||Boolean(s.result)!==Boolean(a.students[i].submitted))return false;
+  if(s.result===null)return a.students[i].score==null;
+  const t=s.result;if(!gKeys(t,['answers','score','submittedAt','receipt'])||!ldDate(t.submittedAt)||!ldText(t.receipt,128)||!Array.isArray(t.answers)||t.answers.length!==r.questions.length||!t.answers.every((n,j)=>ldIndex(n,r.questions[j].options.length)))return false;
+  return t.score===a.students[i].score&&Number.isInteger(t.score)&&t.score===Math.round(100*t.answers.filter((n,j)=>n===r.questions[j].correct).length/r.questions.length);
+ });
+}
+async function ldRead(db,ref){
+ const row=await db.prepare("SELECT value_json FROM eduverse_reference WHERE key=?").bind('exam-detail-v1').first();
+ if(!row)return null;
+ try{
+  const d=JSON.parse(row.value_json);
+  if(!gKeys(d,['schema','sourceUpdatedAt','records'])||d.schema!==1||!Number.isFinite(Date.parse(d.sourceUpdatedAt))||!Array.isArray(d.records)||d.records.length!==ref.closedRecords.length||d.records.length>100||new Set(d.records.map(r=>r.id)).size!==d.records.length||!d.records.every(r=>ldRecord(r,ref.closedRecords)))return null;
+  if(!d.records.every(r=>r.parentExamId===null||d.records.some(p=>p.id===r.parentExamId&&p.parentExamId===null&&r.students.every(s=>p.students.some(t=>t.label===s.label)))))return null;
+  return d;
+ }catch{return null;}
+}
+function ldCompare(d,id,index,reply){
+ const r=d.records.find(x=>x.id===id);if(!r||!ldIndex(index,r.students.length))return reply(404,{error:'DETAIL_NOT_FOUND'});
+ const s=r.students[index],t=s.result,p=d.records.find(x=>x.id===r.parentExamId&&x.students.some(y=>y.label===s.label));
+ const child=d.records.filter(x=>x.parentExamId===id&&x.students.some(y=>y.label===s.label));
+ return reply(200,{storage:'D1',kind:'HISTORICAL_READ_ONLY',id,participantIndex:index,label:s.label,questionCount:r.questions.length,submitted:Boolean(t),score:t?.score??null,submittedAt:t?.submittedAt??null,items:t?r.questions.map((q,i)=>({chapterId:q.chapterId,prompt:q.prompt,options:q.options,answer:t.answers[i],correct:q.correct,isCorrect:t.answers[i]===q.correct})):[],parent:p?{id:p.id,title:p.title,mode:r.followUpMode}:null,followUps:child.map(x=>({id:x.id,title:x.title,mode:x.followUpMode}))});
+}
+
 async function examTeacher(env,data,reply){
  const db=env.EDUVERSE_DB;if(!gStatus(env)||env.EDUVERSE_D1_REAL!=='1')return reply(404,{error:'NOT_ENABLED'});
  const ref=await getExamReference(db);if(!ref)return reply(503,{error:'EXAM_REFERENCE_UNAVAILABLE'});
  if(data.op==='exam-list'&&gKeys(data,['op'])){
+  const detail=await ldRead(db,ref);
   const reports=[];for(const r of ref.reports){
    if(!EXAM_REPORT_ID.test(r.id)||!['archive','historical'].includes(r.kind))continue;
    if(r.kind==='historical'&&!await examHistoricalProof(db,r))continue;
    reports.push(safeExamReport(r));
   }
-  return reply(200,{storage:'D1',snapshotAt:ref.snapshotAt,closedRecords:ref.closedRecords.map(r=>({id:r.id,title:r.title,grade:r.grade,subject:r.subject,opensAt:r.opensAt,closesAt:r.closesAt,closed:Boolean(r.closed),students:(r.students||[]).map(s=>({label:s.label,submitted:Boolean(s.submitted),score:s.score??null}))})),reports,liveMonitor:'LEGACY'});
+  return reply(200,{storage:'D1',snapshotAt:ref.snapshotAt,closedRecords:ref.closedRecords.map(r=>({id:r.id,title:r.title,grade:r.grade,subject:r.subject,opensAt:r.opensAt,closesAt:r.closesAt,closed:Boolean(r.closed),detailAvailable:Boolean(detail?.records.some(x=>x.id===r.id)),students:(r.students||[]).map(s=>({label:s.label,submitted:Boolean(s.submitted),score:s.score??null}))})),reports,liveMonitor:'LEGACY'});
+ }
+ if(data.op==='exam-detail'&&gKeys(data,['op','id','participantIndex'])&&LD_ID.test(data.id)&&Number.isInteger(data.participantIndex)){
+  const detail=await ldRead(db,ref);if(!detail)return reply(503,{error:'DETAIL_UNAVAILABLE'});return ldCompare(detail,data.id,data.participantIndex,reply);
  }
  if(data.op==='exam-pdf'&&gKeys(data,['op','reportId'])&&typeof data.reportId==='string'&&EXAM_REPORT_ID.test(data.reportId)){
   const r=ref.reports.find(x=>x.id===data.reportId);if(!r||!['archive','historical'].includes(r.kind)||r.kind==='historical'&&!await examHistoricalProof(db,r))return reply(404,{error:'REPORT_NOT_FOUND'});
@@ -417,7 +458,7 @@ async function generalLesson(env,data,reply,publicKey,now=Date.now()){
 }
 async function generalTeacher(env,data,reply){
  if(!gStatus(env))return reply(404,{error:'NOT_ENABLED'});
- if(data?.op==='exam-list'||data?.op==='exam-pdf')return examTeacher(env,data,reply);
+ if(data?.op==='exam-list'||data?.op==='exam-pdf'||data?.op==='exam-detail')return examTeacher(env,data,reply);
  if(data?.op==='list'&&gKeys(data,['op'])){
   if(env.EDUVERSE_D1_REAL!=='1')return reply(404,{error:'NOT_ENABLED'});
   const roster=await env.EDUVERSE_DB.prepare("SELECT student_id,current_grade,display_name FROM students WHERE student_id<>? AND length(trim(display_name))>0 ORDER BY display_name,student_id LIMIT 100").bind(G_DUMMY).all();
@@ -464,6 +505,7 @@ async function generalTeacher(env,data,reply){
 }
 
 export default {async fetch(req,env){
+ if(['/api/eduverse-d1/hanzi','/api/eduverse-d1/hanzi-lesson'].includes(new URL(req.url).pathname))return handleHanzi(req,env);
  const url=new URL(req.url);
  if(url.origin!==LHS||url.search||!['/api/eduverse-d1/progress','/api/eduverse-d1/save','/api/eduverse-d1/lesson','/api/eduverse-d1/teacher','/api/eduverse-d1/exam-student'].includes(url.pathname))return reply(404,{error:'NOT_FOUND'});
  if(req.method!=='POST')return reply(405,{error:'METHOD'});
@@ -489,3 +531,170 @@ export default {async fetch(req,env){
   return await readNativePluginCheckpoint(env,reply);
  }catch{return reply(503,{error:'UNAVAILABLE'});}
 }};
+
+// Hanzi owner-only API; deliberately separate from school-grade tables.
+// Generic code: no student IDs, private data or OAuth secrets.
+const H_ORIGIN='https://lhs.installindonesia.org';
+const H_PATH='/api/eduverse-d1/hanzi';
+const hEnabled=env=>env.EDUVERSE_HANZI==='1'&&env.EDUVERSE_D1_REAL==='1'&&typeof env.EDUVERSE_DB?.prepare==='function';
+const hReply=(status,data)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'}});
+const hErr=(status,error)=>hReply(status,{error});
+const hOk=(status,data)=>hReply(status,{storage:'D1',...data});
+const hLevel=v=>Number.isInteger(v)&&v>=1&&v<=5;
+const hId=v=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(v);
+const hCpId=v=>typeof v==='string'&&/^hzc-[a-f0-9]{64}$/.test(v);
+const hRequest=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v);
+const hKeys=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===[...keys].sort().join(',');
+const hText=(v,max,min=0)=>typeof v==='string'&&v===v.trim()&&v.length>=min&&v.length<=max&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(v);
+const hDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+const hStates=new Set(['NOT_STARTED','IN_PROGRESS','PAUSED','ASSESSMENT_PENDING','COMPLETED','NEEDS_REVIEW']);
+const hFields=['state','unit','summary','known','review','first','corrected','next'];
+const hSha=async v=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+const hOne=(db,s,...a)=>db.prepare(s).bind(...a).first();
+const hRows=async(db,s,...a)=>(await db.prepare(s).bind(...a).all()).results||[];
+const hRun=(db,s,...a)=>db.prepare(s).bind(...a).run();
+async function hOwner(req,env){
+ const matches=(req.headers.get('Cookie')||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith('__Host-lhs-member='));
+ if(matches.length!==1||!/^__Host-lhs-member=[a-f0-9]{64}$/.test(matches[0])||!env.LHS_SESSION)return false;
+ const r=await env.LHS_SESSION.fetch(new Request(H_ORIGIN+'/api/member-session',{method:'POST',headers:{Origin:H_ORIGIN,'Content-Type':'application/json',Cookie:matches[0]},body:'{}'}));
+ if(!r.ok)return false;
+ const d=await r.json();
+ return d.authenticated===true&&Number.isSafeInteger(d.expires)&&d.expires>Date.now()/1000;
+}
+async function hBody(req,max=32768){
+ if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('Content-Type')||'')||!req.body)return null;
+ const reader=req.body.getReader(),dec=new TextDecoder('utf-8',{fatal:true});let n=0,t='';
+ try{for(;;){const {value,done}=await reader.read();if(done)break;n+=value.byteLength;if(n>max){await reader.cancel();return null;}t+=dec.decode(value,{stream:true});}const d=JSON.parse(t+dec.decode());return d&&typeof d==='object'&&!Array.isArray(d)?d:null;}catch{return null;}
+}
+function hProgress(p){
+ if(!hKeys(p,hFields)||!hStates.has(p.state)||!hText(p.unit,200,1)||!hText(p.summary,4000,1)||!['known','review','next'].every(k=>hText(p[k],2000))||!['first','corrected'].every(k=>hText(p[k],500)))return null;
+ return Object.fromEntries(hFields.map(k=>[k,p[k]]));
+}
+const hStudent=db=>id=>hOne(db,'SELECT student_id,display_name,current_level,active FROM hanzi_students WHERE student_id=? AND active=1',id);
+function hStudentView(s){if(!s||!hId(s.student_id)||!hText(s.display_name,80,1)||!hLevel(s.current_level))throw Error('invalid student');return {studentId:s.student_id,displayName:s.display_name,currentLevel:s.current_level};}
+function hOutput(r){
+ const progress=hProgress(JSON.parse(r.progress_json));
+ if(!progress||!hCpId(r.checkpoint_id)||!hId(r.student_id)||!hLevel(r.study_level)||!hDate(r.lesson_date)||!Number.isFinite(Date.parse(r.saved_at))||!['LEGACY','NATIVE'].includes(r.source_kind))throw Error('integrity');
+ return {checkpointId:r.checkpoint_id,studentId:r.student_id,studyLevel:r.study_level,date:r.lesson_date,savedAt:r.saved_at,source:r.source_kind,progress};
+}
+const hSelect='SELECT checkpoint_id,student_id,study_level,lesson_date,saved_at,progress_json,source_kind FROM hanzi_checkpoints';
+async function hProcess(env,d){
+ const db=env.EDUVERSE_DB;
+ if(d.op==='list'&&hKeys(d,['op'])){
+  const rs=await hRows(db,'SELECT student_id,display_name,current_level,active FROM hanzi_students WHERE active=1 ORDER BY display_name,student_id LIMIT 101');
+  if(rs.length>100)return hErr(503,'ROSTER_LIMIT');
+  return hOk(200,{students:rs.map(hStudentView)});
+ }
+ if(!hId(d.studentId))return hErr(400,'INVALID_STUDENT');
+ const st=await hStudent(db)(d.studentId);
+ if(!st)return hErr(403,'STUDENT_NOT_AUTHORIZED');
+ const sv=hStudentView(st);
+ if(d.op==='overview'&&hKeys(d,['op','studentId'])){
+  const counts=await hRows(db,'SELECT study_level,count(*) AS total FROM hanzi_checkpoints WHERE student_id=? GROUP BY study_level ORDER BY study_level',d.studentId);
+  const pending=await hRows(db,'SELECT disposition,count(*) AS total FROM hanzi_pending_archive WHERE student_id=? GROUP BY disposition',d.studentId);
+  return hOk(200,{...sv,levels:[1,2,3,4,5].map(level=>({level,count:Number(counts.find(r=>r.study_level===level)?.total||0)})),reconciled:Number(pending.find(r=>r.disposition==='ALREADY_SAVED')?.total||0),pendingReview:Number(pending.find(r=>r.disposition==='PENDING_REVIEW')?.total||0)});
+ }
+ if(d.op==='level'&&hKeys(d,['op','studentId','expectedLevel','newLevel'])&&hLevel(d.expectedLevel)&&hLevel(d.newLevel)){
+  if(sv.currentLevel!==d.expectedLevel)return hErr(409,'LEVEL_CONFLICT');
+  if(d.expectedLevel!==d.newLevel){
+    const r=await hRun(db,'UPDATE hanzi_students SET current_level=? WHERE student_id=? AND active=1 AND current_level=?',d.newLevel,d.studentId,d.expectedLevel);
+    if(r.meta?.changes!==1)return hErr(409,'LEVEL_CONFLICT');
+  }
+  const after=await hStudent(db)(d.studentId);
+  if(after?.current_level!==d.newLevel)return hErr(503,'LEVEL_UNVERIFIED');
+  return hOk(200,{status:'LEVEL_CONFIRMED',...hStudentView(after)});
+ }
+ if(d.op==='checkpoint'&&hKeys(d,['op','studentId','checkpointId'])&&hCpId(d.checkpointId)){
+  const row=await hOne(db,hSelect+' WHERE student_id=? AND checkpoint_id=?',d.studentId,d.checkpointId);
+  return row?hOk(200,{...sv,checkpoint:hOutput(row)}):hErr(404,'CHECKPOINT_NOT_FOUND');
+ }
+ if(d.op==='resume'&&hKeys(d,['op','studentId','studyLevel'])&&hLevel(d.studyLevel)){
+  const row=await hOne(db,hSelect+' WHERE student_id=? AND study_level=? ORDER BY lesson_date DESC,saved_at DESC,checkpoint_id DESC LIMIT 1',d.studentId,d.studyLevel);
+  return hOk(200,{...sv,studyLevel:d.studyLevel,status:row?'RESUME_CONFIRMED':'NO_CHECKPOINT',checkpoint:row?hOutput(row):null});
+ }
+ if(d.op==='history'&&hKeys(d,['op','studentId','studyLevel','cursor'])&&hLevel(d.studyLevel)&&(d.cursor===null||hCpId(d.cursor))){
+  let rows;
+  if(d.cursor===null)rows=await hRows(db,hSelect+' WHERE student_id=? AND study_level=? ORDER BY lesson_date DESC,saved_at DESC,checkpoint_id DESC LIMIT 101',d.studentId,d.studyLevel);
+  else{
+    const cursor=await hOne(db,hSelect+' WHERE student_id=? AND study_level=? AND checkpoint_id=?',d.studentId,d.studyLevel,d.cursor);
+    if(!cursor)return hErr(400,'INVALID_CURSOR');
+    rows=await hRows(db,hSelect+' WHERE student_id=? AND study_level=? AND (lesson_date,saved_at,checkpoint_id)<(?,?,?) ORDER BY lesson_date DESC,saved_at DESC,checkpoint_id DESC LIMIT 101',d.studentId,d.studyLevel,cursor.lesson_date,cursor.saved_at,cursor.checkpoint_id);
+  }
+  const page=rows.slice(0,100).map(hOutput);
+  return hOk(200,{...sv,studyLevel:d.studyLevel,checkpoints:page,nextCursor:rows.length>100?page.at(-1).checkpointId:null});
+ }
+ if(d.op==='save'&&hKeys(d,['op','studentId','requestId','studyLevel','date','progress','reviewed'])&&hRequest(d.requestId)&&hLevel(d.studyLevel)&&hDate(d.date)&&d.reviewed===true){
+  const p=hProgress(d.progress);if(!p)return hErr(400,'INVALID_PROGRESS');
+  const payload=JSON.stringify(p),id='hzc-'+await hSha('hanzi-native-v1:'+d.studentId+':'+d.requestId);
+  const now=new Date().toISOString();
+  const ins=await hRun(db,"INSERT INTO hanzi_checkpoints(checkpoint_id,student_id,study_level,lesson_date,progress_json,saved_at,source_kind,source_key) VALUES(?,?,?,?,?,?,'NATIVE',?) ON CONFLICT(student_id,source_kind,source_key) DO NOTHING",id,d.studentId,d.studyLevel,d.date,payload,now,d.requestId);
+  const row=await hOne(db,hSelect+' WHERE student_id=? AND checkpoint_id=? AND source_kind=\'NATIVE\'',d.studentId,id);
+  if(!row)return hErr(503,'SAVE_UNVERIFIED');
+  if(row.study_level!==d.studyLevel||row.lesson_date!==d.date||row.progress_json!==payload)return hErr(409,'REQUEST_CONFLICT');
+  const after=await hStudent(db)(d.studentId);if(!after)return hErr(403,'STUDENT_NOT_AUTHORIZED');
+  const changed=ins.meta?.changes===1;
+  return hOk(changed?201:200,{...hStudentView(after),status:changed?'SAVED':'ALREADY_SAVED',checkpoint:hOutput(row)});
+ }
+ return hErr(400,'INVALID_REQUEST');
+}
+
+// Separate signed capability for private ChatGPT Hanzi plugin; owner teacher cookie route remains unchanged.
+const H_PLUGIN_PATH='/api/eduverse-d1/hanzi-lesson';
+const H_PLUGIN_DOMAIN='lhs.eduverse.hanzi.v1';
+const H_WINDOW=120000;
+const hPluginEnabled=env=>hEnabled(env)&&env.EDUVERSE_HANZI_PLUGIN==='1'&&typeof env.EDUVERSE_HANZI_PLUGIN_PUBLIC_KEY==='string'&&env.EDUVERSE_HANZI_PLUGIN_PUBLIC_KEY.length<300;
+async function hVerifyPlugin(env,d,now){
+ if(!hKeys(d,['timestamp','nonce','payload','signature'])||!Number.isSafeInteger(d.timestamp)||Math.abs(now-d.timestamp)>H_WINDOW||!hRequest(d.nonce)||typeof d.payload!=='string'||d.payload.length>16000||typeof d.signature!=='string'||!/^[A-Za-z0-9+/]{86}==$/.test(d.signature))return null;
+ try{
+  const raw=Uint8Array.from(atob(env.EDUVERSE_HANZI_PLUGIN_PUBLIC_KEY),c=>c.charCodeAt(0));
+  const k=await crypto.subtle.importKey('spki',raw,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+  const signed=new TextEncoder().encode(H_PLUGIN_DOMAIN+'|'+d.timestamp+'|'+d.nonce+'|'+d.payload);
+  if(!await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},k,Uint8Array.from(atob(d.signature),c=>c.charCodeAt(0)),signed))return null;
+  const p=JSON.parse(d.payload);
+  return p&&typeof p==='object'&&!Array.isArray(p)?p:null;
+ }catch{return null;}
+}
+async function hPlugin(req,env){
+ if(!hPluginEnabled(env))return hErr(404,'NOT_ENABLED');
+ const now=Date.now(),d=await hBody(req,65536),p=await hVerifyPlugin(env,d,now);
+ if(!p)return hErr(401,'UNAUTHORIZED');
+ // Explicit Hanzi subject and valid HSK-level required. This route cannot change official level.
+ if(p.subject!=='HANZI'||!hId(p.studentId)||!hLevel(p.studyLevel))return hErr(400,'INVALID_SCOPE');
+ let op,expectedId=null;
+ if(p.op==='save'&&hKeys(p,['op','studentId','studyLevel','subject','checkpointId','date','progress','confirmation'])&&hId(p.checkpointId)&&p.confirmation==='Simpan'&&hDate(p.date)&&hProgress(p.progress)){
+  const requestId=(await hSha('hanzi-plugin-save-v1:'+p.studentId+':'+p.checkpointId)).slice(0,32);
+  expectedId='hzc-'+await hSha('hanzi-native-v1:'+p.studentId+':'+requestId);
+  op={op:'save',studentId:p.studentId,studyLevel:p.studyLevel,date:p.date,requestId,progress:p.progress,reviewed:true};
+ }else if(p.op==='resume'&&hKeys(p,['op','studentId','studyLevel','subject'])){
+  op={op:'resume',studentId:p.studentId,studyLevel:p.studyLevel};
+ }else return hErr(400,'INVALID_REQUEST');
+ // One-time nonce consumed atomically; a legitimate retry generates a new nonce but reuses checkpointId.
+ // Expired nonces can be removed only after their signed timestamp is no longer valid.
+ const db=env.EDUVERSE_DB;
+ await hRun(db,'DELETE FROM hanzi_plugin_nonces WHERE expires_at<?',now);
+ const consumed=await hRun(db,'INSERT INTO hanzi_plugin_nonces(nonce,expires_at) VALUES(?,?) ON CONFLICT(nonce) DO NOTHING',d.nonce,d.timestamp+H_WINDOW);
+ if(consumed.meta?.changes!==1)return hErr(409,'REPLAY');
+ const r=await hProcess(env,op),result=await r.json();
+ if(!r.ok)return hErr(r.status,result.error||'UNAVAILABLE');
+ if(!hLevel(result.currentLevel)||result.studentId!==p.studentId)return hErr(503,'UNVERIFIED');
+ if(p.op==='save'){
+  if(!['SAVED','ALREADY_SAVED'].includes(result.status)||result.checkpoint?.checkpointId!==expectedId||result.checkpoint?.studyLevel!==p.studyLevel)return hErr(503,'UNVERIFIED');
+  return hOk(200,{status:'SAVED_CONFIRMED',studentId:p.studentId,subject:'HANZI',studyLevel:p.studyLevel,currentLevel:result.currentLevel,checkpoint:result.checkpoint});
+ }
+ if(!(result.status==='NO_CHECKPOINT'&&result.checkpoint===null||result.status==='RESUME_CONFIRMED'&&result.checkpoint?.studyLevel===p.studyLevel))return hErr(503,'UNVERIFIED');
+ return hOk(200,{status:result.status,studentId:p.studentId,subject:'HANZI',studyLevel:p.studyLevel,currentLevel:result.currentLevel,checkpoint:result.checkpoint});
+}
+
+
+export async function handleHanzi(req,env){
+ const url=new URL(req.url);
+ if(url.origin!==H_ORIGIN||![H_PATH,H_PLUGIN_PATH].includes(url.pathname)||url.search)return hErr(404,'NOT_FOUND');
+ if(req.method!=='POST')return hErr(405,'METHOD');
+ if(url.pathname===H_PLUGIN_PATH){try{return await hPlugin(req,env);}catch{return hErr(503,'UNAVAILABLE');}}
+ if(!hEnabled(env))return hErr(404,'NOT_ENABLED');
+ if(req.headers.get('Origin')!==H_ORIGIN)return hErr(403,'ORIGIN');
+ try{if(!await hOwner(req,env))return hErr(401,'SIGN_IN');const d=await hBody(req);return d?await hProcess(env,d):hErr(400,'REQUEST');}
+ catch{return hErr(503,'UNAVAILABLE');}
+}
+
+
