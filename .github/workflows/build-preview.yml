@@ -24,7 +24,7 @@ jobs:
           assert 'word-of-the-day.js' in html and 'word-of-the-day.js' in sw
           print('Static source checks passed')
           PY
-          node --test tests/word-of-the-day-timezone.test.mjs tests/mandarin-voice.test.mjs scripts/eduverse-d1-ui.test.mjs
+          node --test tests/word-of-the-day-timezone.test.mjs tests/mandarin-voice.test.mjs scripts/eduverse-d1-ui.test.mjs scripts/eduverse-sso.test.mjs
       - name: Validate BCS integration and JavaScript syntax
         run: |
           python3 - <<'PY'

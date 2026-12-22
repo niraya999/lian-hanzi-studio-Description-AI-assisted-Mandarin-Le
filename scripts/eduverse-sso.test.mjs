@@ -1,0 +1,12 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+class E{constructor(tag='div'){this.tag=tag;this.children=[];this.hidden=false;this.disabled=false;this.value='';this.textContent='';this.listeners={};}append(...n){this.children.push(...n)}replaceChildren(...n){this.children=n;this.textContent=''}addEventListener(n,f){this.listeners[n]=f;}setAttribute(){}}
+const ids=['homeLink','logout','gate','workspace','studentsTitle','d1Badge','student','currentGrade','saveGrade','gradeStatus','studyGrade','refresh','progressCount','subjects'];
+const els=Object.fromEntries(ids.map(id=>[id,new E()]));globalThis.document={hidden:false,getElementById:id=>els[id],createElement:t=>new E(t),addEventListener:()=>{}};globalThis.location={search:''};globalThis.window={addEventListener:()=>{}};globalThis.BroadcastChannel=undefined;globalThis.setInterval=()=>0;
+let value=JSON.stringify({token:'synthetic-access-token',expires:Date.now()+600000});globalThis.sessionStorage={getItem:()=>value,removeItem:()=>{value=null}};globalThis.localStorage={removeItem:()=>{}};
+let authed=false,bridgeCalls=0,listCalls=0;globalThis.fetch=async(url,opts)=>{if(url.endsWith('/drive-login')){bridgeCalls++;assert.equal(opts.headers.Authorization,'Bearer synthetic-access-token');assert.equal(opts.credentials,'same-origin');assert.equal(opts.body,'{}');authed=true;return Response.json({authenticated:true,expires:Math.floor(Date.now()/1000)+300})}
+ if(url.endsWith('/logout')){authed=false;return Response.json({authenticated:false})}const p=JSON.parse(opts.body);
+ if(p.op==='list')listCalls++;if(!authed)return Response.json({error:'SIGN_IN'},{status:401});
+ if(p.op==='list')return Response.json({storage:'D1',students:[{studentId:'sample',displayName:'Example student',currentGrade:4}]});
+ assert.equal(p.studentId,'sample');return Response.json({storage:'D1',studentId:'sample',currentGrade:4,checkpoints:[]})};
+await import('../eduverse/app.mjs');await new Promise(r=>setTimeout(r,10));
+test('existing same-tab LHS Drive session is bridged once; logout clears token and hides roster',async()=>{assert.equal(bridgeCalls,1);assert.equal(listCalls,2);assert.equal(els.workspace.hidden,false);assert.equal(els.student.children[0].textContent,'Example student');assert.equal(els.currentGrade.value,'4');await els.logout.listeners.click();assert.equal(value,null);assert.equal(authed,false);assert.equal(els.workspace.hidden,true);assert.equal(els.student.children.length,0);assert.equal(bridgeCalls,1);});

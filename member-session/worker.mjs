@@ -39,12 +39,48 @@ async function body(req) {
   }
   try {return JSON.parse(raw+decoder.decode());} catch {return null;}
 }
+// Bridge only an already-authorized LHS Drive token to the existing pinned member.
+// Never store or log the Google bearer. Preserve longer explicit remembered sessions.
+const LHS_DRIVE_CLIENT='405638478714-hikhdrp7r0ebg35an8asc41guqc014ep.apps.googleusercontent.com';
+async function bridgeDriveSession(req,data,env,db,s,googleFetch=fetch) {
+  if(env.PILOT_ENABLED!=='1'||!env.PILOT_EMAIL||!env.PILOT_HOSTED_DOMAIN||!env.PILOT_EMAIL.endsWith('@'+env.PILOT_HOSTED_DOMAIN))return reply(403,{error:'NOT_ALLOWED'});
+  if(Object.keys(data).length!==0)return reply(400,{error:'REQUEST'});
+  const match=/^Bearer ([A-Za-z0-9._~-]{20,4096})$/.exec(req.headers.get('Authorization')||'');
+  if(!match)return reply(401,{error:'SIGN_IN'});
+  const bound=await db.prepare('SELECT subject FROM pilot_identities WHERE email=?').bind(env.PILOT_EMAIL).first();
+  if(!bound||!/^[0-9]{1,30}$/.test(bound.subject||''))return reply(403,{error:'MEMBER_NOT_ENROLLED'});
+  // Retain the existing valid member session (including its remembered expiry).
+  const existing=cookie(req,SID);
+  if(existing){
+    const old=await db.prepare('SELECT sessions.expires FROM sessions JOIN pilot_identities ON sessions.subject=pilot_identities.subject WHERE sessions.digest=? AND pilot_identities.email=? AND sessions.expires>?').bind(await digest(existing),env.PILOT_EMAIL,s).first();
+    if(old)return reply(200,{authenticated:true,expires:old.expires});
+  }
+  const token=match[1];
+  let info,about;
+  try{
+    const g=await googleFetch('https://oauth2.googleapis.com/tokeninfo',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({access_token:token}).toString(),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
+    if(!g.ok)return reply(401,{error:'SIGN_IN'});
+    info=await g.json();
+    const scopes=String(info.scope||'').split(' '), exp=Number(info.exp);
+    if(info.aud!==LHS_DRIVE_CLIENT||info.azp!==LHS_DRIVE_CLIENT||info.sub!==bound.subject||!Number.isSafeInteger(exp)||exp<=s+30||exp>s+3700||!scopes.some(scope=>scope==='https://www.googleapis.com/auth/drive.readonly'||scope==='https://www.googleapis.com/auth/drive'))return reply(403,{error:'NOT_ALLOWED'});
+    if(info.email&& (info.email!==env.PILOT_EMAIL||![true,'true'].includes(info.email_verified)))return reply(403,{error:'NOT_ALLOWED'});
+    const a=await googleFetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)',{method:'GET',headers:{Authorization:'Bearer '+token},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
+    if(!a.ok)return reply(401,{error:'SIGN_IN'});
+    about=await a.json();
+    if(about?.user?.emailAddress!==env.PILOT_EMAIL)return reply(403,{error:'NOT_ALLOWED'});
+  }catch{return reply(503,{error:'GOOGLE_UNAVAILABLE'});}
+  const ttl=Math.min(3600,Number(info.exp)-s-10);
+  const session=random(),expires=s+ttl;
+  await db.prepare('INSERT INTO sessions VALUES (?,?,?)').bind(await digest(session),bound.subject,expires).run();
+  return reply(200,{authenticated:true,expires,source:'drive'},[setCookie(SID,session,ttl)]);
+}
+
 export function worker(verify=verifyGoogle, now=()=>Math.floor(Date.now()/1000), googleFetch=fetch) {
   const tv=tvPairing({cookie,setCookie,reply,random,digest,verify});
   return {
     async fetch(req,env) {
       const u=new URL(req.url);
-      if (u.origin !== env.MEMBER_ORIGIN || (![BASE,BASE+'/challenge',BASE+'/login',BASE+'/logout',BASE+'/act2-registry'].includes(u.pathname)&&!(u.pathname.startsWith(BASE)&&tvRoutes.has(u.pathname.slice(BASE.length))))) return reply(404,{ready:false});
+      if (u.origin !== env.MEMBER_ORIGIN || (![BASE,BASE+'/challenge',BASE+'/login',BASE+'/logout',BASE+'/act2-registry',BASE+'/drive-login'].includes(u.pathname)&&!(u.pathname.startsWith(BASE)&&tvRoutes.has(u.pathname.slice(BASE.length))))) return reply(404,{ready:false});
       const configured=!!(env.MEMBER_SESSIONS && /^[A-Za-z0-9-]+\.apps\.googleusercontent\.com$/.test(env.GOOGLE_CLIENT_ID||'') && env.PILOT_EMAIL && env.PILOT_HOSTED_DOMAIN);
       if (!configured) return reply(503,{ready:false});
       const {MEMBER_SESSIONS:db}=env;
@@ -83,7 +119,7 @@ export function worker(verify=verifyGoogle, now=()=>Math.floor(Date.now()/1000),
           return reply(200,{authenticated:false},[setCookie(SID,'',0),setCookie(CID,'',0),setCookie(TVSID,'',0)]);
         }
         if (env.PILOT_ENABLED!=='1') return reply(404,{ready:false});
-        if (u.pathname===BASE+'/challenge' || u.pathname===BASE+'/login') {
+        if (u.pathname===BASE+'/challenge' || u.pathname===BASE+'/login' || u.pathname===BASE+'/drive-login') {
           // Key is scoped to a one-minute window and mixed with a deployment-only secret.
           const ip=req.headers.get('CF-Connecting-IP');
           if (!ip || !env.LIMIT_SALT) return reply(503,{error:'UNAVAILABLE'});
@@ -92,6 +128,7 @@ export function worker(verify=verifyGoogle, now=()=>Math.floor(Date.now()/1000),
           const hit=await db.prepare('INSERT INTO request_limits VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 WHERE attempts<10').bind(bucket,expires).run();
           if(hit.meta.changes!==1) return reply(429,{error:'RETRY_LATER'});
         }
+        if (u.pathname===BASE+'/drive-login') return await bridgeDriveSession(req,data,env,db,s,googleFetch);
         if (u.pathname===BASE+'/challenge') {
           const old=cookie(req,CID);
           if(old) await db.prepare('DELETE FROM challenges WHERE digest=?').bind(await digest(old)).run();
