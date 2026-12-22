@@ -113,7 +113,7 @@ const assert = require('node:assert/strict');
       await page.setViewportSize({width,height});
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Public page overflows at ${width}×${height}`);
       assert.ok(await living.evaluate(e=>e.getBoundingClientRect().top+scrollY>=innerHeight-1),`Hero covers the first screen at ${width}×${height}`);
-      assert.equal(await publicHome.getByRole('link',{name:'Member Area'}).isVisible(),true);
+      assert.equal(await publicHome.getByRole('link',{name:'Member Area',exact:true}).isVisible(),true);
     }
     await page.setViewportSize({width:390,height:844});
     const heroStyle=await publicHome.locator('.ink-hero').evaluate(el=>getComputedStyle(el).backgroundImage);
