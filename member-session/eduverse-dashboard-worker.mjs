@@ -85,7 +85,7 @@ async function dashboard({studentId,studyGrade,today,rows,curriculum,audit={},ma
  let reviewed=0;const totals={q:[0,0],retry:[0,0],fix:[0,0]},metrics=new Map();
  for(const [id,r] of seen){if(ambiguous.has(id))continue;const obs=audit[await sha(r.key)];if(!obs)continue;reviewed++;if(!metrics.has(r.subject))metrics.set(r.subject,{n:0,q:[0,0],retry:[0,0],fix:[0,0]});const x=metrics.get(r.subject);x.n++;for(const k of Object.keys(totals))if(obs[k]){for(let n=0;n<2;n++){totals[k][n]+=obs[k][n];x[k][n]+=obs[k][n];}}}
  for(const g of groups){g.covered=g.chapters.filter(c=>c.sessions.length).length;g.percent=g.chapters.length?Math.round(100*g.covered/g.chapters.length):null;}
- const axes=[['Recorded participation',reviewed?[reviewed,seen.size]:null],['First-try accuracy',totals.q],['Retried after an error',totals.retry],['Corrected after feedback',totals.fix],['Learner initiative',null]].map(([title,v])=>({title,numerator:v?.[1]?v[0]:null,denominator:v?.[1]||null,percent:v?.[1]?Math.round(v[0]*100/v[1]):null}));
+ const axes=[['Recorded participation',reviewed?[reviewed,seen.size]:null],['First-try accuracy',totals.q],['Retried after an error',totals.retry],['Corrected after feedback',totals.fix],['Learner initiative',null]].map(([title,v])=>({title,numerator:v?.[1]?v[0]:null,denominator:v?.[1]||null,percent:v?.[1]?Math.round(Number(v[0])*100/Number(v[1])):null}));
  return {studyGrade:Number(studyGrade),year,groups,unmatched,stats:{sessions:seen.size,subjects:subjects.size,records:active.length},radar:{reviewed,saved:seen.size,axes,bySubject:[...metrics].map(([subject,data])=>({subject,...data}))}};
 }
 
