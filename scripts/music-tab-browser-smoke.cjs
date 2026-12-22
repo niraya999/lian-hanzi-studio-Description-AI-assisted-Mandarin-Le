@@ -56,7 +56,7 @@ async function runMusicTabSmoke(browser) {
         return route.fulfill({json:{user:{emailAddress:'music@example.test'}}});
       });
       await page.route('https://suno.com/embed/**',route=>{mediaOpens++;return route.fulfill({contentType:'text/html',body:'Mock song player'});});
-      await context.route('https://script.google.com/a/macros/installindonesia.org/s/**',route=>route.fulfill({contentType:'text/html',body:'Eduverse sign-in fixture'}));
+      await context.route('**/eduverse/',route=>route.fulfill({contentType:'text/html',body:'Eduverse sign-in fixture'}));
       await page.goto('http://127.0.0.1:8765/',{waitUntil:'domcontentloaded'});
       await page.locator('#lhsOpenMember').click();
       await page.locator('#lhsWelcomeGoogle').click();
@@ -65,7 +65,7 @@ async function runMusicTabSmoke(browser) {
       const music = nav.getByRole('button',{name:'Music',exact:true});
       const eduverse = nav.getByRole('link',{name:'Eduverse',exact:true});
       assert.equal(await page.locator('#hub #openEduverse').count(),0);
-      assert.match(await eduverse.getAttribute('href'),/^https:\/\/script\.google\.com\/a\/macros\/installindonesia\.org\/s\/[^/]+\/exec$/);
+      assert.equal(await eduverse.getAttribute('href'),'./eduverse/');
       await music.click();
       assert.equal(await nav.getByRole('button',{name:'Player',exact:true}).count(),0);
       assert.equal(await music.getAttribute('aria-current'),'true');
