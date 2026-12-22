@@ -1,3 +1,48 @@
+// Exam read-only snapshot: no legacy answer keys or access codes, no active exam writes.
+const EXAM_REPORT_ID=/^(?:historical-pak-[12]|[a-f0-9]{24})$/;
+const archivedReportKeys=['id','kind','title','subtitle','student','studyGrade','subject','date','questions','points','score','filename','sha256','showScore','archivedAt'];
+const examQuestionKeys=['Question_Record_ID','Student_ID','Session_ID','Checkpoint_ID','Subject','Exam_Date','Exam_Chapter','Question_No','Question_Prompt','First_Response','Final_Answer','Source_Conversation_URL','Prompt_Message_ID','Attempt_Message_IDs','Feedback_Message_ID','Save_Request_Message_ID','Status','Curriculum_Lesson','Mapping_Status','Mapping_Note'];
+async function examHistoricalProof(db,report){
+ if(!gId(report.studentId)||!gId(report.checkpointId)||!gId(report.sessionId)||report.studyGrade!==4||report.subject!=='PAK'||! /^[a-f0-9]{64}$/.test(report.proofHash))return false;
+ const row=await db.prepare("SELECT study_grade,subject,progress_json FROM checkpoints WHERE student_id=? AND checkpoint_id=?").bind(report.studentId,report.checkpointId).first();
+ if(!row||row.study_grade!==4||row.subject!=='PAK')return false;
+ const p=JSON.parse(row.progress_json),c=p.legacy?.checkpoint,qs=p.legacy?.questions;
+ if(!c||c.Checkpoint_ID!==report.checkpointId||c.Student_ID!==report.studentId||c.Session_ID!==report.sessionId||String(c.Revision)!=='1'||!Array.isArray(qs)||qs.length!==50)return false;
+ const valid=validatedQuestions(qs,report.studentId,report.sessionId,report.checkpointId,'PAK');if(valid.length!==50)return false;
+ const sorted=qs.map(q=>Array.isArray(q)?q:examQuestionKeys.map(k=>q[k])).sort((a,b)=>Number(a[6])-Number(b[6])||Number(a[7])-Number(b[7]));
+ const digest=await sha(JSON.stringify([String(c.Checkpoint_ID),String(c.Student_ID),String(c.Session_ID),String(c.Grade),String(c.Subject),String(c.Revision),String(c.Learning_Summary),sorted.map(q=>q.map(v=>String(v??'')))]));
+ return digest===report.proofHash;
+}
+async function getExamReference(db){
+ const r=await db.prepare("SELECT value_json FROM eduverse_reference WHERE key=?").bind('exam-v1').first();if(!r)return null;
+ const d=JSON.parse(r.value_json);
+ if(d.schema!==1||!Array.isArray(d.closedRecords)||!Array.isArray(d.reports)||d.reports.length>100||!Number.isFinite(Date.parse(d.snapshotAt)))return null;
+ return d;
+}
+function safeExamReport(r){
+ const p={};for(const k of archivedReportKeys)if(r[k]!==undefined)p[k]=r[k];
+ return p;
+}
+async function examTeacher(env,data,reply){
+ const db=env.EDUVERSE_DB;if(!gStatus(env)||env.EDUVERSE_D1_REAL!=='1')return reply(404,{error:'NOT_ENABLED'});
+ const ref=await getExamReference(db);if(!ref)return reply(503,{error:'EXAM_REFERENCE_UNAVAILABLE'});
+ if(data.op==='exam-list'&&gKeys(data,['op'])){
+  const reports=[];for(const r of ref.reports){
+   if(!EXAM_REPORT_ID.test(r.id)||!['archive','historical'].includes(r.kind))continue;
+   if(r.kind==='historical'&&!await examHistoricalProof(db,r))continue;
+   reports.push(safeExamReport(r));
+  }
+  return reply(200,{storage:'D1',snapshotAt:ref.snapshotAt,closedRecords:ref.closedRecords.map(r=>({id:r.id,title:r.title,grade:r.grade,subject:r.subject,opensAt:r.opensAt,closesAt:r.closesAt,closed:Boolean(r.closed),students:(r.students||[]).map(s=>({label:s.label,submitted:Boolean(s.submitted),score:s.score??null}))})),reports,liveMonitor:'LEGACY'});
+ }
+ if(data.op==='exam-pdf'&&gKeys(data,['op','reportId'])&&typeof data.reportId==='string'&&EXAM_REPORT_ID.test(data.reportId)){
+  const r=ref.reports.find(x=>x.id===data.reportId);if(!r||!['archive','historical'].includes(r.kind)||r.kind==='historical'&&!await examHistoricalProof(db,r))return reply(404,{error:'REPORT_NOT_FOUND'});
+  if(typeof r.pdf!=='string'||r.pdf.length>1000000||!/^[A-Za-z0-9+/]+={0,2}$/.test(r.pdf)||typeof r.filename!=='string'||!/^[-\p{L}\p{N}_]+\.pdf$/u.test(r.filename)||!/^[a-f0-9]{64}$/.test(r.sha256))return reply(503,{error:'REPORT_INVALID'});
+  const bytes=Uint8Array.from(atob(r.pdf),c=>c.charCodeAt(0));if(new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-'||bytesHex(await crypto.subtle.digest('SHA-256',bytes))!==r.sha256)return reply(503,{error:'REPORT_HASH'});
+  return reply(200,{storage:'D1',reportId:r.id,filename:r.filename,sha256:r.sha256,pdf:r.pdf});
+ }
+ return reply(400,{error:'INVALID_REQUEST'});
+}
+
 // D1 dashboard compatibility model. No student names, learner evidence or private source IDs embedded.
 const norm=s=>String(s??'').trim().toUpperCase().replace(/[_\s]+/g,' ');
 const labels={'IPAS':'Science & Social Studies (IPAS)','ILMU PENGETAHUAN ALAM DAN SOSIAL (IPAS)':'Science & Social Studies (IPAS)','PAK':'Christian Education (PAK)','PENDIDIKAN AGAMA KRISTEN DAN BUDI PEKERTI (PAK)':'Christian Education (PAK)','MATEMATIKA':'Mathematics','MATH':'Mathematics','PJOK':'Physical Education','PENDIDIKAN JASMANI, OLAHRAGA, DAN KESEHATAN':'Physical Education','BAHASA INDONESIA':'Indonesian','BAHASA INGGRIS':'English','PENDIDIKAN PANCASILA':'Pancasila','SENI DAN BUDAYA — MUSIK OPTION':'Arts · Music (option)','SENI DAN BUDAYA — SENI RUPA OPTION':'Arts · Visual Arts (option)','SENI DAN BUDAYA — TARI OPTION':'Arts · Dance (option)','SENI DAN BUDAYA — TEATER OPTION':'Arts · Theatre (option)'};
@@ -213,6 +258,7 @@ async function generalLesson(env,data,reply,publicKey,now=Date.now()){
 }
 async function generalTeacher(env,data,reply){
  if(!gStatus(env))return reply(404,{error:'NOT_ENABLED'});
+ if(data?.op==='exam-list'||data?.op==='exam-pdf')return examTeacher(env,data,reply);
  if(data?.op==='list'&&gKeys(data,['op'])){
   if(env.EDUVERSE_D1_REAL!=='1')return reply(404,{error:'NOT_ENABLED'});
   const roster=await env.EDUVERSE_DB.prepare("SELECT student_id,current_grade,display_name FROM students WHERE student_id<>? AND length(trim(display_name))>0 ORDER BY display_name,student_id LIMIT 100").bind(G_DUMMY).all();
