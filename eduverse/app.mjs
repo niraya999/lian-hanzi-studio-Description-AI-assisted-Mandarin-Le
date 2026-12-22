@@ -24,7 +24,7 @@ const validId=s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test
 const opt=(v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t;return o};
 const node=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=String(txt);if(cls)n.className=cls;return n};
 let examEpoch=0,examRequest=null,examData=null;
-function resetExam(){examEpoch++;examRequest?.abort();examRequest=null;examData=null;for(const id of ['examReports','examClosed'])$(id).replaceChildren();$('examSnapshot').textContent='';$('examStatus').textContent='';$('examRefresh').disabled=false;}
+function resetExam(){resetEngine();examEpoch++;examRequest?.abort();examRequest=null;examData=null;for(const id of ['examReports','examClosed'])$(id).replaceChildren();$('examSnapshot').textContent='';$('examStatus').textContent='';$('examRefresh').disabled=false;}
 function formatExamDate(v){const d=new Date(v);return Number.isFinite(d.valueOf())?new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Jakarta'}).format(d)+' WIB':'';}
 function renderExam(d){
  $('examReports').replaceChildren();$('examClosed').replaceChildren();
@@ -63,7 +63,7 @@ $('examRefresh').addEventListener('click',loadExam);
 let dashboardData=null,curriculumData=[],dashboardEpoch=0,desiredDashboardGrade=null;
 const cleanDashboard=()=>{dashboardEpoch++;dashboardData=null;curriculumData=[];for(const id of ['coverageCards','unmatched','radarProgress','radarOverview','overviewStats','curChapters','curSubject'])$(id).replaceChildren();for(const id of ['learnerLabel','academicLabel','dashboardStatus','curStatus'])$(id).textContent='';$('tabs').hidden=true;$('d1Badge').hidden=true;};
 function activateTab(id){
- if(id==='tab-exam'&&access)loadExam();
+ if(id==='tab-exam'&&access){loadExam();loadEngine();}
  for(const b of document.querySelectorAll('#tabs [role=tab]')){const yes=b.id===id;b.setAttribute('aria-selected',String(yes));b.tabIndex=yes?0:-1;$(b.getAttribute('aria-controls')).hidden=!yes;}
 }
 for(const b of document.querySelectorAll('#tabs [role=tab]')){b.addEventListener('click',()=>activateTab(b.id));b.addEventListener('keydown',e=>{const all=[...document.querySelectorAll('#tabs [role=tab]')],i=all.indexOf(b);const next={ArrowLeft:(i+all.length-1)%all.length,ArrowRight:(i+1)%all.length,Home:0,End:all.length-1}[e.key];if(next!==undefined){e.preventDefault();activateTab(all[next].id);all[next].focus();}});}
@@ -194,5 +194,95 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();els
 // Revalidate on focus but do not discard an open grade selection or ongoing request. Never persist data.
 window.addEventListener('focus',()=>{if(!access&&!busy&&!document.hidden)refresh();});
 setInterval(async()=>{if(document.hidden||!access||busy)return;const rev=epoch;try{const d=await api({op:'get',studentId:selected});if(rev===epoch)verifyGet(d,selected);}catch{if(rev===epoch)clear('Member session could not be verified. Refresh after signing in.');}},15000);
+let engineRev=0,engineAbort=null,engineCatalog=[],engineDraft=[],engineBusy=false,engineRequestId=null,engineForm=null;
+const engineToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+function resetEngine(){engineRev++;engineAbort?.abort();engineAbort=null;engineCatalog=[];engineDraft=[];engineRequestId=null;engineForm=null;engineBusy=false;for(const id of ['nativeExamBuilder','nativeExamMonitor','nativeExamPdfs','nativeExamDelivery'])$(id)?.replaceChildren();if($('nativeExamStatus'))$('nativeExamStatus').textContent='';if($('nativeExam'))$('nativeExam').hidden=true;}
+async function engineApi(d,signal,bridge=true){
+ const r=await fetch(root,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d),credentials:'same-origin',cache:'no-store',redirect:'error',signal});
+ if(r.status===401&&bridge&&await bridgeFromCurrentTab(signal))return engineApi(d,signal,false);
+ const value=await r.json().catch(()=>({}));if(r.status===401||r.status===403)throw Object.assign(Error('Member sign-in required'),{auth:true});
+ if(!r.ok||value.storage!=='D1')throw Error(value.error||'D1 request failed');return value;
+}
+function engineStatus(text){if($('nativeExamStatus'))$('nativeExamStatus').textContent=text;}
+function engineActive(rev){return rev===engineRev&&access&&!document.hidden;}
+function engineButton(text,fn){const b=node('button',text);b.type='button';b.addEventListener('click',fn);return b;}
+function engineLabel(text,control){const label=node('label',text);label.append(control);return label;}
+function engineInput(type='text',max=100){const n=node('input');n.type=type;if(type==='text')n.maxLength=max;return n;}
+function engineDate(delta=0){return new Date(Date.now()+delta+7*3600000).toISOString().slice(0,16);}
+function engineWib(v){return Date.parse(v+':00+07:00');}
+function engineScope(){return engineForm?{grade:Number(engineForm.grade.value),subject:engineForm.subject.value,chapterIds:[...engineForm.chapters.querySelectorAll('input:checked')].map(x=>x.value)}:null;}
+function engineClearDraft(){engineDraft=[];engineRequestId=null;if(engineForm){engineForm.review.checked=false;engineForm.questions.replaceChildren();}}
+function engineDrawChapters(){
+ engineClearDraft();const f=engineForm;f.chapters.replaceChildren();const rows=engineCatalog.filter(x=>x.grade===Number(f.grade.value)&&x.subject===f.subject.value);
+ for(const c of rows){const check=engineInput('checkbox');check.value=c.id;check.addEventListener('change',engineClearDraft);f.chapters.append(engineLabel(c.title+' · '+c.available+' bank questions',check));}
+ if(!rows.length)f.chapters.append(node('p','No indexed chapter yet.','muted'));
+}
+function engineDrawSubjects(){const f=engineForm;f.subject.replaceChildren(opt('','Select subject'),...[...new Set(engineCatalog.filter(x=>x.grade===Number(f.grade.value)).map(x=>x.subject))].sort().map(x=>opt(x,x)));engineDrawChapters();}
+function engineDrawDraft(){
+ const f=engineForm;f.questions.replaceChildren();f.review.checked=false;const scope=engineScope();
+ engineDraft.forEach((q,i)=>{
+  const card=node('article',undefined,'exam-card'),chapter=node('select');
+  chapter.append(...scope.chapterIds.map(id=>opt(id,engineCatalog.find(c=>c.id===id)?.title||id)));chapter.value=q.chapterId;
+  const prompt=node('textarea');prompt.maxLength=380;prompt.value=q.prompt;
+  const inputs=q.options.map((v,j)=>{const inp=engineInput('text',120);inp.value=v;return inp;});
+  const correct=node('select');correct.append(...['A','B','C','D'].map((x,j)=>opt(String(j),x)));correct.value=String(q.correct);
+  const edit=()=>{q.chapterId=chapter.value;q.prompt=prompt.value.trim();q.options=inputs.map(x=>x.value.trim());q.correct=Number(correct.value);f.review.checked=false;engineRequestId=null;};
+  for(const el of [chapter,prompt,...inputs,correct]){el.addEventListener('input',edit);el.addEventListener('change',edit);}
+  card.append(node('h3','Question '+(i+1)),engineLabel('Chapter',chapter),engineLabel('Question',prompt),...inputs.map((x,j)=>engineLabel(String.fromCharCode(65+j),x)),engineLabel('Answer key',correct),engineButton('Remove question',()=>{engineDraft.splice(i,1);engineRequestId=null;engineDrawDraft();}));f.questions.append(card);
+ });
+}
+async function engineTask(fn,button){if(engineBusy||!access||document.hidden||qa)return;const rev=engineRev;engineBusy=true;if(button)button.disabled=true;try{await fn(rev);}catch(e){if(engineActive(rev)){if(e.auth)clear(e.message);else engineStatus('Not completed: '+e.message);}}finally{if(engineActive(rev)){engineBusy=false;if(button)button.disabled=false;}}}
+async function engineGenerate(rev){const scope=engineScope();if(!scope.chapterIds.length)throw Error('Select chapter(s) first');const r=await engineApi({op:'engine-generate',...scope,count:Number(engineForm.count.value)},engineAbort?.signal);if(!engineActive(rev))return;engineDraft=r.questions;engineRequestId=null;engineDrawDraft();engineStatus('Draft ready. Review every question and answer key before publishing.');}
+function engineDeliveries(d){const host=$('nativeExamDelivery');host.replaceChildren();if(!d.deliveries?.length){host.append(node('p','Already published. Codes are not stored in plaintext. Reissue codes only if necessary.'));return;}
+ host.append(node('h3','Student access codes · shown once'),node('p','Copy only to the intended participant. No Google account needed.','small muted'));
+ const link=node('a','Open student exam');link.href='/eduverse/exam/?id='+encodeURIComponent(d.id);link.target='_blank';link.rel='noopener';host.append(link);
+ for(const p of d.deliveries)host.append(node('p',p.label+' · '+p.code,'exam-code'));
+}
+async function enginePublish(rev){
+ const f=engineForm,scope=engineScope();if(!f.review.checked||!scope.chapterIds.length||!engineDraft.length)throw Error('Review the draft and select chapters');
+ const list=[...f.participants.querySelectorAll('input:checked')].map(x=>({studentId:x.value,label:roster.find(s=>s.studentId===x.value)?.displayName||''}));
+ for(const n of f.other.value.split('\n').map(s=>s.trim()).filter(Boolean))list.push({studentId:null,label:n});
+ const payload={op:'engine-publish',requestId:engineRequestId||(engineRequestId=engineToken()),title:f.title.value.trim(),...scope,questions:engineDraft,participants:list,opensAt:engineWib(f.starts.value),closesAt:engineWib(f.ends.value),reviewed:true};
+ if(!list.length||!payload.title||!Number.isFinite(payload.opensAt)||!Number.isFinite(payload.closesAt))throw Error('Title, participants and dates are required');
+ if(!window.confirm('Publish this reviewed exam for '+list.length+' participant(s)?'))return;
+ const r=await engineApi(payload,engineAbort?.signal);if(!engineActive(rev))return;engineClearDraft();engineDeliveries(r);engineStatus(r.status==='PUBLISHED'?'Published in D1. Copy participant codes now.':'Already published.');await engineRefreshMonitor(rev);
+}
+function engineBuildForm(){
+ const host=$('nativeExamBuilder');host.replaceChildren();
+ const grade=node('select'),subject=node('select'),chapters=node('div',undefined,'engine-checklist'),count=engineInput('number'),title=engineInput(),starts=engineInput('datetime-local'),ends=engineInput('datetime-local'),participants=node('div',undefined,'engine-checklist'),other=node('textarea'),questions=node('div',undefined,'engine-questions'),review=engineInput('checkbox');
+ for(let i=1;i<=12;i++)grade.append(opt(String(i),'Grade '+i));grade.value=String(gradeForEngine());count.min='1';count.max='25';count.value='6';starts.value=engineDate();ends.value=engineDate(86400000);other.placeholder='Optional: one participant label per line';other.maxLength=1800;
+ for(const st of roster){if(st.studentId===dummy)continue;const ch=engineInput('checkbox');ch.value=st.studentId;participants.append(engineLabel(st.displayName,ch));}
+ engineForm={grade,subject,chapters,count,title,starts,ends,participants,other,questions,review};grade.addEventListener('change',engineDrawSubjects);subject.addEventListener('change',engineDrawChapters);
+ for(const el of [title,starts,ends,participants,other])el.addEventListener('input',()=>{engineRequestId=null;});
+ const gen=engineButton('Generate questions',()=>engineTask(engineGenerate,gen)),add=engineButton('Add question',()=>{const scope=engineScope();if(!scope.chapterIds.length)return engineStatus('Select a chapter first.');if(engineDraft.length>=25)return engineStatus('Maximum 25 questions.');engineDraft.push({chapterId:scope.chapterIds[0],prompt:'',options:['','','',''],correct:0});engineRequestId=null;engineDrawDraft();});
+ const publish=engineButton('Publish reviewed exam',()=>engineTask(enginePublish,publish));
+ const details=node('details');details.append(node('summary','＋ Create exam'),node('h3','1. Exam scope'),engineLabel('Grade',grade),engineLabel('Subject',subject),node('h4','Chapters'),chapters,engineLabel('Question count',count),gen,add,node('h3','2. Review draft'),questions,engineLabel('I reviewed the questions and answer keys',review),node('h3','3. Publish'),engineLabel('Title',title),engineLabel('Starts (WIB)',starts),engineLabel('Ends (WIB)',ends),node('h4','Participants'),participants,engineLabel('Other participant labels',other),publish);
+ host.append(details);engineDrawSubjects();
+}
+function gradeForEngine(){return goodGrade(grade)?grade:4;}
+async function engineDownload(d,rev){const bytes=Uint8Array.from(atob(d.pdf),c=>c.charCodeAt(0)),digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');if(!engineActive(rev))return;if(digest!==d.sha256||!/^Exam-[a-f0-9]{32}\.pdf$/.test(d.filename)||new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-')throw Error('PDF integrity failed');const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),a=node('a');a.href=url;a.download=d.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}
+async function engineRefreshMonitor(rev){
+ const [d,archive]=await Promise.all([engineApi({op:'engine-list'},engineAbort?.signal),engineApi({op:'engine-pdf-list'},engineAbort?.signal)]);if(!engineActive(rev))return;
+ const host=$('nativeExamMonitor');host.replaceChildren(node('h3','Live exams · D1'));
+ if(!d.exams.length)host.append(node('p','No exams created in D1 yet.','muted'));
+ for(const e of d.exams){const row=node('article',undefined,'exam-card');row.append(node('h3',e.title),node('p','Grade '+e.grade+' · '+e.subject+' · '+e.status+' · '+e.total+' questions','small muted'),node('p',formatExamDate(e.opensAt)+' – '+formatExamDate(e.closesAt),'small muted'));
+ if(e.status!=='closed'){const close=engineButton('Close exam',()=>engineTask(async v=>{if(!window.confirm('Close '+e.title+'? New submissions will be stopped.'))return;await engineApi({op:'engine-close',id:e.id});if(engineActive(v))await engineRefreshMonitor(v);},close));row.append(close);}
+ for(const p of e.participants){const item=node('div',undefined,'exam-record');item.append(node('p',p.label+(p.submittedAt?' · Score '+p.score:' · Not submitted')));
+ if(p.submittedAt){
+  const compare=engineButton('Compare answers',()=>engineTask(async v=>{const x=await engineApi({op:'engine-compare',id:e.id,participantId:p.participantId});if(!engineActive(v))return;const panel=node('details');panel.open=true;panel.append(node('summary','Comparison · '+p.label));for(const q of x.items)panel.append(node('p',q.prompt+' · Answer: '+q.options[q.answer]+' · Key: '+q.options[q.correct]+(q.isCorrect?' (Correct)':' (Incorrect)')));item.append(panel);compare.disabled=true;},compare));item.append(compare);
+  for(const showScore of [true,false]){const b=engineButton(showScore?'PDF · score':'PDF · blank',()=>engineTask(async v=>{const x=await engineApi({op:'engine-pdf',id:e.id,participantId:p.participantId,showScore});await engineDownload(x,v);if(engineActive(v))await engineRefreshMonitor(v);},b));item.append(b);}
+ }else if(e.status!=='closed'){const b=engineButton('Reissue access code',()=>engineTask(async v=>{if(!window.confirm('Replace the old, unsubmitted access code for '+p.label+'?'))return;const x=await engineApi({op:'engine-reissue',id:e.id,participantId:p.participantId});if(engineActive(v))engineDeliveries({id:e.id,deliveries:[x]});},b));item.append(b);}
+ if(e.status==='closed'&&!e.parentId){const mode=p.submittedAt?'remedial':'makeup';const b=engineButton('Offer '+mode,()=>engineTask(async v=>{const start=window.prompt('Start (WIB, YYYY-MM-DDTHH:mm)',engineDate()),end=start&&window.prompt('End (WIB, YYYY-MM-DDTHH:mm)',engineDate(86400000));if(!start||!end)return;if(!window.confirm('Publish '+mode+' for '+p.label+'?'))return;const r=await engineApi({op:'engine-followup',id:e.id,participantId:p.participantId,requestId:engineToken(),opensAt:engineWib(start),closesAt:engineWib(end),mode});if(engineActive(v)){engineDeliveries(r);await engineRefreshMonitor(v);}},b));item.append(b);}row.append(item);
+ }host.append(row);}
+ const pdfs=$('nativeExamPdfs');pdfs.replaceChildren(node('h3','New archived PDFs · D1'));if(!archive.reports.length)pdfs.append(node('p','No native exam PDFs archived yet.','small muted'));for(const p of archive.reports){const div=node('div',undefined,'exam-record');const b=engineButton('Download PDF',()=>engineTask(async v=>engineDownload(await engineApi({op:'engine-pdf-read',reportId:p.reportId}),v),b));div.append(node('p',p.title+' · '+p.label+' · '+(p.showScore?'With score':'Blank score box')),b);pdfs.append(div);}
+}
+async function loadEngine(){
+ if(qa||!access||document.hidden||!$('nativeExam'))return;
+ if(engineForm){await engineTask(engineRefreshMonitor);return;}
+ const rev=++engineRev;engineAbort?.abort();engineAbort=new AbortController();try{const r=await engineApi({op:'engine-catalog'},engineAbort.signal);if(!engineActive(rev))return;engineCatalog=r.chapters;$('nativeExam').hidden=false;engineBuildForm();await engineRefreshMonitor(rev);engineStatus('D1 Exam Engine connected');}
+ catch(e){if(!engineActive(rev))return;if(e.auth)clear(e.message);else{engineStatus('Native Exam Engine unavailable. Existing Exam remains available.');}}
+}
+
+$('nativeExamRefresh')?.addEventListener('click',loadEngine);
 refresh();
 
