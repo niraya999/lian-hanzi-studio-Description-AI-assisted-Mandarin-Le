@@ -1,5 +1,7 @@
 const SELECTOR = '.epub-card-wrap[data-book-title], .mb-book-row[data-book-title]';
 const UNKNOWN = 'Not specified';
+// Keep primary choices visible even before a matching edition is released.
+const primaryLanguages = ['id', 'zh-Hant', 'en'];
 const views = [['list', 'List'], ['covers', 'Covers'], ['bookshelf', 'Bookshelf']];
 const facets = [['year', 'Published Year'], ['genre', 'Genre'], ['language', 'Language']];
 const collator = new Intl.Collator(undefined, {numeric:true, sensitivity:'base'});
@@ -8,6 +10,8 @@ function normalizeLanguage(value) {
   const tag=String(value||'').trim().replaceAll('_','-');
   if (!tag || /^(?:und(?:-.*)?|unknown|not specified)$/i.test(tag)) return '';
   if (/^(?:id(?:-.*)?|in(?:-.*)?|ind|indonesian|bahasa indonesia)$/i.test(tag)) return 'id';
+  if (/^(?:en(?:-.*)?|eng|english)$/i.test(tag)) return 'en';
+  if (/^(?:zh-Hant(?:-.*)?|zh-TW|zh-HK|zh-MO)$/i.test(tag)) return 'zh-Hant';
   try { return Intl.getCanonicalLocales(tag)[0] || ''; } catch { return tag; }
 }
 
@@ -92,7 +96,10 @@ export function mountShelfControls({root = document.querySelector('#library')} =
   }
   function values(card,facet) {
     const str = facet==='genre' ? card.dataset.bookGenres : facet==='year' ? card.dataset.bookYear : card.dataset.bookLanguage;
-    if (facet==='language') return [normalizeLanguage(str)].filter(Boolean);
+    if (facet==='language') {
+      const supported=String(card.dataset.bookLanguages || '').split(';').map(normalizeLanguage).filter(Boolean);
+      return [...new Set(supported.length?supported:[normalizeLanguage(str)].filter(Boolean))];
+    }
     return String(str || '').split(facet==='genre'?';':'\u0000').map(x=>x.trim()).filter(x=>x && (facet!=='year'||/^\d{4}$/.test(x)));
   }
   function languageLabel(value) {
@@ -126,7 +133,7 @@ export function mountShelfControls({root = document.querySelector('#library')} =
       }
     }
     for (const [facet,select] of filters) {
-      const prev=select.value, unique=new Set();
+      const prev=select.value, unique=new Set(facet==='language'?primaryLanguages:[]);
       let missing=false;
       for(const card of cards) {
         const data=values(card,facet);
@@ -146,7 +153,7 @@ export function mountShelfControls({root = document.querySelector('#library')} =
   });
   setView(currentView);
   refresh();
-  observer.observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['data-book-title','data-book-language','data-book-year','data-book-genres']});
+  observer.observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['data-book-title','data-book-language','data-book-languages','data-book-year','data-book-genres']});
   const api={refresh,disconnect(){observer.disconnect();controls.remove();delete root.dataset.shelfView;for(const card of root.querySelectorAll(SELECTOR))card.hidden=Boolean(originals.get(card));delete root.__lhsShelfControls;}};
   root.__lhsShelfControls=api;
   return api;
