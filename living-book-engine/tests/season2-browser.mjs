@@ -4,7 +4,9 @@ import './shelf-spines-browser.mjs';
 import { chromium } from 'playwright';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
-import { stat } from 'node:fs/promises';
+import { stat, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { REGISTRY_NAME } from '../season2-registry.mjs';
 import { createReadStream } from 'node:fs';
 import { createServer } from 'node:http';
 import JSZip from 'jszip';
@@ -16,7 +18,7 @@ async function syntheticFixture() {
   zip.file('META-INF/container.xml', '<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="EPUB/book.opf"/></rootfiles></container>');
   const labels = ['Bab 1 — Satu', 'Bab 2 — Dua', 'Bab 3 — Tiga', 'Bab 4 — Empat', 'Bab 5 — Lima', 'Bab 6 — Enam', 'Epilog Act I'];
   const items = labels.map((_,i) => `<item id="c${i}" href="ch${i}.xhtml" media-type="application/xhtml+xml"/>`).join('');
-  zip.file('EPUB/book.opf', `<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/><manifest>${items}<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="im" href="tiny.png" media-type="image/png"/></manifest><spine>${labels.map((_,i)=>`<itemref idref="c${i}"/>`).join('')}</spine></package>`);
+  zip.file('EPUB/book.opf', `<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="bookid">urn:vod:s02:act1:multilingual:r6-v4.7</dc:identifier></metadata><manifest>${items}<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="im" href="tiny.png" media-type="image/png"/></manifest><spine>${labels.map((_,i)=>`<itemref idref="c${i}"/>`).join('')}</spine></package>`);
   zip.file('EPUB/nav.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>${labels.map((s,i)=>`<li><a href="ch${i}.xhtml">${s}</a></li>`).join('')}</ol></nav></body></html>`);
   zip.file('EPUB/tiny.png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZ0AAAAASUVORK5CYII=', 'base64'));
   labels.forEach((s,i) => zip.file(`EPUB/ch${i}.xhtml`, `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Synthetic</title></head><body><h1>${s}</h1><p>Sample only.</p>${'<img src="tiny.png" alt=""/>'.repeat(i===0?23:20)}</body></html>`));
@@ -24,6 +26,8 @@ async function syntheticFixture() {
 }
 const bytes = fixture ? undefined : await syntheticFixture();
 const fixtureSize = fixture ? (await stat(fixture)).size : 0;
+const hashBytes=fixture?await readFile(fixture):bytes;
+const md5=createHash('md5').update(hashBytes).digest('hex'),sha256=createHash('sha256').update(hashBytes).digest('hex');
 let fixtureServer;
 if (fixture) {
   fixtureServer = createServer((_req, res) => {
@@ -56,8 +60,8 @@ try {
   await page.route('https://www.googleapis.com/**', r => {
     if (r.request().url().includes('/about?')) return r.fulfill({ json: { user: { permissionId: accountId } } });
     if (r.request().url().includes('/files?')) return r.fulfill({ json: { files: failDiscovery ? [] : [{ id: 'mock-registry' }] } });
-    if (r.request().url().includes('/mock-registry?fields=')) return r.fulfill({ json: { id: 'mock-registry', name: 'LHS-VoiceOfDawn-S02-ActI-Private-Registry-v1.json', mimeType: 'application/json', trashed: false } });
-    if (r.request().url().includes('/mock-registry?')) return r.fulfill({ json: { schemaVersion: 1, bookId: 'voices-of-dawn-s02', edition: 'act1-id-v1', epubFileId: 'mock-season2-epub', pdfFileId: 'mock-season2-pdf', epubMd5: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } });
+    if (r.request().url().includes('/mock-registry?fields=')) return r.fulfill({ json: { id: 'mock-registry', name: REGISTRY_NAME, mimeType: 'application/json', trashed: false } });
+    if (r.request().url().includes('/mock-registry?')) return r.fulfill({ json: { schemaVersion: 1, bookId: 'voices-of-dawn-s02', edition: 'act1-multilingual-r6-v4.7', releaseStatus:'OWNER_APPROVED',stagingOnly:false,epubIdentifier:'urn:vod:s02:act1:multilingual:r6-v4.7',epubSha256:sha256, epubFileId: 'mock-season2-epub', pdfFileId: 'mock-season2-pdf', epubMd5: md5 } });
     if (r.request().url().includes('mock-season2-epub') && r.request().url().includes('alt=media')) {
       downloads++;
       if (fixtureServer) return r.fulfill({ status: 302, headers: {
@@ -66,7 +70,7 @@ try {
       }});
       return r.fulfill({ status: 200, contentType: 'application/epub+zip', body: bytes });
     }
-    if (r.request().url().includes('mock-season2-epub')) return denyAccess ? r.fulfill({ status: 403 }) : r.fulfill({ json: { id: 'mock-season2-epub', mimeType: 'application/epub+zip', md5Checksum: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } });
+    if (r.request().url().includes('mock-season2-epub')) return denyAccess ? r.fulfill({ status: 403 }) : r.fulfill({ json: { id: 'mock-season2-epub', mimeType: 'application/epub+zip', md5Checksum: md5,sha256Checksum:sha256 } });
     return r.fulfill({ status: 404, body: 'Not a configured mock.' });
   });
   await page.goto(process.env.LIVING_BOOK_URL || 'http://127.0.0.1:4173/');
@@ -96,8 +100,8 @@ try {
   await page.locator('#epubReader [data-epub-status]').waitFor({ state: 'hidden', timeout: 120000 });
   const select = page.locator('#epubReader [data-epub-toc]');
   const labels = await select.locator('option').allTextContents();
-  for (let i = 1; i <= 6; i++) assert.ok(labels.some(x => x.includes(`Bab ${i} —`)), `Missing Bab ${i}`);
-  assert.ok(labels.some(x => x.includes('Epilog Act I')));
+  if (!fixture) {for (let i = 1; i <= 6; i++) assert.ok(labels.some(x => x.includes(`Bab ${i} —`)), `Missing Bab ${i}`);assert.ok(labels.some(x => x.includes('Epilog Act I')));}
+  else assert.equal(labels.length,8);
   assert.equal(await page.locator('#epubReader .epub-music-controls').isVisible(), false);
   const frame = page.frameLocator('[data-epub-frame]');
   assert.equal(await frame.locator('img').count(), 143);
@@ -120,7 +124,7 @@ try {
     });
     assert.equal(decoded, 143, 'All genuine EPUB illustrations must decode');
   }
-  const option = await select.locator('option').evaluateAll((opts) => opts.find(o => o.textContent.includes('Bab 4 —'))?.value);
+  const option = await select.locator('option').evaluateAll((opts,real) => real ? opts.find(o=>o.textContent.includes('微光'))?.value : opts.find(o => o.textContent.includes('Bab 4 —'))?.value,Boolean(fixture));
   assert.ok(option); await select.selectOption(option);
   await page.waitForTimeout(500);
   assert.equal(await page.evaluate(() => localStorage.getItem('lhs.vod.music.chapterProgress.v1')), '4');
