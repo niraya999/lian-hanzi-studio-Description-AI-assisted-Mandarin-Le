@@ -21,7 +21,7 @@ async function syntheticFixture() {
   zip.file('EPUB/book.opf', `<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="bookid">urn:vod:s02:act1:multilingual:r6-v4.7</dc:identifier></metadata><manifest>${items}<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="im" href="tiny.png" media-type="image/png"/></manifest><spine>${labels.map((_,i)=>`<itemref idref="c${i}"/>`).join('')}</spine></package>`);
   zip.file('EPUB/nav.xhtml', `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol>${labels.map((s,i)=>`<li><a href="ch${i}.xhtml">${s}</a></li>`).join('')}</ol></nav></body></html>`);
   zip.file('EPUB/tiny.png', Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZ0AAAAASUVORK5CYII=', 'base64'));
-  labels.forEach((s,i) => zip.file(`EPUB/ch${i}.xhtml`, `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Synthetic</title></head><body><h1>${s}</h1><p>Sample only.</p>${'<img src="tiny.png" alt=""/>'.repeat(i===0?23:20)}</body></html>`));
+  labels.forEach((s,i) => zip.file(`EPUB/ch${i}.xhtml`, `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Synthetic</title><style>body:has(.r6-lang-en:checked) [data-lang]:not([data-lang=en]){display:none!important} body:has(.r6-lang-id:checked) [data-lang]:not([data-lang=id]){display:none!important} body:has(.r6-lang-zh:checked) [data-lang]:not([data-lang=zh]){display:none!important}</style></head><body><h1>${s}</h1>${i===0?'<div class="r6-languages"><input type="radio" name="r6-mode" class="r6-lang-en" value="en"/><input type="radio" name="r6-mode" class="r6-lang-id" value="id" checked="checked"/><input type="radio" name="r6-mode" class="r6-lang-zh" value="zh"/></div>':''}<p data-lang="en">Sample English.</p><p data-lang="id">Contoh Indonesia.</p><p data-lang="zh">範例。</p>${'<img src="tiny.png" alt=""/>'.repeat(i===0?23:20)}</body></html>`));
   return zip.generateAsync({ type: 'nodebuffer' });
 }
 const bytes = fixture ? undefined : await syntheticFixture();
@@ -96,8 +96,11 @@ try {
   await cover.evaluate(img => img.decode());
   assert.match(await cover.getAttribute('src'), /\/season2-cover\.jpg$/);
   assert.ok(await cover.evaluate(img => img.naturalWidth > 0));
+  await page.locator('#languageSelect').selectOption('id');
+  await page.getByLabel('Language',{exact:true}).selectOption('v:en');
   await page.locator('#epubBookCard-voices-of-dawn-s02').click();
   await page.locator('#epubReader [data-epub-status]').waitFor({ state: 'hidden', timeout: 120000 });
+  assert.equal(await page.locator('#languageSelect').inputValue(),'en','English shelf selection must override previous Indonesian Reader language');
   const select = page.locator('#epubReader [data-epub-toc]');
   const labels = await select.locator('option').allTextContents();
   if (!fixture) {for (let i = 1; i <= 6; i++) assert.ok(labels.some(x => x.includes(`Bab ${i} —`)), `Missing Bab ${i}`);assert.ok(labels.some(x => x.includes('Epilog Act I')));}
@@ -105,6 +108,14 @@ try {
   assert.equal(await page.locator('#epubReader .epub-music-controls').isVisible(), false);
   const frame = page.frameLocator('[data-epub-frame]');
   assert.equal(await frame.locator('img').count(), 143);
+  assert.equal(await frame.locator('.r6-languages input:checked').getAttribute('value'),'en');
+  assert.equal(await frame.locator('[data-lang=en]').first().isVisible(),true);
+  assert.equal(await frame.locator('[data-lang=id]').first().isVisible(),false);
+  await page.locator('#languageSelect').selectOption('id');
+  assert.equal(await frame.locator('[data-lang=id]').first().isVisible(),true);
+  // A Reader override is still respected until the next explicit shelf opening.
+  assert.equal(await frame.locator('[data-lang=en]').first().isVisible(),false);
+
   assert.equal(await frame.locator('meta[http-equiv="Content-Security-Policy"]').count(), 1);
   for (const width of [390, 412, 360, 320]) {
     await page.setViewportSize({width, height:844});
@@ -137,6 +148,9 @@ try {
   await page.locator('#epubBookCard-voices-of-dawn-s02').click();
   await page.locator('#epubReader [data-epub-status]').waitFor({ state: 'hidden', timeout: 120000 });
   assert.equal(downloads, 2, 'R6 opens only after a fresh authorized retrieval');
+  assert.equal(await page.locator('#languageSelect').inputValue(),'en');
+  assert.equal(await frame.locator('[data-lang=en]').first().isVisible(),true);
+  assert.equal(await frame.locator('[data-lang=id]').first().isVisible(),false);
   assert.equal(await select.inputValue(), option, 'Separate Season II reading position should resume');
   await page.locator('#epubReader [data-epub-back]').click();
   denyAccess = true;

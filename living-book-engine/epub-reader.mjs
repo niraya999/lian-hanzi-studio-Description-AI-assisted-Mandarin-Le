@@ -1,4 +1,4 @@
-import { bindR6Language } from './r6-language-sync.mjs?v=r6-release-1';
+import { bindR6Language, applyR6ShelfLanguage } from './r6-language-sync.mjs?v=r6-language-open-1';
 import { resolveLegacyAnchor, resolveLegacyBookmark } from './r6-legacy-anchors.mjs?v=r6-release-1';
 import { isPrivateSeasonBook, isAct2PrivateBook, resolveAct2Registry, lookupPrivateAct2Registry, verifyAct2Bytes } from './season2-act2.mjs?v=act2-art-1';
 import { chapterKey } from './chapter-experience.mjs?v=2';
@@ -251,7 +251,11 @@ function addShelfCard() {
     card.querySelector('.card-info strong').textContent = book.title;
     card.querySelector('.epub-card-status').id = cardId + '-status';
     if (!card.dataset.epubOpenBound) {
-      card.addEventListener('click', () => openReader(book));
+      card.addEventListener('click', () => {
+        if(isLoading) return;
+        if(book.id===season2Book.id) applyR6ShelfLanguage($('#languageSelect'), $('[data-shelf-facet="language"]')?.value, book.supportedLanguages);
+        openReader(book);
+      });
       card.dataset.epubOpenBound = 'true';
     }
   }
