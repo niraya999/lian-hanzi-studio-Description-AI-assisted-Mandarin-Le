@@ -1,0 +1,18 @@
+#writing .writing-tools{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center}
+#writing .writing-info{color:#bdc5d8;font-size:.86rem;line-height:1.5;margin:.45rem 0}
+#writing .writing-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}
+#writing .writing-card{padding:1rem;border:1px solid #515970;border-radius:14px;min-width:0;background:#191b24}
+#writing .writing-card h3{margin:0 0 .65rem;color:#f3ddaf}
+#writing #mandarinWritingText{box-sizing:border-box;width:100%;font-size:1.1rem;line-height:1.7}
+#writing .stroke-grid{position:relative;width:min(100%,320px);margin:1rem auto;aspect-ratio:1;border-radius:10px;border:1px solid #aa956d;background:linear-gradient(90deg,transparent 49.7%,#c8ac85 50%,transparent 50.3%),linear-gradient(transparent 49.7%,#c8ac85 50%,transparent 50.3%),#f7eedb;overflow:hidden;touch-action:none;user-select:none;box-sizing:border-box}
+#writing .stroke-grid svg{display:block;max-width:100%;touch-action:none}
+#writing .stroke-picker{display:flex;gap:.35rem;flex-wrap:wrap;margin:.65rem 0}
+#writing .stroke-picker button{font-size:1.2rem;min-width:44px;min-height:44px;padding:.35rem .6rem}
+#writing .stroke-picker button[aria-pressed="true"]{outline:2px solid #e5bd72;outline-offset:1px}
+#writing .writing-score{font-variant-numeric:tabular-nums;margin:.5rem 0;min-height:1.5em}
+#writing .writing-status{min-height:1.3em;overflow-wrap:anywhere;font-size:.92rem;color:#f5d6a0}
+#writing .writing-card input{width:100%;box-sizing:border-box;font-size:1rem;min-height:44px}
+#writing button:focus-visible{outline:2px solid #e5bd72;outline-offset:2px}
+#writing .writing-toolbar button{min-height:44px}
+@media(min-width:850px) {#writing .writing-layout{grid-template-columns:minmax(0,1fr) minmax(320px,.9fr);align-items:start}}
+#writing .stroke-grid.stroke-unavailable svg{visibility:hidden;pointer-events:none}
