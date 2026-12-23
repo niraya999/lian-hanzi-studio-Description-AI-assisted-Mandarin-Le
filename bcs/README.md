@@ -50,3 +50,6 @@ Screenshots were inspected in the browser session; they are not committed as ima
 - Google Drive OAuth, actual Drive browsing with a signed-in account, Music playback, Android hardware, and service worker upgrade behavior are **not yet verified end-to-end**.
 - The BCS module is a local-draft reconstruction, not the original application/backend. There is no cross-device project sync or TikTok scheduling/publishing.
 - Production acceptance requires explicit approval of these limitations and a post-deployment smoke test. Keep this PR in Draft until that decision.
+
+## Deity content catalog (member area)
+Existing Drive templates use the roles Character, Raw, Storyboard, Teaser, Music Video, Music, Lyrics, Caption, Knowledge Base and Source. Deity Library now traverses those containers read-only and renders real categorized asset cards. Empty sections are not presented as content; partial reads are explicitly marked. Character/Raw/Storyboard preferences drive previews; unconfirmed or missing artwork is never invented. Native Docs can be read through Drive text export, and media previews are user-triggered. Duplicate same-name folders remain distinct source collections. No Drive folder, file, sharing permission, local project draft or public-reference source is changed.

@@ -117,7 +117,7 @@ jobs:
           mkdir -p dist/vendor/audio
           cp vendor/audio/lamejs.iife.js vendor/audio/LGPL-3.0.txt dist/vendor/audio/
           mkdir -p dist/bcs
-          cp bcs/bcs-native.js bcs/deity-gallery.js dist/bcs/
+          cp bcs/bcs-native.js bcs/deity-assets.js bcs/deity-gallery.js dist/bcs/
           python3 scripts/stamp-build.py --html dist/index.html --commit "$SOURCE_SHA" --date "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           python3 - <<'PY'
           import os
