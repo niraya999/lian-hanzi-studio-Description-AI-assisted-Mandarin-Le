@@ -4,10 +4,11 @@ export function createSeason2Book(config = {}) { return Object.freeze({
   bookKey: 'voices-of-dawn-s02-act1-id-v1',
   fileId: typeof config.epubFileId === 'string' ? config.epubFileId.trim() : '',
   pdfFileId: typeof config.pdfFileId === 'string' ? config.pdfFileId.trim() : '',
-  title: '破曉之聲 II — Aftermath',
-  edition: 'SEASON II · ACT I · BAHASA INDONESIA',
+  title: 'Voice of Dawn II — Aftermath · Act I',
+  edition: 'SEASON II · ACT I · MULTILINGUAL',
   cover: 'assets/season2-cover.jpg',
   language: 'id-ID',
+  supportedLanguages: Object.freeze(['id','zh-Hant','en']),
   chapters: Object.freeze([
     { id: 'VOD-S02-CH01', title: '重複的印記' },
     { id: 'VOD-S02-CH02', title: '城門內外' },
