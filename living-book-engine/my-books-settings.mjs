@@ -1,6 +1,6 @@
 import { createDriveAuthorization } from './drive-auth.mjs';
-import { EPUB_BOOKS, publishedBooks } from './published-books.mjs?v=2';
-import { resolveSeason2Registry } from './season2-registry.mjs?v=3';
+import { EPUB_BOOKS, publishedBooks } from './published-books.mjs?v=r6-release-1';
+import { resolveSeason2Registry } from './season2-registry.mjs?v=r6-release-1';
 import { mountMyBooks } from './my-books.mjs?v=5';
 
 const settings = document.querySelector('#settings .studio-settings-grid');
@@ -35,7 +35,7 @@ if (settings) {
       if(!book)throw new Error('Unknown book.');
       if(book!==EPUB_BOOKS.season2)return book.fileId;
       let registryId='';
-      try{registryId=localStorage.getItem(JSON.stringify(['lhs.s02.privateRegistry',session.accountId]))||'';}catch{}
+      try{registryId=localStorage.getItem(JSON.stringify(['lhs.s02.r6PrivateRegistry',session.accountId]))||'';}catch{}
       return (await resolveSeason2Registry({session,registryId})).epubFileId;
     },
     musicLibrary:()=>window.lhsMusicForBooks,
