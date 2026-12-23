@@ -80,3 +80,18 @@ test('Kura cancellation and chatter do not interrupt another speech owner',()=>{
  assert.equal(f.cancels,1);
  assert.equal(settled,1);
 });
+test('Hanzi pronunciation prefers a known female Mandarin voice even when another voice is pinned, without changing the pin',()=>{
+ const femaleCN={name:'Microsoft Xiaoxiao',lang:'zh-CN',voiceURI:'xiaoxiao'};
+ const f=fixture([male,femaleCN,english],new Map([['lhs.mandarin.voice.v1','yunjhe|zh-TW']]));
+ f.api.speak('一',{owner:'hanzi-writing',preferFemale:true,wait:true,interrupt:true});
+ assert.equal(f.spoken[0].voice.voiceURI,'xiaoxiao');
+ assert.equal(f.state.get('lhs.mandarin.voice.v1'),'yunjhe|zh-TW');
+ f.end();f.api.speak('首頁',{owner:'kura-lou'});
+ assert.equal(f.spoken[1].voice.voiceURI,'yunjhe');
+});
+test('Hanzi pronunciation labels a device fallback and refuses non-Mandarin voices',()=>{
+ const notes=[];const f=fixture([male,english]);
+ f.api.speak('一',{owner:'hanzi-writing',preferFemale:true,wait:true,onVoiceFallback:s=>notes.push(s)});
+ assert.match(notes[0],/Female Mandarin voice not identified/);assert.equal(f.spoken[0].voice.voiceURI,'yunjhe');
+ const g=fixture([english,cantonese]);g.api.speak('一',{owner:'hanzi-writing',preferFemale:true,wait:true,onUnavailable:s=>notes.push(s)});g.timeout();assert.equal(g.spoken.length,0);assert.match(notes.at(-1),/Mandarin tidak tersedia/);
+});

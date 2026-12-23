@@ -1,4 +1,4 @@
-import {bindStudio,dictionarySearch} from './studio.mjs?v=2';
+import {bindStudio,dictionarySearch} from './studio.mjs?v=3';
 import {bindInput,bindDrawingPad} from './input.mjs?v=3';
 const HAN=/\p{Script=Han}/u;
 export function extractCharacters(text,limit=24){return [...new Set(Array.from(String(text)).filter(c=>HAN.test(c)))].slice(0,limit);}
@@ -56,7 +56,7 @@ export function bindWriting(root,options={}){
  for(const char of chars){const entries=dictionarySearch(raw,char).filter(r=>r.traditional===char||r.simplified===char);const card=document.createElement('button');card.type='button';card.className='practice-candidate';card.setAttribute('aria-pressed','false');const add=(tag,cls,value)=>{const item=document.createElement(tag);item.className=cls;item.textContent=value;card.append(item);return item;};add('span','practice-hanzi',char).lang='zh';add('span','studio-pinyin',[...new Set(entries.map(e=>e.pinyin))].join(' · ')||'Pinyin unavailable');add('span','practice-meaning','ID: '+practiceIndonesianMeaning(char));add('span','practice-meaning','EN: '+(entries.map(e=>e.english).join(' | ')||'Meaning unavailable'));card.onclick=()=>{if(!isCurrent())return;drawnSelection=char;for(const b of candidateList.children)b.setAttribute('aria-pressed',String(b===card));selectedActions.hidden=false;};candidateList.append(card);}
  }});
  el('practiceSelectedStroke').onclick=()=>{if(drawnSelection){input.value=drawnSelection;load(drawnSelection);}};
- el('practiceSelectedVoice').onclick=()=>{if(drawnSelection)voice()?.speak?.(drawnSelection,{owner:voiceOwner,interrupt:true,wait:true});};
+ el('practiceSelectedVoice').onclick=()=>{if(drawnSelection)voice()?.speak?.(drawnSelection,{owner:voiceOwner,interrupt:true,wait:true,preferFemale:true,onUnavailable:message=>el('practiceDrawStatus').textContent=message,onVoiceFallback:message=>el('practiceDrawStatus').textContent=message});};
 
  el('studioTabpractice').addEventListener('click',()=>practiceMode('free'));
  const clean=()=>{pad.erase();practiceMode('free');voice()?.cancel?.(voiceOwner);cancel();text.value='';input.value='';list=[];selected='';data=null;epoch++;busy=false;picker.replaceChildren();current.textContent='';score.textContent='';report('Choose Hanzi to start.');online.hidden=true;controls(false);stage.classList.add('stroke-unavailable');};
