@@ -62,3 +62,5 @@
 #writing #studioLanguages label{margin:0}
 #writing #studioTranslate{min-height:44px;width:100%;background:#654b2b;color:#fff0ca;border:1px solid #d7a960}
 #writing #studioPanelpractice{justify-self:stretch}
+
+#writing .studio-mode-tabs{position:static;inset:auto;z-index:auto;width:100%;box-sizing:border-box;background:transparent;border:0;padding:0;transform:none}
