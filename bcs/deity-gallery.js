@@ -1,6 +1,7 @@
 (()=>{
 const host=document.getElementById('bcsRoot'),drive=window.lhsBcsDrive;
-if(!host||!drive)return;
+const assets=window.lhsDeityAssets;
+if(!host||!drive||!assets)return;
 const ROOT='16E4O7n0oVTVOXqXg4ff_Vz6TxK-qdJv1',FOLDER='application/vnd.google-apps.folder';
 const gallery=document.createElement('section');gallery.id='bcsGallery';host.before(gallery);host.hidden=true;
 const workspace=document.createElement('div');workspace.id='deityWorkspace';gallery.before(workspace);
@@ -13,12 +14,12 @@ style.textContent+=`
 .dg-mudra-actions{display:flex;flex-wrap:wrap;gap:8px}.dg-mudra-dialog .dg-action{display:inline-block;border-radius:8px;background:#303c51;color:#fff;border:1px solid #687383;padding:9px 12px;text-decoration:none}
 #bcsGallery a.dg-action{text-decoration:none;flex-shrink:0}#bcsGallery .dg-row{flex-wrap:wrap}#bcsGallery .dg-reference{border:1px solid #535b68;border-radius:12px;padding:14px}#bcsGallery .dg-reference-figure{margin:10px 0}#bcsGallery .dg-reference-figure img{max-width:min(100%,430px)}#bcsGallery .dg-reference figcaption{color:#bbbfd0;font-size:.82rem}
 `;
-let folder=null,files=[],urls=[],generation=0,mode='gallery',search='';
+let folder=null,files=[],urls=[],generation=0,mode='gallery',search='',assetObserver=null;
 const el=(tag,cls,txt)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(txt!==undefined)x.textContent=txt;return x};
-function clearUrls(){urls.forEach(x=>URL.revokeObjectURL(x));urls=[]}
+function clearUrls(){assetObserver?.disconnect();urls.forEach(x=>URL.revokeObjectURL(x));urls=[]}
 function button(label,fn){const b=el('button','dg-action',label);b.type='button';b.onclick=fn;return b}
 const librarySwitch=button('Deity Library',()=>showGallery()),projectsSwitch=button('Projects',()=>showEditor()),newDraft=button('＋ New draft',()=>{if(window.lhsDeityDrafts?.open())showEditor()});
-workspace.append(el('h2','','Deity Studio'),el('p','','Browse Drive assets and manage BCS drafts in one place.'),librarySwitch,projectsSwitch,newDraft);
+workspace.append(el('h2','','Deity Studio'),el('p','','Artwork, knowledge, music and creative projects in one library.'),librarySwitch,projectsSwitch,newDraft);
 function updateWorkspace(){
  const editing=mode==='editor';librarySwitch.setAttribute('aria-pressed',String(!editing));projectsSwitch.setAttribute('aria-pressed',String(editing));newDraft.hidden=editing;
 }
@@ -140,7 +141,7 @@ function chooseMudraTarget(id){
  const catalogOptions=(folders=[])=>catalog.filter(r=>!folders.some(f=>recordForName(f.name)?.id===r.id)).map(r=>({kind:'catalog',id:r.id,name:r.name}));
  options(local,projectOptions());options(sources,catalogOptions());
  let seq=0;
- const nonDeity=new Set(['app data','music albums','dharma knowledge','testing']);
+ 
  async function listDeities(){
   const n=++seq;
   options(remote,[]);options(local,projectOptions());options(sources,catalogOptions());
@@ -149,7 +150,7 @@ function chooseMudraTarget(id){
   try{
    const all=await drive.list(ROOT);
    if(n!==seq||!dialog.open)return;
-   const folders=all.filter(f=>f.mimeType===FOLDER&&!nonDeity.has(f.name.trim().toLowerCase()));
+   const folders=assets.orderedDeityFolders(all);
    const old=select.value,previous=targets.get(old);
    options(local,projectOptions(folders));
    options(remote,folders.map(f=>({kind:'drive',id:f.id,name:f.name})));options(sources,catalogOptions(folders));
@@ -189,17 +190,13 @@ function chooseMudraTarget(id){
 
 function status(message,action){gallery.replaceChildren(top('Deity Library'));gallery.append(el('p','',message));if(action)gallery.append(button(action.label,action.run));mountMudras()}
 async function findArtwork(id,depth=0,visited=new Set()){
-  if(visited.has(id))return null;
-  visited.add(id);
-  const children=await drive.list(id);
-  const images=children.filter(f=>f.mimeType?.startsWith('image/'));
-  const preferred=images.find(f=>/cover|thumb|poster|front|artwork/i.test(f.name||''));
-  if(preferred||images.length)return preferred||images[0];
-  if(depth>=2)return null;
-  for(const sub of children.filter(f=>f.mimeType===FOLDER).slice(0,12)){
-    try{const found=await findArtwork(sub.id,depth+1,visited);if(found)return found}catch{}
-  }
-  return null;
+ if(visited.has(id))return null;visited.add(id);
+ const children=await drive.list(id),direct=assets.coverCandidates(children);if(direct)return direct;
+ if(depth>=2)return null;
+ const priority=['character','raw','storyboard'];
+ const folders=children.filter(f=>f.mimeType===FOLDER),visual=folders.filter(f=>priority.includes(assets.roleOfFolder(f.name))).sort((a,b)=>priority.indexOf(assets.roleOfFolder(a.name))-priority.indexOf(assets.roleOfFolder(b.name)));
+ for(const sub of (visual.length?visual:folders.filter(f=>!assets.roleOfFolder(f.name))).slice(0,8)){try{const found=await findArtwork(sub.id,depth+1,visited);if(found)return found}catch{}}
+ return null;
 }
 const CACHE_NAME='lhs-bcs-thumbnails-v1',CACHE_LIMIT=150,CACHE_AGE=7*24*60*60*1000;
 let accountKey='',accountPromise=null;
@@ -243,26 +240,23 @@ async function shrink(blob){
     return await new Promise(resolve=>canvas.toBlob(b=>resolve(b||blob),'image/webp',.78));
   }catch{return blob}
 }
+async function fileThumbnail(first,container,seq){
+ try{
+  if(!first||seq!==generation||!container.isConnected)return;
+  const scope=await accountScope();if(seq!==generation||!container.isConnected)return;
+  const key=scope?new URL('/__bcs_thumb__/'+scope+'/'+encodeURIComponent(first.id)+'/'+encodeURIComponent(first.modifiedTime||'unknown'),location.origin).href:null;
+  let blob=key?await cacheGet(key).catch(()=>null):null;
+  if(!blob){blob=await drive.blob(first.id);if(!blob.type.startsWith('image/'))throw Error('Not an image');blob=await shrink(blob);if(key&&seq===generation)cachePut(key,blob).catch(()=>{});}
+  if(seq!==generation||!container.isConnected)return;
+  const url=URL.createObjectURL(blob),img=el('img');img.alt=first.name||'Deity artwork';
+  img.onload=()=>{if(seq===generation&&container.isConnected){urls.push(url);container.replaceChildren(img)}else URL.revokeObjectURL(url)};
+  img.onerror=()=>{URL.revokeObjectURL(url);container.title='Image preview could not be decoded'};
+  img.src=url;
+ }catch{if(seq===generation&&container.isConnected)container.title='Artwork preview unavailable';}
+}
 async function cover(id,container,seq){
-  try{
-    const first=await findArtwork(id);
-    if(seq!==generation||!container.isConnected)return;
-    if(!first){container.title='No image found in this folder or its first two subfolder levels';return}
-    const scope=await accountScope();
-    const key=scope?new URL('/__bcs_thumb__/'+scope+'/'+encodeURIComponent(first.id)+'/'+encodeURIComponent(first.modifiedTime||'unknown'),location.origin).href:null;
-    let blob=key?await cacheGet(key).catch(()=>null):null;
-    if(!blob){
-      blob=await drive.blob(first.id);
-      if(!blob.type.startsWith('image/'))throw Error('Not an image');
-      blob=await shrink(blob);
-      if(key)cachePut(key,blob).catch(()=>{});
-    }
-    if(seq!==generation||!container.isConnected)return;
-    const url=URL.createObjectURL(blob);
-    const img=el('img');img.alt='Folder artwork';img.onload=()=>{if(seq===generation&&container.isConnected){urls.push(url);container.replaceChildren(img)}else URL.revokeObjectURL(url)};
-    img.onerror=()=>{URL.revokeObjectURL(url);container.title='Image preview could not be decoded'};
-    img.src=url;
-  }catch(e){if(seq===generation&&container.isConnected)container.title='Thumbnail unavailable: '+(e?.message||'Drive error')}
+ try{const first=await findArtwork(id);if(!first){if(seq===generation&&container.isConnected)container.title='No artwork available';return;}await fileThumbnail(first,container,seq);}
+ catch{if(seq===generation&&container.isConnected)container.title='Artwork preview unavailable';}
 }
 async function showGallery(preferred,fromPublic=''){
  const record=recordForId(typeof preferred==='string'?preferred:null);
@@ -272,16 +266,15 @@ async function showGallery(preferred,fromPublic=''){
   if(record){openReference(record,true);return;}
   renderGallery('Sign in with Google to also see your private Drive media.',{label:'Go to LHS sign-in',run:()=>drive.focusSignIn()});return;
  }
- status('Loading deity folders…');
+ status('Loading Deity Library…');
  try{
   const all=await drive.list(ROOT);if(seq!==generation)return;
-  const excluded=new Set(['app data','music albums','dharma knowledge','testing']);
-  files=all.filter(x=>x.mimeType===FOLDER&&!excluded.has(x.name.trim().toLowerCase()));
+  files=assets.orderedDeityFolders(all);
   if(fromPublic){
    const exact=files.filter(f=>tidyName(f.name)===tidyName(fromPublic));
    if(exact.length===1){openFolder(exact[0]);return;}
    search=fromPublic;
-   renderGallery(exact.length?'More than one entry matches. Choose a folder.':'Exact folder not available to this Google account.');
+   renderGallery(exact.length?'More than one entry matches. Choose a collection.':'Exact deity is not available to this Google account.');
    return;
   }
   if(record){
@@ -293,7 +286,7 @@ async function showGallery(preferred,fromPublic=''){
  }catch(e){if(seq===generation){
   if(record){openReference(record,true);return;}
   if(!drive.connected())showGallery();
-  else renderGallery('Could not load Drive folders: '+e.message,{label:'Retry loading folders',run:()=>showGallery()});
+  else renderGallery('Could not load Deity Library: '+e.message,{label:'Retry library',run:()=>showGallery()});
  }}
 }
 function renderGallery(message,action){
@@ -311,7 +304,7 @@ function renderGallery(message,action){
   for(const {f,r} of entries.filter(({f,r})=>[f?.name,r?.name,...(r?.aliases??[])].some(n=>tidyName(n).includes(query)))){
    const name=f?.name??r.name,card=el('button','dg-card'),thumb=el('span','dg-cover','🪷');
    card.setAttribute('aria-label',name);thumb.setAttribute('aria-hidden','true');
-   card.append(thumb,el('span','dg-label',name));card.onclick=()=>f?openFolder(f):openReference(r);grid.append(card);
+   card.append(thumb,el('span','dg-label',name));if(f?.collectionCount>1)card.append(el('span','dg-collection','Collection '+f.collectionNumber+' / '+f.collectionCount));card.onclick=()=>f?openFolder(f):openReference(r);grid.append(card);
    if(f){thumb.dataset.folder=f.id;if(observer)observer.observe(thumb);else if(grid.children.length<=12)cover(f.id,thumb,seq);}
   }
  };
@@ -319,15 +312,113 @@ function renderGallery(message,action){
 }
 async function openFolder(f,preferred=null){
  requestedRecord=preferred;mode='folder';folder=f;const seq=++generation;clearUrls();
- gallery.replaceChildren(top(f.name,true),el('p','','Loading files…'));
- try{const items=await drive.list(f.id);if(seq===generation)renderFolder(f,items);}
- catch(e){if(seq===generation){renderFolder(f,[]);gallery.append(el('p','','Could not read Drive media: '+e.message));}}
-}
-function category(f){const m=f.mimeType||'';if(m===FOLDER)return'Folders';if(m.startsWith('image/'))return'Images';if(m.startsWith('video/'))return'Videos';if(m.startsWith('audio/'))return'Audio';if(m.startsWith('text/')||m.includes('document')||m==='application/pdf')return'Text & documents';return'Other files'}
-function renderFolder(f,items){gallery.replaceChildren(top(f.name,true),folderDraft(f));
+ gallery.replaceChildren(top(f.name,true),el('p','','Loading artwork, knowledge and media…'));
  const record=recordForName(f.name);if(record)gallery.append(renderReference(record));
- mountMudras({kind:'drive',id:f.id,catalogId:record?.id});for(const type of ['Folders','Images','Videos','Text & documents','Audio','Other files']){const group=items.filter(x=>category(x)===type);if(!group.length)continue;const section=el('section','dg-section');section.append(el('h3','',type+' ('+group.length+')'));for(const item of group){const row=el('div','dg-row');const b=el('button','',item.name);b.onclick=()=>item.mimeType===FOLDER?openFolder(item):preview(item,f,items);row.append(el('span','',type==='Folders'?'📁':type==='Images'?'🖼️':type==='Videos'?'🎬':type==='Audio'?'🎵':'📄'),b);section.append(row)}gallery.append(section)}if(!items.length)gallery.append(el('p','','No Drive media in this folder.'))}
-async function preview(item,parent,items){const seq=++generation;clearUrls();gallery.replaceChildren(top(item.name,true));gallery.append(button('← Back to '+parent.name,()=>{++generation;clearUrls();renderFolder(parent,items)}));const target=el('div','dg-section','Loading preview…');gallery.append(target);try{const m=item.mimeType||'';if(m.startsWith('image/')||m.startsWith('video/')||m.startsWith('audio/')||m.startsWith('text/')){const blob=await drive.blob(item.id);if(seq!==generation)return;target.replaceChildren();if(m.startsWith('text/')){const contents=await blob.text();if(seq!==generation)return;const pre=el('pre','',contents.slice(0,100000));pre.style.whiteSpace='pre-wrap';pre.style.overflowWrap='anywhere';target.append(pre)}else{const url=URL.createObjectURL(blob);urls.push(url);const media=el(m.startsWith('image/')?'img':m.startsWith('video/')?'video':'audio',m.startsWith('image/')?'dg-preview':'dg-video');media.src=url;if(media.tagName!=='IMG')media.controls=true;media.alt=item.name;target.append(media)}}else{target.textContent='This file opens in Google Drive.';target.append(button('Open in Drive',()=>window.open('https://drive.google.com/file/d/'+encodeURIComponent(item.id)+'/view','_blank','noopener,noreferrer')))}}catch(e){if(seq===generation)target.textContent='Preview unavailable: '+e.message}}
+ try{
+  const model=await assets.collect(f,drive,{alive:()=>seq===generation&&drive.connected()});
+  if(seq!==generation||model.cancelled)return;
+  renderDeity(f,model);
+ }catch{if(seq===generation){gallery.replaceChildren(top(f.name,true),el('p','','Could not load this deity.'));if(record)gallery.append(renderReference(record));gallery.append(button('Retry',()=>openFolder(f,preferred)));}}
+}
+const roleTabs=[
+ {id:'all',label:'Overview',roles:assets.roles.map(r=>r.id)},
+ {id:'visual',label:'Artwork',roles:['character','raw','storyboard']},
+ {id:'film',label:'Video',roles:['teaser','music-video']},
+ {id:'sound',label:'Music & lyrics',roles:['music','lyrics']},
+ {id:'learning',label:'Knowledge & sources',roles:['knowledge','source','map','caption','other']}
+];
+function assetCard(item,role,parent,model,seq){
+ const type=item.mimeType||'',card=el('button','dg-asset-card'),visual=el('span','dg-asset-visual',role.icon),body=el('span','dg-asset-body');
+ const title=el('strong','',item.name);body.append(title);
+ const label=type.startsWith('image/')?'Image':type.startsWith('video/')?'Watch video':type.startsWith('audio/')?'Play audio':type==='application/vnd.google-apps.document'?'Read document':type==='application/vnd.google-apps.presentation'?'Open content map':type==='application/pdf'?'PDF':type.startsWith('text/')?'Read text':'Open file';
+ body.append(el('small','',label));if(item.path?.length>1)body.append(el('small','dg-asset-location',item.path.slice(1).join(' / ')));
+ card.type='button';card.setAttribute('aria-label',item.name);visual.setAttribute('aria-hidden','true');card.append(visual,body);card.onclick=()=>preview(item,parent,model);
+ if(type.startsWith('image/'))observeAsset(visual,item,seq);
+ return card;
+}
+function observeAsset(node,item,seq){
+ if('IntersectionObserver'in window){
+  if(!assetObserver)assetObserver=new IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){assetObserver?.unobserve(e.target);const info=e.target.__assetThumb;if(info&&info.seq===generation)void fileThumbnail(info.item,e.target,info.seq)}},{rootMargin:'100px'});
+  node.__assetThumb={item,seq};assetObserver.observe(node);
+ }else void fileThumbnail(item,node,seq);
+}
+function renderDeity(f,model,tabId='all'){
+ const seq=generation;assetObserver?.disconnect();assetObserver=null;gallery.replaceChildren(top(f.name,true));
+ const hero=el('div','dg-record-hero'),art=el('div','dg-record-art','🪷'),meta=el('div','dg-record-meta');
+ const image=assets.preferredArtwork(model.groups);art.setAttribute('aria-label',image?'Deity artwork':'No artwork available');
+ if(image){observeAsset(art,image,seq);art.onclick=()=>preview(image,f,model);art.setAttribute('role','button');art.tabIndex=0;art.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();preview(image,f,model);}};}
+ meta.append(el('span','dg-record-kicker','PRIVATE DEITY COLLECTION'),el('h3','',f.name));
+ if(f.collectionCount>1)meta.append(el('p','','Collection '+f.collectionNumber+' of '+f.collectionCount+' · separate source'));
+ const stats=el('div','dg-record-stats'),count=(ids)=>ids.reduce((n,k)=>n+(model.groups[k]?.length||0),0);
+ for(const [value,label] of [[model.total,'Assets'],[count(['character','raw','storyboard']),'Artwork'],[count(['teaser','music-video','music']),'Media'],[count(['knowledge','source','lyrics','caption','map','other']),'Documents']]){
+  const stat=el('span','dg-stat');stat.append(el('strong','',String(value)),el('small','',label));stats.append(stat);
+ }
+ meta.append(stats,folderDraft(f));if(!image)meta.append(el('p','dg-muted','No character artwork was found in this collection.'));hero.append(art,meta);gallery.append(hero);
+ const record=recordForName(f.name);if(record)gallery.append(renderReference(record));mountMudras({kind:'drive',id:f.id,catalogId:record?.id});
+ if(model.issues.length||model.truncated){const notice=el('p','dg-notice',model.rootError?'Could not read this collection.':(model.issues.length?model.issues.length+' asset group(s) unavailable. ':'')+(model.truncated?'Showing a bounded catalog; some assets may remain.':''));notice.setAttribute('role','status');gallery.append(notice,button('Retry',()=>openFolder(f,requestedRecord)));}
+ if(!model.total){gallery.append(el('p','dg-empty',model.issues.length?'No assets could be loaded yet.':'No files have been added to this collection yet.'));return;}
+ const tabs=el('div','dg-record-tabs'),content=el('div','dg-record-content');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Deity content');
+ function setTab(id){
+  tabId=id;content.replaceChildren();for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.section===id));const selection=roleTabs.find(t=>t.id===id)||roleTabs[0];
+  for(const role of assets.roles.filter(r=>selection.roles.includes(r.id))){
+   const items=model.groups[role.id]||[];if(!items.length)continue;
+   const section=el('section','dg-content-section');section.append(el('h3','',role.label+' · '+items.length));const grid=el('div','dg-asset-grid');items.forEach(item=>grid.append(assetCard(item,role,f,model,seq)));section.append(grid);content.append(section);
+  }
+  if(!content.children.length)content.append(el('p','dg-empty','No assets in this category.'));
+ }
+ for(const t of roleTabs){const b=button(t.label,()=>setTab(t.id));b.dataset.section=t.id;if(t.id!=='all'&&!count(t.roles))b.disabled=true;tabs.append(b);}
+ gallery.append(tabs,content);setTab(tabId);
+}
+async function preview(item,parent,model){
+ const seq=++generation;assetObserver?.disconnect();assetObserver=null;clearUrls();gallery.replaceChildren(top(item.name,true));
+ gallery.append(button('← Back to '+parent.name,()=>{++generation;clearUrls();renderDeity(parent,model);}));
+ const target=el('div','dg-section dg-asset-preview','Loading preview…');gallery.append(target);
+ try{
+  const m=item.mimeType||'';
+  if(m==='application/vnd.google-apps.document'&&drive.exportText){
+   const contents=await drive.exportText(item.id);if(seq!==generation)return;target.replaceChildren();const article=el('article','dg-document-text',String(contents).slice(0,100000));target.append(article);const a=sourceLink('Open original document','https://docs.google.com/document/d/'+encodeURIComponent(item.id)+'/edit');if(a)target.append(a);
+  }else if(m.startsWith('image/')||m.startsWith('video/')||m.startsWith('audio/')||m.startsWith('text/')){
+   const blob=await drive.blob(item.id);if(seq!==generation)return;target.replaceChildren();
+   if(m.startsWith('text/')){const contents=await blob.text();if(seq!==generation)return;target.append(el('article','dg-document-text',contents.slice(0,100000)));}
+   else{const url=URL.createObjectURL(blob);urls.push(url);const media=el(m.startsWith('image/')?'img':m.startsWith('video/')?'video':'audio',m.startsWith('image/')?'dg-preview':'dg-video');media.src=url;if(media.tagName!=='IMG')media.controls=true;media.alt=item.name;target.append(media);}
+  }else{target.replaceChildren(el('p','','Open the original asset in Google Drive.'));const a=sourceLink('Open in Drive','https://drive.google.com/file/d/'+encodeURIComponent(item.id)+'/view');if(a)target.append(a);}
+ }catch{if(seq===generation){target.replaceChildren(el('p','','Preview unavailable. Open the original file in Google Drive.'));const a=sourceLink('Open in Drive','https://drive.google.com/file/d/'+encodeURIComponent(item.id)+'/view');if(a)target.append(a);}}
+}
+style.textContent+=`
+#bcsGallery{max-width:1180px;margin-inline:auto;padding:12px 14px 100px}
+#bcsGallery .dg-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:12px;margin-top:12px}
+#bcsGallery .dg-card{margin:0;min-width:0;background:#20232d;border-color:#574e42}
+#bcsGallery .dg-collection{display:block;padding:0 10px 8px;color:#a9acbd;font-size:.72rem}
+#bcsGallery .dg-record-hero{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:center;border:1px solid #6d5944;border-radius:20px;padding:16px;background:radial-gradient(ellipse at top left,#443024,#20232d 68%);margin:0 0 16px}
+#bcsGallery .dg-record-art{display:grid;place-items:center;border-radius:14px;background:#2d3441;min-height:180px;aspect-ratio:4/3;font-size:54px;overflow:hidden;color:#c7a16e}
+#bcsGallery .dg-record-art img{width:100%;height:100%;object-fit:contain}
+#bcsGallery .dg-record-meta{min-width:0}
+#bcsGallery .dg-record-meta h3{font-size:clamp(1.15rem,3vw,1.75rem);margin:.2rem 0 .9rem;overflow-wrap:anywhere;color:#f4dfb6}
+#bcsGallery .dg-record-kicker{font-size:11px;color:#d7b783;letter-spacing:.14em}
+#bcsGallery .dg-record-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px}
+#bcsGallery .dg-stat{background:#181a23;border:1px solid #55505a;border-radius:9px;padding:10px;display:grid;gap:4px}
+#bcsGallery .dg-stat strong{font-size:1.25rem;color:#f4dfb6}
+#bcsGallery .dg-stat small{font-size:.77rem;color:#b9bdc9}
+#bcsGallery .dg-record-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
+#bcsGallery .dg-record-tabs button{margin:0;min-height:44px}
+#bcsGallery .dg-record-tabs button[aria-pressed=true]{border-color:#ddbd7f;background:#674d32;color:#fff2d4}
+#bcsGallery .dg-record-tabs button:disabled{opacity:.5;cursor:default}
+#bcsGallery .dg-content-section{margin:0 0 16px;padding:12px;border:1px solid #414651;background:#1b1e28;box-shadow:none}
+#bcsGallery .dg-content-section h3{margin:0 0 10px;color:#ead6b0}
+#bcsGallery .dg-asset-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr));gap:10px}
+#bcsGallery .dg-asset-card{display:grid;grid-template-rows:auto 1fr;text-align:left;margin:0;padding:0;overflow:hidden;background:#272b37;border:1px solid #515563;min-width:0;color:#f1f2f5}
+#bcsGallery .dg-asset-visual{display:grid;place-items:center;min-height:82px;aspect-ratio:16/10;background:#323746;color:#dcb97d;font-size:30px}
+#bcsGallery .dg-asset-visual img{width:100%;height:100%;object-fit:cover}
+#bcsGallery .dg-asset-body{padding:10px;display:grid;gap:4px;overflow-wrap:anywhere}
+#bcsGallery .dg-asset-body strong{font-size:.9rem;line-height:1.35}
+#bcsGallery .dg-asset-body small{font-size:.76rem;color:#c6cbd9}
+#bcsGallery .dg-asset-location{font-size:.7rem!important;color:#9b9fad!important}
+#bcsGallery .dg-document-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85;background:#191c25;border:1px solid #3f4754;border-radius:12px;padding:clamp(12px,3vw,24px);margin:12px 0;color:#e9e6e1}
+#bcsGallery .dg-notice,#bcsGallery .dg-empty{background:#252734;border:1px solid #555563;border-radius:12px;padding:12px;color:#c7cad4}
+#bcsGallery .dg-muted{color:#b9bdc9;font-size:.86rem}
+#bcsGallery button:focus-visible,#bcsGallery [tabindex]:focus-visible{outline:2px solid #efd08c;outline-offset:2px}
+@media(min-width:700px){#bcsGallery .dg-record-hero{grid-template-columns:minmax(0,.58fr) minmax(0,1fr)}#bcsGallery .dg-record-stats{grid-template-columns:repeat(4,minmax(0,1fr))}#bcsGallery .dg-grid{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}}
+`;
 const nav=document.querySelector('nav [data-tab="bcs"]');nav?.addEventListener('click',()=>showGallery());
 const params=new URLSearchParams(location.search),pendingId=params.get('linkMudra'),catalogRoute=params.get('deity');
 if(catalogRoute!==null){window.showTab?.('bcs');showGallery(catalogRoute);}else showGallery();

@@ -2,6 +2,8 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { runMusicTabSmoke } = require('./music-tab-browser-smoke.cjs');
+const {execFileSync}=require('node:child_process');
+execFileSync(process.execPath,['--test','scripts/deity-assets.test.cjs'],{stdio:'inherit'});
 (async () => {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.LHS_CHROMIUM_PATH || undefined, args: ['--no-sandbox'] });
   const diagnostics = { pageErrors: [], consoleErrors: [], failedRequests: [], navigations: [] };
@@ -140,26 +142,42 @@ const { runMusicTabSmoke } = require('./music-tab-browser-smoke.cjs');
     assert.equal(afterRefresh, beforeRefresh, 'Thumbnail cache should avoid repeat Drive blob download');
     // Simulate OAuth success notification: gallery must refresh without a manual click.
     await desktop.evaluate(() => {
-      window.lhsBcsDrive.list = async id => id === '16E4O7n0oVTVOXqXg4ff_Vz6TxK-qdJv1'
-        ? [{id:'tara',name:'Green Tara',mimeType:'application/vnd.google-apps.folder'},{id:'maitreya',name:'Maitreya',mimeType:'application/vnd.google-apps.folder'}]
-        : id === 'tara' ? [
-          {id:'image1',name:'cover.png',mimeType:'image/png'},
-          {id:'video1',name:'teaser.mp4',mimeType:'video/mp4'},
-          {id:'text1',name:'notes.txt',mimeType:'text/plain'},
-          {id:'nested',name:'Research',mimeType:'application/vnd.google-apps.folder'}
-        ] : id === 'nested' ? [{id:'note2',name:'detail.txt',mimeType:'text/plain'}] : [];
+      const F='application/vnd.google-apps.folder',D='application/vnd.google-apps.document';
+      const map={
+        root:[{id:'tara',name:'Green Tara',mimeType:F},{id:'maitreya',name:'Maitreya',mimeType:F}],
+        tara:[{id:'character',name:'Character',mimeType:F},{id:'knowledge',name:'Knowledge Base',mimeType:F},{id:'source1',name:'Source',mimeType:F},{id:'source2',name:'Source',mimeType:F},{id:'teaser',name:'Teaser',mimeType:F},{id:'music',name:'Music',mimeType:F},{id:'lyrics',name:'Lyrics',mimeType:F},{id:'empty',name:'Music Video',mimeType:F}],
+        character:[{id:'image1',name:'cover.png',mimeType:'image/png'}],
+        knowledge:[{id:'kb1',name:'Dharma knowledge',mimeType:D}],
+        source1:[{id:'text1',name:'notes.txt',mimeType:'text/plain'}],
+        source2:[{id:'nested',name:'Reference material',mimeType:F}],
+        nested:[{id:'note2',name:'detail.txt',mimeType:'text/plain'}],
+        teaser:[{id:'video1',name:'teaser.mp4',mimeType:'video/mp4'}],
+        music:[{id:'music1',name:'chant.mp3',mimeType:'audio/mpeg'}],
+        lyrics:[{id:'lyrics1',name:'Green Tara lyrics',mimeType:D}],empty:[]
+      };
+      window.lhsBcsDrive.list=async id=>map[id==='16E4O7n0oVTVOXqXg4ff_Vz6TxK-qdJv1'?'root':id]||[];
+      window.lhsBcsDrive.exportText=async id=>id==='kb1'?'Synthetic Dharma knowledge text':'Synthetic lyrics';
       window.dispatchEvent(new Event('lhs-drive-connected'));
     });
     await desktop.getByRole('button', { name: 'Maitreya' }).waitFor();
     await desktop.getByRole('button', { name: 'Green Tara' }).click();
-    for (const heading of ['Images (1)','Videos (1)','Text & documents (1)','Folders (1)']) {
-      await desktop.locator('#bcsGallery').getByRole('heading', { name: heading }).waitFor();
+    for (const heading of ['Character artwork · 1','Teaser · 1','Music · 1','Lyrics · 1','Dharma knowledge · 1','Sources & references · 2']) {
+      await desktop.locator('#bcsGallery').getByRole('heading', { name: heading,exact:true }).waitFor();
     }
+    assert.equal(await desktop.locator('#bcsGallery').getByRole('button',{name:'Source',exact:true}).count(),0,'Do not expose source folders as navigation');
+    assert.equal(await desktop.locator('#bcsGallery').getByRole('heading',{name:'Music video · 1',exact:true}).count(),0);
+    await desktop.getByRole('button',{name:'Knowledge & sources',exact:true}).click();
+    assert.equal(await desktop.getByRole('button',{name:'cover.png',exact:true}).count(),0);
+    await desktop.getByRole('button',{name:'Dharma knowledge',exact:true}).click();
+    await desktop.getByText('Synthetic Dharma knowledge text',{exact:true}).waitFor();
+    await desktop.getByRole('button',{name:'Back to Green Tara'}).click();
     await desktop.getByRole('button', { name: 'notes.txt' }).click();
     await desktop.getByText('Tara research notes').waitFor();
     await desktop.getByRole('button', { name: 'Back to Green Tara' }).click();
-    await desktop.getByRole('button', { name: 'Research' }).click();
     await desktop.getByRole('button', { name: 'detail.txt' }).waitFor();
+    await desktop.setViewportSize({width:390,height:844});
+    assert.ok(await desktop.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Deity record fits mobile');
+    await desktop.setViewportSize({width:1440,height:900});
     await desktop.getByRole('button', { name: 'All deities' }).click();
     await desktop.getByRole('button', { name: 'Green Tara' }).waitFor();
     await desktop.screenshot({ path: '/tmp/lhs-bcs-desktop.png', fullPage: true });
