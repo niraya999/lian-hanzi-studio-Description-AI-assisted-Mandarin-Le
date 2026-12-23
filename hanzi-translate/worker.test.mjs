@@ -1,0 +1,8 @@
+import test from 'node:test';import assert from 'node:assert/strict';import worker from './worker.mjs';
+const origin='https://lhs.installindonesia.org',cookie='__Host-lhs-member='+'a'.repeat(64);
+const make=(input={source:'zh',target:'id',text:'你好'},over={})=>new Request(origin+'/api/hanzi-translate',{method:'POST',headers:{Origin:origin,Cookie:cookie,'Content-Type':'application/json',...over},body:JSON.stringify(input)});
+const env=()=>({LHS_SESSION:{fetch:async()=>Response.json({authenticated:true,expires:Math.floor(Date.now()/1000)+60})},AI:{run:async(model,input)=>{assert.equal(model,'@cf/meta/m2m100-1.2b');assert.equal(input.text,'你好');return {translated_text:'Halo'}}}});
+test('authenticated translation',async()=>{const r=await worker.fetch(make(),env());assert.equal(r.status,200);assert.equal((await r.json()).translation,'Halo');assert.equal(r.headers.get('Cache-Control'),'private, no-store')});
+test('anonymous and wrong origin fail closed before inference',async()=>{const e=env();e.AI.run=()=>assert.fail('inference not allowed');assert.equal((await worker.fetch(make(undefined,{Cookie:''}),e)).status,401);assert.equal((await worker.fetch(make(undefined,{Origin:'https://example.com'}),e)).status,403)});
+test('reject expired session and oversized or unsupported input',async()=>{const e=env();e.AI.run=()=>assert.fail();assert.equal((await worker.fetch(make({source:'zh',target:'id',text:'a'.repeat(1001)}),e)).status,400);e.LHS_SESSION.fetch=async()=>Response.json({authenticated:true,expires:0});assert.equal((await worker.fetch(make(),e)).status,401)});
+test('AI quota or failure never fabricates output',async()=>{const e=env();e.AI.run=async()=>{throw Error('quota')};assert.equal((await worker.fetch(make(),e)).status,503)});

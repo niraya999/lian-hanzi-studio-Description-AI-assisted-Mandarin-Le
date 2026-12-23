@@ -21,3 +21,15 @@
 #writing .writing-input-section select{min-height:44px;max-width:100%;width:100%;background:#191b24;color:inherit;border:1px solid #656c7b;border-radius:7px;padding:.45rem;margin-bottom:.3rem}
 #writing #writingFreeCanvas{display:block;height:auto;aspect-ratio:1;cursor:crosshair}
 #writing #writingPinyinResults,#writing #writingDrawResults{min-height:0}
+#writing [hidden]{display:none!important}
+#writing .studio-mode-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:.75rem 0 1rem}
+#writing .studio-mode-tabs button{min-height:48px;flex:1 1 138px}
+#writing .studio-mode-tabs button[aria-pressed=true]{background:#654b2b;color:#fff0ca;outline:1px solid #d7a960}
+#writing .studio-dictionary-row{padding:.6rem 0;border-bottom:1px solid #50586b}
+#writing .studio-dictionary-row h4{font-size:1.45rem;margin:.25rem 0;color:#f4dfb7}
+#writing .studio-pinyin{color:#a8d8bd;font-size:1rem}
+#writing .studio-translation-result p{white-space:pre-wrap;overflow-wrap:anywhere;min-height:1.2rem;margin:.35rem 0 .8rem}
+#writing .studio-translation-result h4{color:#f4dfb7;margin:.6rem 0 .3rem}
+#writing .studio-language-pair{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:.5rem;align-items:end}
+#writing .studio-language-pair select{display:block;min-height:44px;width:100%;max-width:100%;margin-top:.25rem}
+#writing #studioPanelpractice{grid-column:1/-1;max-width:780px;width:100%;box-sizing:border-box;justify-self:center}
