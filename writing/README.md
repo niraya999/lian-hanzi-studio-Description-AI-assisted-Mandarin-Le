@@ -1,0 +1,12 @@
+# Mandarin Writing refresh
+
+This is an enhancement of the existing `#writing` section in the LHS member shell. It does not create a second app or change Eduverse exam records.
+
+- Free text preview continues using the existing dictionary and Pinyin path. Old previews are removed when the source is edited. Read aloud uses the site's Mandarin-only voice selector. Text and session practice are cleared on sign-out.
+- Stroke practice supports simplified and traditional characters. Guided mode accepts only correctly ordered strokes and shows hints after two misses; Test mode removes outline and hints, and counts mistakes without awarding official proficiency scores.
+- 125 starter characters are included from Hanzi Writer Data 2.0.1. If a character is not included, the learner may explicitly request that one character from the pinned public character-data CDN, without credentials or referrer; no draft or full phrase is sent.
+- Engine: Hanzi Writer 3.7.3, MIT, https://github.com/chanind/hanzi-writer ; original unmodified minified bundle and license in `vendor/hanzi/`.
+- Character data: https://github.com/chanind/hanzi-writer-data, derived from Make Me a Hanzi, Arphic Public License (license included at `vendor/hanzi/ARPHICPL.TXT`). Stroke guides are general reference, not an official HSK or Taiwan Ministry of Education scoring standard.
+- No D1/schema changes. Progress is session-only; no student records or exam scores are touched.
+
+Verification: `node --test scripts/hanzi-writing.test.mjs`; optional automated browser fixture: `CHROMIUM=/path/to/chromium node scripts/hanzi-writing-browser.mjs` (requires Playwright). The fixture tests actual Hanzi Writer stroke input, responsive widths, lookup preview, and sign-out clearing, without touching production student records. Physical touchscreen/audio remain separate from simulated browser tests.
