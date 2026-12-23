@@ -55,6 +55,19 @@ const assert=require('node:assert/strict');
   await page.getByRole('button',{name:'Mock Google'}).click();
   await page.locator('html[data-lhs-view="member"]').waitFor();
   assert.equal(driveProbes,0);
+  // Remembered member session should not show a separate Drive banner. The
+  // existing Drive OAuth button is an icon in the header, independent of SSO.
+  const driveIcon=page.locator('#studioAutoHeader > #lhsDriveEntry #lhsDriveSignIn');
+  await driveIcon.waitFor({state:'visible'});
+  const headerBounds=await page.locator('#studioAutoHeader').boundingBox(),iconBounds=await driveIcon.boundingBox(),logoBounds=await page.locator('#studioLogo').boundingBox();
+  assert.ok(iconBounds.width<=46 && iconBounds.height<=46,'Compact Google icon');
+  assert.ok(Math.abs((iconBounds.y+iconBounds.height/2)-(logoBounds.y+logoBounds.height/2))<3,'Google icon aligns with LHS logo');
+  assert.ok(iconBounds.x+iconBounds.width<=headerBounds.x+headerBounds.width,'Icon stays inside mobile header');
+  assert.equal(await page.locator('body > #lhsDriveEntry').count(),0);
+  await page.waitForFunction(()=>typeof window.google?.accounts?.oauth2?.initTokenClient==='function');
+  await driveIcon.click();
+  await page.waitForFunction(()=>window.testDriveRequested===true);
+  assert.equal(driveProbes,0,'No Drive access until OAuth callback');
   await page.close();
   page=await context.newPage();
   await page.goto(root+'#member',{waitUntil:'domcontentloaded'});
