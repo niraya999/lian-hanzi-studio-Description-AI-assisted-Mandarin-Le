@@ -1,0 +1,22 @@
+# LHS unified member + read-only Google Drive login
+**Candidate only until real Google authorization and production acceptance pass.**
+
+## Scope
+- Use the existing LHS Google Drive Web OAuth client and owner-only identity pin. Exact account must be the existing authorized Workspace email. Do not substitute another account or project, grant broader scopes, or activate billing.
+- One redirect authorization-code login (PKCE S256, one-use state and nonce, OAuth consent). Normal session is a browser-session cookie with an absolute 8-hour backend expiry. Explicit Remember Device remains 30 days. Linking from a valid remembered member session rotates the cookie and preserves its existing expiry.
+- Existing Drive read scope is `drive.readonly`, plus OpenID/email for identity. Incremental write permission remains an explicit existing legacy action. No additional data access for TV QR sessions or unrelated Worker routes.
+- Access token returned only to a valid standard member cookie over same-origin HTTPS and held in memory; Google refresh and cached access tokens stored AES-GCM encrypted in D1, session/subject-bound, never returned to the frontend. On logout or expiry the session foreign key removes the grant.
+- Members who have not authorized the unified grant must make one Google consent/sign-in; revoked Google authorization is not bypassed. On temporary refresh failure keep grant and retry; a revoked grant requires reauthorization.
+- Existing public mode, legacy read/write OAuth, member login, Eduverse, TV QR and APK remain fallback paths. The TV-specific UI does not initiate the combined Google redirect.
+
+## Deployment gates
+1. Retrieve active Cloudflare `lhs-member-session` configuration and current Worker version; reconcile active code with repo baseline (the historical `worker.bundle.txt` is stale, do not paste it). No replacement of routes, binding IDs, legacy flags or secrets.
+2. Confirm the existing OAuth Web client (ID suffix `hikhdrp7r0ebg35an8asc41guqc014ep.apps.googleusercontent.com`) belongs to the authorized owner and has the exact origin. Add **one** authorized redirect URI: `https://lhs.installindonesia.org/api/member-session/oauth/callback`. Use the exact existing project; do not create a new project or reset any existing secret. If a secret must be created, use a new secret on that client only with Owner approval, preserving existing secrets.
+3. Configure the client secret via secure provider UI as Worker secret `GOOGLE_DRIVE_CLIENT_SECRET`; do not save it to GitHub, logs, artifacts or chat. Generate an independently random 32-byte AES key, securely store as hex Worker secret `UNIFIED_DRIVE_KEY`. Never place refresh credentials in frontend or plaintext in D1.
+4. Apply `0004_unified_drive.sql` only to **lhs-member-sessions**; check FK cascade and empty tables without reading existing private sessions. Set `UNIFIED_DRIVE_SCHEMA=1` only after verifying tables and index. Keep `UNIFIED_DRIVE_ENABLED=0` until real acceptance. Disable request/body logging and verify cache bypass for all member API routes, including callback GET.
+5. Deploy bundled reviewed Worker with feature disabled. Existing status/login/Drive, TV, registry and Eduverse smoke tests must remain successful. Reversible flags: enable only after all credentials and route prerequisites verified. Staging/production narrow owner-only test is required.
+6. Test actual Google OAuth in a new private browser session: one sign-in, Drive consent (read-only), callback, Home, open private Music/Deity/Living Book, Eduverse, reload and new tab. Verify read-only Drive refresh succeeds with forced token renewal; no second Google popup; key/refresh never in browser storage/console. Verify logout invalidates access endpoint, a wrong account is denied and an expired/revoked grant fails safely. Test physical installed Android PWA and Windows PWA; mobile viewport alone is not physical evidence. Verify manual legacy write grant remains separate. Keep original private ACLs.
+7. If any mandatory gate fails, turn unified flag off and leave legacy login working. No production acceptance claim from mocked tests alone.
+
+## Rollback
+Set `UNIFIED_DRIVE_ENABLED=0` (leave schema and existing member data intact); revoke or delete only unified session grants after owner-approved rollback if necessary. Revert frontend version by normal Pages workflow. Do not alter legacy cookies, TV, Google permissions or private publication records.

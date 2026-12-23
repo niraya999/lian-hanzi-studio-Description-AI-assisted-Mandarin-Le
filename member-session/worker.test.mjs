@@ -8,7 +8,7 @@ const origin='https://lhs.installindonesia.org', path='/api/member-session';
 const sid='__Host-lhs-member', cid='__Host-lhs-member-challenge';
 function system(googleFetch=fetch){
   const sql=new DatabaseSync(':memory:');
-  for(const name of ['0001_member_sessions','0002_pilot_identity','0003_tv_pairing']) sql.exec(readFileSync(new URL('./migrations/'+name+'.sql',import.meta.url),'utf8'));
+  for(const name of ['0001_member_sessions','0002_pilot_identity','0003_tv_pairing','0004_unified_drive']) sql.exec(readFileSync(new URL('./migrations/'+name+'.sql',import.meta.url),'utf8'));
   const db={prepare(query){return{bind(...args){return{
     async first(){return sql.prepare(query).get(...args)??null;},
     async run(){return{meta:{changes:sql.prepare(query).run(...args).changes}};}
@@ -16,9 +16,9 @@ function system(googleFetch=fetch){
   const env={MEMBER_ORIGIN:origin,GOOGLE_CLIENT_ID:'test.apps.googleusercontent.com',PILOT_HOSTED_DOMAIN:'example.com',PILOT_EMAIL:'owner@example.com',LIMIT_SALT:'fixture-only',PILOT_GOOGLE_SUB:'1234',PILOT_ENABLED:'1',MEMBER_SESSIONS:db};
   let now=1797033600, jwt=null;
   const clock=()=>now;
-  const verify=async(credential,audience)=>{if(credential!=='mock-id-token'||audience!==env.GOOGLE_CLIENT_ID||!jwt)throw Error('invalid Google token');return jwt;};
+  const verify=async(credential,audience)=>{if(!jwt||!((credential==='mock-id-token'&&audience===env.GOOGLE_CLIENT_ID)||(credential==='mock-unified-id'&&audience==='405638478714-hikhdrp7r0ebg35an8asc41guqc014ep.apps.googleusercontent.com')))throw Error('invalid Google token');return jwt;};
   let app=worker(verify,clock,googleFetch);
-  const request=(route='',{method='POST',cookies='',data={},from=origin,authorization=''}={})=>app.fetch(new Request(origin+path+route,{method,headers:{cookie:cookies,authorization,'CF-Connecting-IP':'192.0.2.1',...(method==='POST'?{origin:from,'content-type':'application/json'}:{})},...(method==='POST'?{body:JSON.stringify(data)}:{})}),env);
+  const request=(route='',{method='POST',cookies='',data={},from=origin,authorization='',query=''}={})=>app.fetch(new Request(origin+path+route+query,{method,headers:{cookie:cookies,authorization,'CF-Connecting-IP':'192.0.2.1',...(method==='POST'?{origin:from,'content-type':'application/json'}:{})},...(method==='POST'?{body:JSON.stringify(data)}:{})}),env);
   async function challenge(){
     const c=await request('/challenge',{method:'POST'}), cookies=c.headers.getSetCookie()[0].split(';')[0], x=await c.json();
     jwt={nonce:x.nonce,hd:env.PILOT_HOSTED_DOMAIN,email:env.PILOT_EMAIL,email_verified:true,sub:env.PILOT_GOOGLE_SUB};
@@ -220,4 +220,69 @@ test('Drive bridge uses only the pinned subject, expected client, owner address 
  assert.match(r.headers.getSetCookie()[0],/Max-Age=1190; Secure; HttpOnly; SameSite=Lax/);
  assert.equal((await (await s.request('',{cookies:k})).json()).authenticated,true);
  await s.request('/logout',{cookies:k});assert.equal((await(await s.request('',{cookies:k})).json()).authenticated,false);
+});
+
+const readonly='https://www.googleapis.com/auth/drive.readonly';
+function unifiedFixture(overrides={}){
+ let refreshes=0,exchanges=0,expectedChallenge='',mode='valid',verifierSeen='';
+ const fx=system(async(url,opts)=>{
+  assert.equal(url,'https://oauth2.googleapis.com/token');assert.equal(opts.redirect,'error');
+  const body=new URLSearchParams(opts.body);assert.equal(body.get('client_secret'),'fixture-secret-not-real-credential');
+  if(body.get('grant_type')==='authorization_code'){
+   exchanges++;assert.equal(body.get('redirect_uri'),origin+path+'/oauth/callback');
+   verifierSeen=body.get('code_verifier');const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifierSeen));
+   const pkce=Buffer.from(b).toString('base64url');assert.equal(pkce,expectedChallenge);
+   return Response.json({token_type:'Bearer',access_token:'fixture-access-original',refresh_token:'fixture-refresh-token-only',expires_in:3600,scope:'openid email '+readonly,id_token:'mock-unified-id',...overrides});
+  }
+  refreshes++;assert.equal(body.get('refresh_token'),'fixture-refresh-token-only');
+  if(mode==='invalid')return Response.json({error:'invalid_grant'},{status:400});
+  if(mode==='temporary')return Response.json({error:'temporarily_unavailable'},{status:503});
+  return Response.json({token_type:'Bearer',access_token:'fixture-access-renewed',expires_in:3600,scope:'openid email '+readonly});
+ });
+ Object.assign(fx.env,{UNIFIED_DRIVE_SCHEMA:'1',UNIFIED_DRIVE_ENABLED:'1',UNIFIED_DRIVE_KEY:'ab'.repeat(32),GOOGLE_DRIVE_CLIENT_SECRET:'fixture-secret-not-real-credential'});
+ fx.sql.prepare('INSERT INTO pilot_identities VALUES (?,?)').run('owner@example.com','1234');
+ const start=async(remember=false,cookies='')=>{
+  const r=await fx.request('/oauth/start',{data:{remember},cookies});assert.equal(r.status,200);
+  const d=await r.json(),u=new URL(d.url);assert.equal(u.origin,'https://accounts.google.com');assert.equal(u.searchParams.get('access_type'),'offline');assert.equal(u.searchParams.get('include_granted_scopes'),'false');assert.equal(u.searchParams.get('code_challenge_method'),'S256');assert.equal(u.searchParams.get('scope'),'openid email '+readonly);assert.equal(u.searchParams.get('login_hint'),'owner@example.com');
+  expectedChallenge=u.searchParams.get('code_challenge');fx.setMockClaims({nonce:u.searchParams.get('nonce'),email:'owner@example.com',hd:'example.com',email_verified:true,sub:'1234'});
+  return {cookie:r.headers.getSetCookie()[0].split(';')[0],state:u.searchParams.get('state')};
+ };
+ const callback=(a,queryState=a.state,cookies=a.cookie)=>fx.request('/oauth/callback',{method:'GET',cookies,query:'?code=fixture-authorization-code&state='+queryState});
+ return {...fx,start,callback,get refreshes(){return refreshes},get exchanges(){return exchanges},setMode:s=>mode=s};
+}
+test('Unified login blocks disabled/misconfigured flow and wrong origin',async()=>{
+ const f=unifiedFixture();f.env.UNIFIED_DRIVE_ENABLED='0';assert.equal((await f.request('/oauth/start',{data:{remember:false}})).status,404);f.env.UNIFIED_DRIVE_ENABLED='1';assert.equal((await f.request('/oauth/start',{from:'https://evil.example',data:{remember:false}})).status,403);
+ assert.equal((await f.request('/drive-token')).status,401);f.env.GOOGLE_DRIVE_CLIENT_SECRET='';assert.equal((await f.request('/oauth/start',{data:{remember:true}})).status,404);assert.equal(f.exchanges,0);
+});
+test('Unified one login makes an eight-hour member session and encrypted read-only grant; silent refresh and reopen',async()=>{
+ const f=unifiedFixture(),a=await f.start();const r=await f.callback(a);assert.equal(r.status,303);assert.match(r.headers.get('location'),/driveAuth=ok/);const h=r.headers.getSetCookie().find(v=>v.startsWith(sid+'='));assert.doesNotMatch(h,/Max-Age/);const key=h.split(';')[0];const stored=f.sql.prepare('SELECT * FROM unified_drive_grants').get();assert.ok(stored.sealed.startsWith('v1.'));assert.doesNotMatch(stored.sealed,/fixture-refresh|fixture-access/);
+ const me=await (await f.request('',{cookies:key})).json();assert.equal(me.authenticated,true);assert.equal(me.driveLinked,true);assert.equal(me.unifiedDrive,true);
+ const first=await(await f.request('/drive-token',{cookies:key})).json();assert.equal(first.accessToken,'fixture-access-original');assert.equal(first.refreshToken,undefined);assert.equal(f.refreshes,0);
+ f.advance(3600);f.restart();const fresh=await(await f.request('/drive-token',{cookies:key})).json();assert.equal(fresh.accessToken,'fixture-access-renewed');assert.equal(f.refreshes,1);
+ assert.equal((await f.request('/drive-token',{cookies:'__Host-lhs-member-tv='+'a'.repeat(64)})).status,401);
+ f.advance(7*3600);assert.equal((await f.request('/drive-token',{cookies:key})).status,401);
+});
+test('Unified remember opt-in retains 30-day lifetime and logout deletes session grant',async()=>{
+ const f=unifiedFixture(),a=await f.start(true);const r=await f.callback(a);const c=r.headers.getSetCookie().find(v=>v.startsWith(sid+'='));assert.match(c,/Max-Age=2592000/);const key=c.split(';')[0];assert.equal(f.sql.prepare('SELECT count(*) n FROM unified_drive_grants').get().n,1);await f.request('/logout',{cookies:key});assert.equal(f.sql.prepare('SELECT count(*) n FROM unified_drive_grants').get().n,0);assert.equal((await f.request('/drive-token',{cookies:key})).status,401);
+});
+test('State, replay, expiry, wrong subject, wrong scope and missing refresh token fail closed',async()=>{
+ let f=unifiedFixture(),a=await f.start();assert.match((await f.callback(a,'a'.repeat(64))).headers.get('location'),/failed/);assert.equal(f.exchanges,0);
+ let r=await f.callback(a);assert.match(r.headers.get('location'),/ok/);r=await f.callback(a);assert.match(r.headers.get('location'),/failed/);assert.equal(f.exchanges,1);
+ f=unifiedFixture();a=await f.start();f.advance(300);assert.match((await f.callback(a)).headers.get('location'),/failed/);assert.equal(f.exchanges,0);
+ f=unifiedFixture();a=await f.start();f.setClaims({sub:'9999'});assert.match((await f.callback(a)).headers.get('location'),/failed/);assert.equal(f.sql.prepare('SELECT count(*) n FROM unified_drive_grants').get().n,0);
+ f=unifiedFixture({scope:'openid email https://www.googleapis.com/auth/drive'});a=await f.start();assert.match((await f.callback(a)).headers.get('location'),/failed/);
+ f=unifiedFixture({refresh_token:undefined});a=await f.start();assert.match((await f.callback(a)).headers.get('location'),/failed/);
+});
+test('Temporary Google failure preserves grant, invalid_grant removes it but not member session',async()=>{
+ const f=unifiedFixture(),a=await f.start(),r=await f.callback(a),key=r.headers.getSetCookie().find(v=>v.startsWith(sid+'=')).split(';')[0];f.advance(3600);
+ f.setMode('temporary');assert.equal((await f.request('/drive-token',{cookies:key})).status,503);assert.equal(f.sql.prepare('SELECT count(*) n FROM unified_drive_grants').get().n,1);
+ f.setMode('invalid');assert.equal((await f.request('/drive-token',{cookies:key})).status,401);assert.equal(f.sql.prepare('SELECT count(*) n FROM unified_drive_grants').get().n,0);assert.equal((await (await f.request('',{cookies:key})).json()).authenticated,true);
+});
+test('Link from existing remembered member preserves expiry, rotates cookie and disconnect only drops Drive',async()=>{
+ const f=unifiedFixture(),old=await f.challenge(),member=await f.login(old.cookies),key=member.headers.getSetCookie()[0].split(';')[0];
+ const originalExpiry=(await member.json()).expires;const a=await f.start(false,key);const rejected=await f.callback(a);assert.match(rejected.headers.get('location'),/failed/);
+ // New one-use challenge from the same member, not a new login session.
+ const b=await f.start(false,key),result=await f.callback(b,b.state,b.cookie+'; '+key),newKey=result.headers.getSetCookie().find(v=>v.startsWith(sid+'=')).split(';')[0];assert.match(result.headers.get('location'),/ok/);
+ assert.notEqual(key,newKey);assert.equal((await (await f.request('',{cookies:newKey})).json()).expires,originalExpiry);
+ assert.equal((await f.request('/drive-token',{cookies:key})).status,401);assert.equal((await f.request('/drive-disconnect',{cookies:newKey})).status,200);assert.equal((await f.request('/drive-token',{cookies:newKey})).status,404);assert.equal((await (await f.request('',{cookies:newKey})).json()).authenticated,true);
 });
