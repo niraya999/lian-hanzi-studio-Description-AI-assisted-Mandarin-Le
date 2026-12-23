@@ -5,3 +5,5 @@ License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0
 https://creativecommons.org/licenses/by-sa/4.0/
 Referenced work: CEDICT, Copyright (C) 1997, 1998 Paul Andrew Denisowski.
 Changes: extracted Traditional/Simplified Hanzi and Pinyin, removed tone digits, filtered to single characters and common-character terms, deduplicated and sorted into a TSV index. This adapted index is distributed under CC BY-SA 4.0.
+
+The dictionary-starter.txt file is an unmodified selection of 1,077 CC-CEDICT lines from the same source snapshot, distributed under CC BY-SA 4.0. The Full Dictionary uses the full CC-CEDICT public text (pinned mirror revision https://github.com/rhcarvalho/cedict/tree/74775375d4481afcb2a5c14d5575107e68dd89a7); public data is downloaded without transmitting the search query.
