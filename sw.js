@@ -1,11 +1,11 @@
-const C='lhs-shell-v273';
+const C='lhs-shell-v274';
 const VENDOR='lhs-vendor-v1';
 const VENDOR_URLS=[
   'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',
   'https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js'
 ];
 const APP_URLS=[
-  './writing/writing.css?v=5','./writing/writing.mjs?v=4','./writing/studio.mjs?v=2','./writing/dictionary-starter.txt?v=1','./writing/input.mjs?v=2','./writing/pinyin-lexicon.tsv?v=1','./writing/starter-strokes.json?v=1','./vendor/hanzi/hanzi-writer-3.7.3.min.js',
+  './writing/writing.css?v=6','./writing/writing.mjs?v=5','./writing/studio.mjs?v=2','./writing/dictionary-starter.txt?v=1','./writing/input.mjs?v=3','./writing/pinyin-lexicon.tsv?v=1','./writing/starter-strokes.json?v=1','./vendor/hanzi/hanzi-writer-3.7.3.min.js',
   './public-showcase/act2-art.css?v=1',
   './living-book-engine/assets/S2-Act2-ZH-Cover.webp','./living-book-engine/assets/S2-Act2-ID-Cover.webp',
   './living-book-engine/assets/S2-Act2-ZH-Spine.svg','./living-book-engine/assets/S2-Act2-ID-Spine.svg',
