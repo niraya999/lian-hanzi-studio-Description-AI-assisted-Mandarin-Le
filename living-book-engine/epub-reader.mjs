@@ -6,7 +6,7 @@ import { season2Book } from './season2-book.mjs?v=2';
 import { EPUB_BOOKS, publishedBooks } from './published-books.mjs?v=3';
 import { resolveSeason2Registry } from './season2-registry.mjs?v=3';
 import { mountShelfSpines } from './shelf-spines.mjs?v=public-art-2';
-import { mountShelfControls } from './shelf-controls.mjs?v=3';
+import { mountShelfControls } from './shelf-controls.mjs?v=language-filter-1';
 import { boundedEpubEntries, createMyBooksStore, guardEpubZip, mountMyBooks, shareDriveBook, showShareLink } from './my-books.mjs?v=5';
 
 let activeBook = EPUB_BOOKS.act1;
@@ -23,7 +23,7 @@ function showBookProfiles(profiles,accountId){
     const wrapper=document.getElementById('epubBookCard-'+book.id+'-wrap');
     const card=wrapper?.querySelector('.book-card');
     if(!wrapper||!card)continue;
-    Object.assign(wrapper.dataset,{bookTitle:current.title,bookLanguage:current.language||'',bookYear:current.year||'',bookGenres:current.genres||''});
+    Object.assign(wrapper.dataset,{bookTitle:current.title,bookLanguage:current.language||'',bookLanguages:Array.isArray(current.supportedLanguages)?current.supportedLanguages.join(';'):'',bookYear:current.year||'',bookGenres:current.genres||''});
     card.querySelector('strong').textContent=current.title;
     card.title=current.title;
   }
@@ -189,7 +189,7 @@ function addShelfCard() {
       wrapper = document.createElement('div');
       wrapper.className = 'epub-card-wrap';
       wrapper.id = cardId + '-wrap';
-      Object.assign(wrapper.dataset,{bookTitle:book.title,bookLanguage:book.language || '',bookYear:'',bookGenres:''});
+      Object.assign(wrapper.dataset,{bookTitle:book.title,bookLanguage:book.language || '',bookLanguages:Array.isArray(book.supportedLanguages)?book.supportedLanguages.join(';'):'',bookYear:'',bookGenres:''});
       if (!card) {
         card = document.createElement('button');
         card.type = 'button';
