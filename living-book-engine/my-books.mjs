@@ -1,5 +1,5 @@
 import { effects, suggestEffect, chapterTarget, chapterKey, cleanExperience, previewEffect } from './chapter-experience.mjs?v=2';
-import { publishedBooks } from './published-books.mjs?v=2';
+import { EPUB_BOOKS, publishedBooks } from './published-books.mjs?v=act2-multilingual-1';
 import { createBookAction } from './book-actions.mjs?v=1';
 
 const DRIVE = 'https://www.googleapis.com/drive/v3/';
@@ -9,7 +9,7 @@ const LIMIT = 96 * 1024 * 1024;
 const ENTRY_LIMIT = 18 * 1024 * 1024;
 const CATALOG = "appProperties has { key='lhsKind' and value='my-book-v1' }";
 const PROFILE = "appProperties has { key='lhsKind' and value='book-profile-v1' }";
-const isPublished = id=>publishedBooks.some(book=>book.id===id);
+const isPublished = id=>Object.values(EPUB_BOOKS).some(book=>book.id===id);
 const usableCatalog = f=>f.ownedByMe===true&&f.shared===false&&!f.trashed&&f.mimeType==='application/json'&&VALID_ID.test(f.id||'')&&+f.size<=325000;
 const VALID_ID = /^[A-Za-z0-9_-]{5,180}$/;
 const coverPattern = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;

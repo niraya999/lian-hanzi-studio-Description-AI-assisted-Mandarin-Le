@@ -1,15 +1,16 @@
+import { migrateAct2MultilingualState } from './act2-multilingual-state.mjs?v=act2-multilingual-1';
 import { bindR6Language, applyR6ShelfLanguage } from './r6-language-sync.mjs?v=r6-language-open-1';
 import { resolveLegacyAnchor, resolveLegacyBookmark } from './r6-legacy-anchors.mjs?v=r6-release-1';
-import { isPrivateSeasonBook, isAct2PrivateBook, resolveAct2Registry, lookupPrivateAct2Registry, verifyAct2Bytes } from './season2-act2.mjs?v=act2-art-1';
+import { isPrivateSeasonBook, isAct2PrivateBook, resolveAct2Registry, lookupPrivateAct2Registry, verifyAct2Bytes } from './season2-act2.mjs?v=act2-multilingual-1';
 import { chapterKey } from './chapter-experience.mjs?v=2';
 import { createBookAction } from './book-actions.mjs?v=1';
 import { createDriveAuthorization } from './drive-auth.mjs';
 import { season2Book } from './season2-book.mjs?v=r6-release-1';
-import { EPUB_BOOKS, publishedBooks } from './published-books.mjs?v=r6-release-1';
+import { EPUB_BOOKS, publishedBooks } from './published-books.mjs?v=act2-multilingual-1';
 import { resolveSeason2Registry } from './season2-registry.mjs?v=r6-release-1';
 import { mountShelfSpines } from './shelf-spines.mjs?v=public-art-2';
 import { mountShelfControls } from './shelf-controls.mjs?v=language-filter-1';
-import { boundedEpubEntries, createMyBooksStore, guardEpubZip, mountMyBooks, shareDriveBook, showShareLink } from './my-books.mjs?v=5';
+import { boundedEpubEntries, createMyBooksStore, guardEpubZip, mountMyBooks, shareDriveBook, showShareLink } from './my-books.mjs?v=act2-multilingual-1';
 
 let activeBook = EPUB_BOOKS.act1;
 let accountProfiles=new Map(), profileAccount='';
@@ -253,7 +254,7 @@ function addShelfCard() {
     if (!card.dataset.epubOpenBound) {
       card.addEventListener('click', () => {
         if(isLoading) return;
-        if(book.id===season2Book.id) applyR6ShelfLanguage($('#languageSelect'), $('[data-shelf-facet="language"]')?.value, book.supportedLanguages);
+        if(book.id===season2Book.id || book.multilingual) applyR6ShelfLanguage($('#languageSelect'), $('[data-shelf-facet="language"]')?.value, book.supportedLanguages);
         openReader(book);
       });
       card.dataset.epubOpenBound = 'true';
@@ -605,7 +606,7 @@ async function loadEpubScript() {
 const EPUB_DB = 'lhs-epub-offline-v1';
 const EPUB_STORE = 'books';
 
-const registryPreferenceKey = (accountId, book=season2Book) => JSON.stringify(book.id === season2Book.id ? ['lhs.s02.r6PrivateRegistry', accountId] : ['lhs.s02.act2.privateRegistry', accountId, book.id]);
+const registryPreferenceKey = (accountId, book=season2Book) => JSON.stringify(book.id === season2Book.id ? ['lhs.s02.r6PrivateRegistry', accountId] : ['lhs.s02.act2.privateRegistry', accountId, book.id, ...(book.multilingual?['multilingual-v1']:[])]);
 async function privateSession(allowPrompt = true) {
   let session;
   // Re-read the broker session so an account switch cannot reuse a previous identity.
@@ -832,6 +833,7 @@ async function loadEpubHtml(bytes, onProgress, { privateEdition = false, persona
     const identifier=elementsByLocalName(opf,'identifier').find(node=>node.getAttribute('id')===uid)?.textContent?.trim();
     if(identifier!=='urn:vod:s02:act1:multilingual:r6-v4.7') throw new Error('Season II Act I EPUB identity mismatch');
   }
+  if(activeBook.multilingual){const uid=opf.documentElement.getAttribute('unique-identifier');const identity=elementsByLocalName(opf,'identifier').find(n=>n.getAttribute('id')===uid)?.textContent?.trim();if(identity!=='urn:vod:s02:act2:multilingual:v1.0')throw new Error('Act II EPUB identity mismatch');}
   const manifest = elementsByLocalName(opf, 'item');
   const spine = elementsByLocalName(opf, 'itemref');
   const itemById = new Map(manifest.map(item => [item.getAttribute('id'), item]));
@@ -949,7 +951,7 @@ async function loadEpubHtml(bytes, onProgress, { privateEdition = false, persona
       else if (personal) continue;
     }
     if (!personal || !tocEntries.some(x=>x.id===targetId))
-      tocEntries.push({ id: targetId, label: anchor.textContent.trim() || 'Chapter', experienceKey:chapterKey(targetPath,fragment) });
+      tocEntries.push({ id: targetId, label: anchor.textContent.trim() || 'Chapter', experienceKey:chapterKey(targetPath,fragment), labels:activeBook.multilingual?{id:anchor.getAttribute('data-title-id'),en:anchor.getAttribute('data-title-en'),zh:anchor.getAttribute('data-title-zh')}:undefined });
   }
   if (!tocEntries.length) {
     for (const page of (personal || mappedEdition ? pages : pages.slice(1))) {
@@ -1789,7 +1791,29 @@ async function openReader(book = EPUB_BOOKS.act1) {
       themeButton.setAttribute('aria-pressed',String(theme==='dark'));
     }
     unbindR6Language();
-    unbindR6Language = activeBook.id===season2Book.id ? bindR6Language(epubFrame.contentDocument, $('#languageSelect')) : () => {};
+    unbindR6Language = (activeBook.id===season2Book.id || activeBook.multilingual) ? bindR6Language(epubFrame.contentDocument, $('#languageSelect')) : () => {};
+    if(activeBook.multilingual){
+      const selector=$('#languageSelect'), unbind=unbindR6Language;
+      const syncToc=()=>{
+        const locale=selector.value==='zh-Hant'?'zh':selector.value;
+        const doc=epubFrame.contentDocument;
+        const heading=doc.querySelector('#epub-contents h1');
+        const titles={en:'Table of Contents',id:'Daftar Isi',zh:'目錄'};
+        if(heading)heading.textContent=titles[locale]||titles.id;
+        for(const item of epubToc){
+          const label=item.id==='epub-contents'?(titles[locale]||titles.id):(item.labels?.[locale]||item.label);
+          const option=[...toc.options].find(x=>x.value===item.id);
+          const link=[...doc.querySelectorAll('#epub-contents a')].find(x=>x.getAttribute('href')==='#'+item.id);
+          if(option)option.textContent=label;
+          if(link)link.textContent=label;
+        }
+      };
+      selector.addEventListener('change',syncToc);syncToc();
+      unbindR6Language=()=>{unbind();selector.removeEventListener('change',syncToc)};
+    }
+
+    if(activeBook.multilingual) epubFrame.contentDocument.addEventListener('keydown', e=>{if(e.key==='Escape' && e.target?.matches?.('.act2-vocab')){e.preventDefault();e.stopPropagation();e.target.blur();}});
+
     applyEpubFontSize();
     epubFrame.contentDocument.addEventListener('click', event => {
       const anchor = event.target?.closest?.('a[href^="#"]');
@@ -1803,6 +1827,7 @@ async function openReader(book = EPUB_BOOKS.act1) {
       navigateEpub(entry.id);
     });
     migrateSeason2ReadingState();
+    if(activeBook.multilingual)migrateAct2MultilingualState(localStorage,activeBook.cacheKey,epubToc.map(t=>t.id));
     const position = positionKey();
     const originalSaved = readReadingState(position, null);
     const saved = activeBook.id===season2Book.id ? normalizeLegacyPosition(originalSaved, epubFrame.contentDocument) : originalSaved;

@@ -3,6 +3,7 @@ export const act2PrivateBooks = Object.freeze([
   Object.freeze({id:'vod-s02-act2-zh',bookKey:'vod-s02-act2-zh',title:'破曉之聲 II・餘波 — Act II',edition:'ACT II · 繁體中文',language:'zh-Hant',cover:'assets/S2-Act2-ZH-Cover.webp',registryName:'LHS-VoiceOfDawn-S02-ActII-zh-Hant-Final-Registry-v1.json',locale:'zh-Hant'}),
   Object.freeze({id:'vod-s02-act2-id',bookKey:'vod-s02-act2-id',title:'Voice of Dawn II — Aftermath · Act II',edition:'ACT II · BAHASA INDONESIA',language:'id-ID',cover:'assets/S2-Act2-ID-Cover.webp',registryName:'LHS-VoiceOfDawn-S02-ActII-id-Final-Registry-v1.json',locale:'id-ID'})
 ]);
+export const act2MultilingualBook = Object.freeze({...act2PrivateBooks[1], edition:'ACT II · MULTILINGUAL',language:'id',supportedLanguages:Object.freeze(['zh-Hant','en','id']),multilingual:true,registryName:'LHS-VoiceOfDawn-S02-ActII-Multilingual-Final-Registry-v1.json'});
 export function isAct2PrivateBook(book) {
   return act2PrivateBooks.some(b=>b.id===book?.id);
 }
@@ -10,6 +11,7 @@ export function isPrivateSeasonBook(book) {
   return book?.id === 'voices-of-dawn-s02' || act2PrivateBooks.some(b=>b.id===book?.id);
 }
 export async function lookupPrivateAct2Registry(book, session) {
+  if(book?.multilingual) return ''; // Legacy endpoint only knows the historical standalone registries.
   try {
     const response=await fetch('/api/member-session/act2-registry',{
       method:'POST',cache:'no-store',credentials:'omit',redirect:'error',
@@ -46,6 +48,7 @@ export async function resolveAct2Registry({book,session,registryId='',fetchImpl=
   const meta=await read(base+'/'+registryId+'?fields=id,name,mimeType,trashed');
   if(meta.id!==registryId || meta.name!==book.registryName || meta.mimeType!=='application/json' || meta.trashed) throw needLink();
   const reg=await read(base+'/'+registryId+'?alt=media');
+  if(book.multilingual && (reg.epubIdentifier!=='urn:vod:s02:act2:multilingual:v1.0' || reg.sha256!=='d5b55c1a29bb1a2d50733b5219ebe49fa8bdc9a0ccb4bb74e5e40407f99475b6' || reg.publication!=='RELEASED' || !Array.isArray(reg.supportedLanguages) || !['id','en','zh-Hant'].every(l=>reg.supportedLanguages.includes(l)) || !Array.isArray(reg.legacyBookIds) || !['vod-s02-act2-id','vod-s02-act2-zh'].every(id=>reg.legacyBookIds.includes(id)))) throw new Error('Invalid Act II multilingual release registry');
   if(reg.releaseStatus!=='OWNER_APPROVED') throw new Error('Act II edition awaits Owner approval');
   if(reg.schemaVersion!==1 || reg.bookId!==book.id || reg.locale!==book.locale || !/^[A-Za-z0-9_-]+$/.test(reg.epubFileId||'') || !/^[a-f0-9]{32}$/.test(reg.epubMd5||'') || !/^[a-f0-9]{64}$/.test(reg.sha256||'')) throw new Error('Invalid Act II registry');
   const epub=await read(base+'/'+reg.epubFileId+'?fields=id,mimeType,md5Checksum,trashed');
