@@ -1,3 +1,4 @@
+import {bindInput} from './input.mjs?v=1';
 const HAN=/\p{Script=Han}/u;
 export function extractCharacters(text,limit=24){return [...new Set(Array.from(String(text)).filter(c=>HAN.test(c)))].slice(0,limit);}
 export function validStrokeData(data){return !!(data&&Array.isArray(data.strokes)&&data.strokes.length>=1&&data.strokes.length<=64&&Array.isArray(data.medians)&&data.medians.length===data.strokes.length&&data.strokes.every(s=>typeof s==='string'&&s.length>0&&s.length<20000)&&data.medians.every(m=>Array.isArray(m)&&m.length>=2&&m.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite))));}
@@ -43,5 +44,5 @@ export function bindWriting(root,options={}){
  if(globalThis.ResizeObserver)new ResizeObserver(()=>{const width=Math.floor(stage.getBoundingClientRect().width);if(writer&&width>0)writer.updateDimensions({width,height:width,padding:18});}).observe(stage);
  const clean=()=>{voice()?.cancel?.(voiceOwner);cancel();text.value='';input.value='';preview.replaceChildren();syncText();message('');list=[];selected='';data=null;epoch++;busy=false;picker.replaceChildren();current.textContent='';score.textContent='';report('Choose Hanzi to start.');online.hidden=true;controls(false);stage.classList.add('stroke-unavailable');};
  document.addEventListener('lhs:member-signout',clean);document.addEventListener('lhs:view-change',()=>{if(document.documentElement.dataset.lhsView!=='member')clean();});
- syncText();controls(false);online.hidden=true;stage.classList.add('stroke-unavailable');return {load,select};
+ bindInput(root);syncText();controls(false);online.hidden=true;stage.classList.add('stroke-unavailable');return {load,select};
 }

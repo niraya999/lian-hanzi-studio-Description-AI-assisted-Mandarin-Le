@@ -10,3 +10,5 @@ This is an enhancement of the existing `#writing` section in the LHS member shel
 - No D1/schema changes. Progress is session-only; no student records or exam scores are touched.
 
 Verification: `node --test scripts/hanzi-writing.test.mjs`; optional automated browser fixture: `CHROMIUM=/path/to/chromium node scripts/hanzi-writing-browser.mjs` (requires Playwright). The fixture tests actual Hanzi Writer stroke input, responsive widths, lookup preview, and sign-out clearing, without touching production student records. Physical touchscreen/audio remain separate from simulated browser tests.
+
+Free Draw and Pinyin input (v2): a blank canvas accepts mouse/finger strokes and ranks approximate shape candidates from the 125 starter characters. Same stroke count and order are used; recognition is a suggestion, not a score. Undo/Clear and candidate selection operate without transmitting drawing data. Pinyin uses a local CC-CEDICT-derived list (see PINYIN-DATA-LICENSE.txt), typed with or without tone marks, and resolves words or successive syllables into Traditional or Simplified candidate text. No external request is made when the user types Pinyin or draws.

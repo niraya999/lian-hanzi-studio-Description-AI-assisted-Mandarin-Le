@@ -16,3 +16,8 @@
 #writing .writing-toolbar button{min-height:44px}
 @media(min-width:850px) {#writing .writing-layout{grid-template-columns:minmax(0,1fr) minmax(320px,.9fr);align-items:start}}
 #writing .stroke-grid.stroke-unavailable svg{visibility:hidden;pointer-events:none}
+#writing .writing-input-section{border-bottom:1px solid #515970;padding:0 0 .8rem;margin:0 0 1rem}
+#writing .writing-input-section h4{margin:.3rem 0 .6rem;color:#f3ddaf}
+#writing .writing-input-section select{min-height:44px;max-width:100%;width:100%;background:#191b24;color:inherit;border:1px solid #656c7b;border-radius:7px;padding:.45rem;margin-bottom:.3rem}
+#writing #writingFreeCanvas{display:block;height:auto;aspect-ratio:1;cursor:crosshair}
+#writing #writingPinyinResults,#writing #writingDrawResults{min-height:0}

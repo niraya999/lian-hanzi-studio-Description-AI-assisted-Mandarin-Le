@@ -1,0 +1,7 @@
+Pinyin candidate index derived from CC-CEDICT, community-maintained Chinese-English dictionary, published by MDBG.
+Source: https://www.mdbg.net/chinese/dictionary?page=cc-cedict
+Source snapshot gzip SHA-256: b194594c7d513831fb534948cc38d7731fd8ed981b8966dd8413c1094490689d
+License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+https://creativecommons.org/licenses/by-sa/4.0/
+Referenced work: CEDICT, Copyright (C) 1997, 1998 Paul Andrew Denisowski.
+Changes: extracted Traditional/Simplified Hanzi and Pinyin, removed tone digits, filtered to single characters and common-character terms, deduplicated and sorted into a TSV index. This adapted index is distributed under CC BY-SA 4.0.
