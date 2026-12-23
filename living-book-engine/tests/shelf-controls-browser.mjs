@@ -30,6 +30,22 @@ try {
  const controls=page.getByRole('region',{name:'Shelf filters and view'});
  await controls.getByRole('button',{name:'List',exact:true}).waitFor();
  const years=controls.getByLabel('Published Year'), genre=controls.getByLabel('Genre'), language=controls.getByLabel('Language');
+ // English is selectable without falsely matching an Indonesian edition.
+ await language.selectOption({label:'English'});
+ await controls.getByText('No books match these filters.').waitFor();
+ // A real multilingual book is a single card that matches its declared languages.
+ await page.locator('[data-book-title="Aftermath"]').evaluate(card=>card.dataset.bookLanguages='id-ID;zh-Hant;en;en-US');
+ await page.locator('[data-book-title="Aftermath"]').waitFor();
+ assert.equal(await language.getByRole('option',{name:'English',exact:true}).count(),1);
+ assert.equal(await page.locator('[data-book-title="Aftermath"]').count(),1);
+ await language.selectOption('v:zh-Hant');
+ await page.locator('[data-book-title="Aftermath"]').waitFor();
+ await language.selectOption('v:id');
+ await page.locator('[data-book-title="Aftermath"]').waitFor();
+ await page.locator('[data-book-title="Aftermath"]').evaluate(card=>delete card.dataset.bookLanguages);
+ await language.selectOption('v:en');
+ await controls.getByText('No books match these filters.').waitFor();
+ await language.selectOption('');
  await years.selectOption({label:'2026'});
  await page.locator('[data-book-title="Act I"]').waitFor({state:'hidden'});
  await genre.selectOption({label:'Adventure'});
