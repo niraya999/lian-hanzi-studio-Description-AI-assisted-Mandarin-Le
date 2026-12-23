@@ -19,3 +19,5 @@ Hanzi Studio v4 removes the large legacy editor, character counter, preview/look
 
 ### Free Draw practice
 Writing Practice opens directly to a free drawing pad. Ranked local suggestions include exact CC-CEDICT Pinyin and English definitions, plus concise local Indonesian learning glosses; select one for stroke-order practice or audio. Recognition is approximate and limited to 125 starter characters. No grade or record is saved. Guided/Test remain in Stroke Order.
+
+Hanzi Studio pronunciation prefers an identifiable female Mandarin system voice. If absent, the user sees a fallback notice or missing-voice message; other LHS audio retains its pinned voice. No external TTS endpoint or new billing.
