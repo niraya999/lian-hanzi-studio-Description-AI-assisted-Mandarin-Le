@@ -712,11 +712,8 @@ async function saveCachedEpub(bytes) {
 async function loadEpubBytes(onProgress, privateDownloadSession) {
   if (!activeBook.fileId) throw new Error('The private Season II EPUB reference is unavailable.');
   try {
-    const cached = isAct2PrivateBook(activeBook) ? null : await readCachedEpub();
-    if (cached?.bytes) {
-      if (activeBook.id===season2Book.id) await verifyAct2Bytes(cached.bytes, activeBook.sha256);
-      onProgress?.({ phase: 'device' }); return { bytes: cached.bytes, source: 'device' };
-    }
+    const cached = isPrivateSeasonBook(activeBook) ? null : await readCachedEpub();
+    if (cached?.bytes) { onProgress?.({ phase: 'device' }); return { bytes: cached.bytes, source: 'device' }; }
   } catch (error) {
     console.warn('EPUB local cache could not be read; trying Google Drive.', error);
   }
@@ -779,10 +776,14 @@ async function loadEpubBytes(onProgress, privateDownloadSession) {
     report(bytes.byteLength, true);
   }
   if (isPrivateSeasonBook(activeBook)) {
+    setStatus('Verifying private EPUB integrity…');
     await verifyAct2Bytes(bytes, activeBook.sha256);
     if (isAct2PrivateBook(activeBook)) return {bytes, source:'online'};
     const recheck = await resolvePrivateBookState(activeBook,{allowPrompt:false});
     if(recheck.session.accountId !== session.accountId || recheck.book.fileId !== activeBook.fileId || recheck.book.sha256 !== activeBook.sha256) throw new Error('Private registry or account changed during download.');
+    // R6 is large and confidential. Avoid blocking the Reader on IndexedDB writes.
+    // Bookmarks and position remain account-scoped; historical cached editions remain untouched.
+    return {bytes, source:'online'};
   }
   let saved = false;
   try { await saveCachedEpub(bytes); saved = true; }
