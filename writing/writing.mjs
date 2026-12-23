@@ -49,13 +49,20 @@ export function bindWriting(root,options={}){
  const freePanel=el('practiceFreePanel'),strokePanel=el('practiceStrokePanel'),candidateList=el('practiceCandidates'),selectedActions=el('practiceSelected');
  function clearSelection(){drawnSelection='';selectedActions.hidden=true;}
  function practiceMode(mode){const free=mode==='free';freePanel.hidden=!free;strokePanel.hidden=free;el('practiceFree').setAttribute('aria-pressed',String(free));el('practiceStroke').setAttribute('aria-pressed',String(!free));if(free)cancel();}
- el('practiceFree').onclick=()=>practiceMode('free');el('practiceStroke').onclick=()=>practiceMode('stroke');
+ el('practiceFree').onclick=()=>practiceMode('free');
+ el('practiceStroke').onclick=()=>{
+  if(freePanel.hidden)return;
+  // If no candidate was explicitly selected, use the first ranked suggestion.
+  // Its click handler validates the current recognition epoch and highlights it.
+  if(!drawnSelection)candidateList.firstElementChild?.click();
+  if(drawnSelection){input.value=drawnSelection;if(selected===drawnSelection&&data){practiceMode('stroke');}else load(drawnSelection);}
+  else practiceMode('stroke');
+ };
  const pad=bindDrawingPad({canvas:el('practiceFreeCanvas'),result:candidateList,drawStatus:el('practiceDrawStatus'),undo:el('practiceUndo'),clear:el('practiceClear'),onEmpty:clearSelection,onStart:clearSelection,renderMatches:async(chars,{isCurrent})=>{
  clearSelection();if(!chars.length)return;
  const raw=await(dictionaryPromise??=fetch(new URL('./dictionary-starter.txt?v=1',import.meta.url),{credentials:'same-origin'}).then(r=>{if(!r.ok)throw Error();return r.text()}).catch(e=>{dictionaryPromise=null;throw e}));if(!isCurrent())return;
  for(const char of chars){const entries=dictionarySearch(raw,char).filter(r=>r.traditional===char||r.simplified===char);const card=document.createElement('button');card.type='button';card.className='practice-candidate';card.setAttribute('aria-pressed','false');const add=(tag,cls,value)=>{const item=document.createElement(tag);item.className=cls;item.textContent=value;card.append(item);return item;};add('span','practice-hanzi',char).lang='zh';add('span','studio-pinyin',[...new Set(entries.map(e=>e.pinyin))].join(' · ')||'Pinyin unavailable');add('span','practice-meaning','ID: '+practiceIndonesianMeaning(char));add('span','practice-meaning','EN: '+(entries.map(e=>e.english).join(' | ')||'Meaning unavailable'));card.onclick=()=>{if(!isCurrent())return;drawnSelection=char;for(const b of candidateList.children)b.setAttribute('aria-pressed',String(b===card));selectedActions.hidden=false;};candidateList.append(card);}
  }});
- el('practiceSelectedStroke').onclick=()=>{if(drawnSelection){input.value=drawnSelection;load(drawnSelection);}};
  el('practiceSelectedVoice').onclick=()=>{if(drawnSelection)voice()?.speak?.(drawnSelection,{owner:voiceOwner,interrupt:true,wait:true,preferFemale:true,onUnavailable:message=>el('practiceDrawStatus').textContent=message,onVoiceFallback:message=>el('practiceDrawStatus').textContent=message});};
 
  el('studioTabpractice').addEventListener('click',()=>practiceMode('free'));
