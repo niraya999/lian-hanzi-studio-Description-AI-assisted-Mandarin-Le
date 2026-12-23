@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
  try{
   const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'allow'});
-  let enabled=false, valid=false, driveProbes=0, authChecks=0;
+  let enabled=false, valid=false, driveProbes=0, authChecks=0, unified=false, linked=false, oauthStarts=0, tokenRequests=0;
   await context.route('https://accounts.google.com/gsi/client',route=>route.fulfill({status:200,contentType:'application/javascript',body:`
    window.google={accounts:{id:{
     initialize(cfg){window.testMemberCallback=cfg.callback;},
@@ -21,8 +21,12 @@ const assert=require('node:assert/strict');
     const json=o=>route.fulfill({json:o,headers:{'Cache-Control':'no-store'}});
     if(pathname.endsWith('/challenge')) return json({nonce:'fixture',clientId:'fixture'});
     if(pathname.endsWith('/login')){assert.equal(route.request().postDataJSON().remember,true);valid=true;}
-    if(pathname.endsWith('/logout'))valid=false;
-    return json({ready:enabled,authenticated:valid,expires:valid?Math.floor(Date.now()/1000)+2592000:null});
+    if(pathname.endsWith('/oauth/start')){assert.equal(unified,true);oauthStarts++;assert.equal(typeof route.request().postDataJSON().remember,'boolean');return json({url:'https://accounts.google.com/o/oauth2/v2/auth?fixture=1'});}
+    if(pathname.endsWith('/drive-token')){
+      tokenRequests++;assert.ok(unified&&valid&&linked);return json({accessToken:'synthetic-managed-drive-access',expires:Date.now()+3600000});
+    }
+    if(pathname.endsWith('/logout')){valid=false;linked=false;}
+    return json({ready:enabled,authenticated:valid,expires:valid?Math.floor(Date.now()/1000)+2592000:null,...(unified?{unifiedDrive:true,driveLinked:valid&&linked}:{})});
   });
   const root=process.env.MEMBER_SMOKE_ORIGIN||'http://127.0.0.1:8766/';
   let page=await context.newPage();
@@ -180,5 +184,31 @@ const assert=require('node:assert/strict');
   assert.equal(await page.locator('#lhsTvHome').count(),0);
   console.log('PASS: TV remote uses top menu and poster shelves; regular phone keeps its layout.');
   console.log('PASS: mobile public unchanged, opt-in, reopen member without Drive, logout and reload.');
+  // One Google redirect on an Android-sized browser. The OAuth provider and
+  // backend response are synthetic; no actual Google account or Drive data.
+  await page.close();unified=true;enabled=true;valid=false;linked=false;
+  await context.route('https://accounts.google.com/o/oauth2/v2/auth?fixture=1',route=>{
+    valid=true;linked=true;return route.fulfill({status:302,headers:{location:root+'?driveAuth=ok#member'}});
+  });
+  page=await context.newPage();
+  await page.goto(root+'#member',{waitUntil:'domcontentloaded'});
+  await page.locator('#lhsRememberPanel').waitFor({state:'visible'});
+  await page.locator('#lhsRememberDevice').click();
+  assert.equal(await page.locator('#lhsWelcomeGoogle').isVisible(),true,'One visible Google button after remember opt-in');
+  assert.equal(await page.locator('#lhsRememberGoogle button').count(),0);
+  await page.locator('#lhsWelcomeGoogle').click();
+  await page.waitForURL(/driveAuth=ok/);await page.locator('html[data-lhs-view="member"]').waitFor();
+  await page.waitForFunction(()=>window.lhsDriveBroker?.connected?.()===true);
+  assert.equal(oauthStarts,1);assert.equal(await page.locator('#lhsDriveSignIn').isVisible(),false);
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('lhs.drive.session.v1')),null,'Managed bearer not persisted in sessionStorage');
+  await page.close();page=await context.newPage();await page.goto(root+'#member',{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.lhsDriveBroker?.connected?.()===true);
+  assert.equal(oauthStarts,1,'reopen uses cookie + backend refresh, not new Google prompt');
+  await page.evaluate(()=>window.lhsDriveBroker.restoreUnified(true));
+  assert.ok(tokenRequests>=3);
+  await page.locator('#lhsEndMemberSession').evaluate(el=>el.click());
+  await page.locator('html[data-lhs-view="login"]').waitFor();assert.equal(await page.evaluate(()=>window.lhsDriveBroker.connected()),false);
+  console.log('PASS: combined member+Drive login, remember toggle, reopen, force refresh and logout at mobile viewport.');
+
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

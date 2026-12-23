@@ -11,7 +11,10 @@
     const workspaceStatus=document.getElementById('lhsMemberSessionStatus');
     let expires=0, expiryTimer, pending, epoch=0, refreshing;
     const pilotLink=new URLSearchParams(location.search).get('memberPilot')==='1';
-    let selected=false;
+    let selected=false,unifiedReady=false,driveLinked=false,unifiedStarting=false;
+    const tvMode=new URLSearchParams(location.search).get('tvMember')==='1';
+    const didFailUnified=new URLSearchParams(location.search).get('driveAuth')==='failed';
+    const unifiedDriveReady=()=>unifiedReady&&!tvMode&&!didFailUnified;
     let driveBridge=null, driveBridgeController=null, signingOut=false;
     // Exchange only the already connected owner's Drive token for a short member session.
     async function ensureDriveMember(){
@@ -70,15 +73,35 @@
       try{return await api(path,data,controller?.signal);}
       finally{if(timer!==null) clearTimeout(timer);}
     }
+    // A Google authorization code establishes both the existing member session and
+    // a renewable read-only Drive grant. Never store a refresh token client side.
+    async function beginDriveLogin(){
+      if(!unifiedDriveReady()||unifiedStarting)return false;
+      unifiedStarting=true;legacy.disabled=true;
+      try{
+        const data=await apiWithTimeout('/oauth/start',{remember:!!selected},10000);
+        const u=new URL(data.url);
+        if(u.origin!=='https://accounts.google.com'||u.pathname!=='/o/oauth2/v2/auth')throw Error('Invalid authorization destination');
+        location.assign(u.href);return true;
+      }catch{
+        (active()?workspaceStatus:message).textContent='Google connection could not start. Please try again.';
+        return false;
+      }finally{unifiedStarting=false;legacy.disabled=false;}
+    }
     function refresh(){
       if(refreshing) return refreshing;
       const revision=epoch;
       refreshing=apiWithTimeout('',{},5000).then(data=>{
         if(revision!==epoch) return;
-        panel.hidden=data.ready!==true || !pilotLink;
+        unifiedReady=data.unifiedDrive===true;
+        driveLinked=data.driveLinked===true;
+        panel.hidden=data.ready!==true || (!pilotLink&&!unifiedDriveReady());
         if(panel.hidden && selected) useLegacy();
         sync(data.authenticated===true?data.expires:0);
-      }).catch(()=>{if(revision===epoch){sync();panel.hidden=true;useLegacy();}})
+        if(unifiedDriveReady()&&active()&&driveLinked)void window.lhsDriveBroker?.restoreUnified?.();
+        if(didFailUnified){(active()?workspaceStatus:message).textContent='Google did not complete the combined login. You may use regular sign-in.';}
+
+      }).catch(()=>{if(revision===epoch){unifiedReady=false;driveLinked=false;sync();panel.hidden=true;useLegacy();}})
         .finally(()=>{refreshing=null;});
       return refreshing;
     }
@@ -130,9 +153,9 @@
       }finally{signOut.disabled=false;signingOut=false;}
     });
     remember.addEventListener('click',()=>{
-      selected=!selected;remember.setAttribute('aria-pressed',String(selected));enable();
+      selected=!selected;remember.setAttribute('aria-pressed',String(selected));if(unifiedDriveReady()){legacy.hidden=false;button.replaceChildren();}else enable();
     });
-    window.lhsMemberSession=Object.freeze({active});
+    window.lhsMemberSession=Object.freeze({active,unifiedDriveReady,beginDriveLogin});
     // Only a current standard owner session can display the Eduverse entry here.
     let d1Card, d1Epoch=0, d1Request;
     const d1Channel=typeof BroadcastChannel==='function'?new BroadcastChannel('lhs-member-session'):null;
