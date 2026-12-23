@@ -33,3 +33,32 @@
 #writing .studio-language-pair{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:.5rem;align-items:end}
 #writing .studio-language-pair select{display:block;min-height:44px;width:100%;max-width:100%;margin-top:.25rem}
 #writing #studioPanelpractice{grid-column:1/-1;max-width:780px;width:100%;box-sizing:border-box;justify-self:center}
+
+/* Studio v4: compact, one-column lookup, optional input techniques. */
+#writing.mandarin-writing{max-width:780px}
+#writing .studio-layout{grid-template-columns:minmax(0,1fr);gap:.65rem}
+#writing .studio-composer{padding:.8rem;position:relative}
+#writing .studio-mode-tabs{gap:.35rem;flex-wrap:nowrap}
+#writing .studio-mode-tabs button{flex:1 1 0;min-width:0;white-space:normal;font-size:.9rem;padding:.55rem .25rem;scroll-margin-bottom:10rem}
+#writing .studio-sr-only{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#writing .studio-searchbox{display:flex;align-items:center;min-width:0;gap:.35rem;border:1px solid #697387;border-radius:12px;background:#12151d;padding:.2rem .45rem}
+#writing .studio-searchbox:focus-within{border-color:#d7a960;box-shadow:0 0 0 1px #d7a960}
+#writing #studioSearchIcon{font-size:1.55rem;color:#e5c389;padding:.1rem .35rem}
+#writing #mandarinWritingText{border:none;background:transparent;min-height:44px;flex:1 1 0;min-width:0;outline:none;box-shadow:none;padding:.65rem .25rem;font-size:1rem;resize:none;margin:0}
+#writing [data-mode=dictionary] #mandarinWritingText{height:44px;max-height:44px;line-height:1.35;white-space:nowrap;overflow:auto}
+#writing [data-mode=translator] #mandarinWritingText{min-height:112px;resize:vertical}
+#writing #studioClearInput{flex:0 0 44px;min-height:44px;background:transparent;color:#cfd5e4;font-size:1.35rem;border:0;padding:0}
+#writing .studio-input-actions{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.35rem}
+#writing .studio-input-actions button{min-height:44px;font-size:.85rem;background:transparent;color:#e5c389;border:1px solid transparent;border-radius:8px}
+#writing .studio-input-actions button[aria-pressed=true]{border-color:#d7a960;background:#3e3023}
+#writing .studio-results{padding:.75rem 1rem}
+#writing .studio-results .writing-status{margin:.1rem 0 .35rem}
+#writing .studio-reference{margin-top:1rem;color:#9faabf;font-size:.8rem}
+#writing .studio-dictionary-row{padding:.8rem 0}
+#writing .studio-dictionary-row h4{font-size:1.7rem}
+#writing .studio-dictionary-row p{margin:.3rem 0;line-height:1.5}
+#writing .studio-dictionary-row .writing-toolbar button{padding:.35rem .55rem;font-size:.82rem}
+#writing #studioLanguages{margin-bottom:.7rem}
+#writing #studioLanguages label{margin:0}
+#writing #studioTranslate{min-height:44px;width:100%;background:#654b2b;color:#fff0ca;border:1px solid #d7a960}
+#writing #studioPanelpractice{justify-self:stretch}
