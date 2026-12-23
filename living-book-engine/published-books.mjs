@@ -1,4 +1,4 @@
-import { act2PrivateBooks } from './season2-act2.mjs?v=act2-art-1';
+import { act2PrivateBooks, act2MultilingualBook } from './season2-act2.mjs?v=act2-multilingual-1';
 import { season2Book } from './season2-book.mjs?v=r6-release-1';
 
 export const EPUB_BOOKS = {
@@ -15,6 +15,6 @@ export const EPUB_BOOKS = {
   },
   season2: season2Book,
   act2PrivateZh: act2PrivateBooks[0],
-  act2PrivateId: act2PrivateBooks[1]
+  act2PrivateId: act2MultilingualBook
 };
-export const publishedBooks=Object.freeze(Object.values(EPUB_BOOKS));
+export const publishedBooks=Object.freeze(Object.values(EPUB_BOOKS).filter(b=>b.id!=='vod-s02-act2-zh'));
