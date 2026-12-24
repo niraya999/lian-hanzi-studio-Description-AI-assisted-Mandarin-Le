@@ -133,39 +133,13 @@
       selected=!selected;remember.setAttribute('aria-pressed',String(selected));enable();
     });
     window.lhsMemberSession=Object.freeze({active});
-    // Only a current standard owner session can display the Eduverse entry here.
-    let d1Card, d1Epoch=0, d1Request;
+    // Keep cross-tab member logout; Eduverse content belongs only on its secured page.
     const d1Channel=typeof BroadcastChannel==='function'?new BroadcastChannel('lhs-member-session'):null;
     d1Channel?.addEventListener('message',e=>{if(e.data==='logout'){++epoch;driveBridgeController?.abort();useLegacy();sync();document.dispatchEvent(new Event('lhs:member-signout'));}});
     document.addEventListener('lhs:d1-local-logout',()=>{d1Channel?.postMessage('logout');});
-    function clearD1(){
-      ++d1Epoch;d1Request?.abort();d1Request=null;d1Card?.remove();d1Card=null;
-    }
-    async function showD1(){
-      clearD1();if(!active()||location.hash!=='#member')return;
-      const anchor=document.getElementById('hub')?.querySelector('.hub-heading');if(!anchor)return;
-      const version=d1Epoch,controller=new AbortController();d1Request=controller;
-      const timeout=setTimeout(()=>controller.abort(),5000);
-      try{
-        const response=await fetch('/api/eduverse-d1/teacher',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'list'}),credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal});
-        if(!response.ok||!/^application\/json\b/i.test(response.headers.get('Content-Type')||''))return;
-        const data=await response.json();
-        if(version!==d1Epoch||!active()||location.hash!=='#member'||data.storage!=='D1'||!Array.isArray(data.students))return;
-        d1Card=document.createElement('section');d1Card.setAttribute('aria-label','Eduverse Students & Progress');
-        d1Card.style.cssText='margin:12px 0 18px;padding:14px;border:1px solid #9d8052;border-radius:12px;background:rgba(125,99,55,.12);';
-        const h=document.createElement('h3');h.textContent='Lian Eduverse';
-        const note=document.createElement('p');note.textContent='Students · Current Grade · Progress · D1';
-        const link=document.createElement('a');link.href='./eduverse/';link.textContent='Open Eduverse';link.style.cssText='display:inline-block;margin-top:.5rem;color:#dcc18b;font-weight:700;';
-        link.addEventListener('click',()=>{const nav=document.getElementById('openEduverse');if(nav?.target==='_blank'){link.target='_blank';link.rel='noopener';}});
-        d1Card.append(h,note,link);anchor.insertAdjacentElement('afterend',d1Card);
-      }catch{/* The secured Eduverse page remains the primary entry. */}
-      finally{clearTimeout(timeout);if(d1Request===controller)d1Request=null;}
-    }
-    document.addEventListener('lhs:member-session-changed',showD1);
     function onReturn(){
       if(document.hidden)return;
-      if(location.hash==='#member')refresh().then(async()=>{if(!active())await ensureDriveMember();if(active()&&!d1Request)showD1();});
-      else clearD1();
+      if(location.hash==='#member')refresh().then(async()=>{if(!active())await ensureDriveMember();});
     }
     window.addEventListener('hashchange',onReturn);
     window.addEventListener('pageshow',onReturn);
