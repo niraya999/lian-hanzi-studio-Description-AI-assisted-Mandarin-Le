@@ -3,15 +3,15 @@ import { season2Book } from './season2-book.mjs?v=r6-release-1';
 
 export const EPUB_BOOKS = {
   act1: {
-    id: 'act1', fileId: '1XJvgYxgAeAGjScbHi24dBVHzLd3ovPxD',
+    id: 'act1',
     bookKey: 'vod-act1-mobile-v1-8', cover: 'assets/act1-cover.jpg', title: 'Voices of Dawn — Act I',
-    edition: 'ACT I · EPUB EDITION', language:'id'
+    edition: 'ACT I · MULTILINGUAL', language:'id', verifiedRelease:true, multilingual:true, supportedLanguages:['id','zh-Hant','en']
   },
   act2: {
-    id: 'act2', fileId: '1iw-BuK8DxQkjVTZgSCIJ8DvhySLBVNqd',
+    id: 'act2',
     // Bump this key when replacing the Drive EPUB so stale IndexedDB bytes are ignored.
     bookKey: 'vod-act2-mobile-v1-1', cacheKey: 'vod-act2-mobile-v1-4', cover: 'assets/act2-cover.jpg', title: 'Voices of Dawn — Act II',
-    edition: 'ACT II · EPUB EDITION', language:'id'
+    edition: 'ACT II · MULTILINGUAL', language:'id', verifiedRelease:true, multilingual:true, supportedLanguages:['id','zh-Hant','en']
   },
   season2: season2Book,
   act2PrivateZh: act2PrivateBooks[0],
