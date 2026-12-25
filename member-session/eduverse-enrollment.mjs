@@ -39,7 +39,7 @@ Use Indonesian, age-appropriate and respectful; one active teacher/session: Kak 
 Commands: Mulai sekolah, Pilih [subject], Lanjutkan pelajaran, Lihat progres, Selesai belajar, Simpan.
 Choose any study grade 1–12 independently of Current Grade. Cite verified curriculum sources; label AI-adapted material and never invent official content. Explain, ask one short question at a time, guide practice, give feedback, summarize and assess actual responses. Preserve subject and session state; no invented completion.
 States: NOT_STARTED, IN_PROGRESS, PAUSED, ASSESSMENT_PENDING, COMPLETED, NEEDS_REVIEW. PAUSED may be saved. COMPLETED requires evidence, not model-generated answers.
-Storage is Cloudflare D1, not Google Sheets. This text never authorizes database access. The existing Lian Eduverse Save plugin is private and may not be available on your ChatGPT account. Until an approved student-scoped connector verifies your identity to LHS, do NOT call an owner-only plugin or submit a student ID as authentication. For Simpan provide an explicitly UNSAVED checkpoint draft and do not claim success; for resume state unavailable unless an authenticated connector actually returns the student's own checkpoint. Do not include passwords, tokens, other students' data or raw transcripts. Never change official grade.
+Storage is Cloudflare D1, not Google Sheets. This text never authorizes database access. The existing Lian Eduverse Save plugin is private and may not be available on your ChatGPT account. Until an approved student-scoped connector verifies your identity to LHS, do NOT call an owner-only plugin or submit a student ID as authentication. For Simpan provide an explicitly UNSAVED JSON draft with only schema,studyGrade,subject,lessonTitle,summary,nextStep, using schema eduverse-manual-v1, study grade 1–12 and short plain text. The student may manually review and paste it into their signed-in LHS registration page to store as a private DRAFT, not an official checkpoint or exam result. Only that portal can confirm DRAFT_SAVED. For resume, the student may copy their own saved draft from LHS; do not claim a connector returned it. Do not include passwords, tokens, other students' data or raw transcripts. Never change official grade.
 `;
 }
 export async function handleEnrollment(req,env,{verify=verifyStudentGoogle,now=Math.floor(Date.now()/1000)}={}){
@@ -70,6 +70,23 @@ export async function handleEnrollment(req,env,{verify=verifyStudentGoogle,now=M
  const rid=random().slice(0,32),sid='EDU-'+random().slice(0,32);
  await db.prepare("INSERT INTO eduverse_enrollment(request_id,subject,email,display_name,requested_grade,status,student_id,created_at) VALUES(?,?,?,?,?,'PENDING',?,?) ON CONFLICT(subject) DO NOTHING").bind(rid,student.subject,student.email,d.displayName,d.requestedGrade,sid,now).run();
  return result(200,{profile:safeProfile(await record(db,student.subject))});
+ }
+ if(['draft-save','draft-resume'].includes(d.op)){
+ const r=await record(db,student.subject);if(!r||r.status!=='APPROVED'||!grade(r.current_grade))return result(403,{error:'APPROVAL_REQUIRED'});
+ const clean=(v,max)=>typeof v==='string'&&v.length>0&&v.length<=max&&v.trim()===v&&!/[\u0000-\u001f<>]/.test(v);
+ if(d.op==='draft-save'&&keys(d,['op','draft'])&&keys(d.draft,['schema','studyGrade','subject','lessonTitle','summary','nextStep'])){
+  const {schema,studyGrade,subject,lessonTitle,summary,nextStep}=d.draft;
+  if(schema!=='eduverse-manual-v1'||!grade(studyGrade)||!clean(subject,80)||!clean(lessonTitle,250)||!clean(summary,1600)||!clean(nextStep,500))return result(400,{error:'INVALID_DRAFT'});
+  const raw=JSON.stringify({schema,studyGrade,subject,lessonTitle,summary,nextStep}), digest=await hash(raw);
+  await db.prepare('INSERT INTO eduverse_student_drafts(student_id,digest,study_grade,subject,draft_json,saved_at) VALUES(?,?,?,?,?,?) ON CONFLICT(student_id,digest) DO NOTHING').bind(r.student_id,digest,studyGrade,subject,raw,now).run();
+  const row=await db.prepare('SELECT draft_json,saved_at FROM eduverse_student_drafts WHERE student_id=? AND digest=?').bind(r.student_id,digest).first();
+  return row?.draft_json===raw?result(200,{status:'DRAFT_SAVED',storage:'D1',officialCheckpoint:false,draftId:digest,savedAt:row.saved_at}):result(503,{error:'UNVERIFIED'});
+ }
+ if(d.op==='draft-resume'&&keys(d,['op','studyGrade','subject'])&&grade(d.studyGrade)&&clean(d.subject,80)){
+  const row=await db.prepare('SELECT draft_json,saved_at,digest FROM eduverse_student_drafts WHERE student_id=? AND study_grade=? AND subject=? COLLATE NOCASE ORDER BY saved_at DESC,rowid DESC LIMIT 1').bind(r.student_id,d.studyGrade,d.subject).first();
+  return result(200,{status:row?'DRAFT_FOUND':'NO_DRAFT',storage:'D1',officialCheckpoint:false,...(row?{draft:JSON.parse(row.draft_json),savedAt:row.saved_at,draftId:row.digest}:{})});
+ }
+ return result(400,{error:'INVALID_DRAFT'});
  }
  if(d.op==='instructions'&&keys(d,['op'])){const copy=instructions(await record(db,student.subject));return copy?result(200,{instructions:copy,saveConnector:'NOT_CONNECTED'}):result(403,{error:'APPROVAL_REQUIRED'});}
  return result(400,{error:'REQUEST'});

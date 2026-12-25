@@ -10,3 +10,6 @@ CREATE TABLE IF NOT EXISTS eduverse_enrollment(
  student_id TEXT NOT NULL UNIQUE,created_at INTEGER NOT NULL,decided_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS eduverse_enrollment_status ON eduverse_enrollment(status,created_at);
+-- Private student-authored drafts; not official checkpoint, exam, or grade data.
+CREATE TABLE IF NOT EXISTS eduverse_student_drafts(student_id TEXT NOT NULL REFERENCES eduverse_enrollment(student_id),digest TEXT NOT NULL,study_grade INTEGER NOT NULL CHECK(study_grade BETWEEN 1 AND 12),subject TEXT NOT NULL,draft_json TEXT NOT NULL,saved_at INTEGER NOT NULL,PRIMARY KEY(student_id,digest));
+CREATE INDEX IF NOT EXISTS eduverse_student_drafts_lookup ON eduverse_student_drafts(student_id,study_grade,subject,saved_at);
