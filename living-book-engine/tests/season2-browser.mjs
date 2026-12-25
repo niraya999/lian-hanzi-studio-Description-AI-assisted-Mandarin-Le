@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { stat, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { REGISTRY_NAME } from '../season2-registry.mjs';
+import { S1_RELEASES } from '../season1-registry.mjs';
 import { createReadStream } from 'node:fs';
 import { createServer } from 'node:http';
 import JSZip from 'jszip';
@@ -56,9 +57,27 @@ try {
     window.lhsDriveBroker = { getAccessToken: async () => session, requestAccessToken: async () => session };
     localStorage.setItem('lhs.vod.music.chapterProgress.v1', '4');
   });
+  // This fixture exercises the S1 share UI without publishing real EPUB identity.
+  await page.addInitScript(commitment => {
+    const original=crypto.subtle.digest.bind(crypto.subtle);
+    crypto.subtle.digest=async (algorithm,data)=>{
+      const text=new TextDecoder().decode(data);
+      if(text===JSON.stringify(['urn:synthetic:act1','b'.repeat(64)]))
+        return Uint8Array.from(commitment.match(/../g),v=>parseInt(v,16)).buffer;
+      return original(algorithm,data);
+    };
+  }, S1_RELEASES.act1.commitment);
   await page.route('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', r => r.fulfill({ path: jszip, contentType: 'application/javascript' }));
   await page.route('https://www.googleapis.com/**', r => {
     if (r.request().url().includes('/about?')) return r.fulfill({ json: { user: { permissionId: accountId } } });
+    const url = new URL(r.request().url());
+    const query = url.searchParams.get('q') || '';
+    const s1 = Object.entries(S1_RELEASES).find(([, release]) => query.includes(release.name));
+    if (s1) return r.fulfill({ json: { files: [{ id: 'mock-s1-registry', name: s1[1].name, mimeType: 'application/json', trashed: false }] } });
+    if (url.pathname.endsWith('/mock-s1-registry')) {
+      return r.fulfill({ json: { schemaVersion: 1, bookId: 'act1', version: '0.4', releaseStatus: 'OWNER_APPROVED', publication: 'RELEASED', stagingOnly: false, epubIdentifier: 'urn:synthetic:act1', sha256: 'b'.repeat(64), epubFileId: 'mock-s1-epub', epubMd5: 'a'.repeat(32), supportedLanguages: ['zh-Hant','en','id'] } });
+    }
+    if (url.pathname.endsWith('/mock-s1-epub')) return r.fulfill({ json: { id: 'mock-s1-epub', mimeType: 'application/epub+zip', trashed: false, md5Checksum: 'a'.repeat(32), sha256Checksum: 'b'.repeat(64) } });
     if (r.request().url().includes('/files?')) return r.fulfill({ json: { files: failDiscovery ? [] : [{ id: 'mock-registry' }] } });
     if (r.request().url().includes('/mock-registry?fields=')) return r.fulfill({ json: { id: 'mock-registry', name: REGISTRY_NAME, mimeType: 'application/json', trashed: false } });
     if (r.request().url().includes('/mock-registry?')) return r.fulfill({ json: { schemaVersion: 1, bookId: 'voices-of-dawn-s02', edition: 'act1-multilingual-r6-v4.7', releaseStatus:'OWNER_APPROVED',stagingOnly:false,epubIdentifier:'urn:vod:s02:act1:multilingual:r6-v4.7',epubSha256:sha256, epubFileId: 'mock-season2-epub', pdfFileId: 'mock-season2-pdf', epubMd5: md5 } });

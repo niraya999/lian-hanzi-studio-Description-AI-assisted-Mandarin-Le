@@ -1,8 +1,9 @@
+import { resolveSeason1Registry } from './season1-registry.mjs?v=s1-multilingual-1';
 import { resolveAct2Registry } from './season2-act2.mjs?v=act2-multilingual-1';
 import { createDriveAuthorization } from './drive-auth.mjs';
-import { EPUB_BOOKS, publishedBooks } from './published-books.mjs?v=act2-multilingual-1';
+import { EPUB_BOOKS, publishedBooks } from './published-books.mjs?v=s1-multilingual-1';
 import { resolveSeason2Registry } from './season2-registry.mjs?v=r6-release-1';
-import { mountMyBooks } from './my-books.mjs?v=act2-multilingual-1';
+import { mountMyBooks } from './my-books.mjs?v=s1-multilingual-1';
 
 const settings = document.querySelector('#settings .studio-settings-grid');
 if (settings) {
@@ -34,6 +35,7 @@ if (settings) {
     async resolvePublishedFile(id,session){
       const book=publishedBooks.find(entry=>entry.id===id);
       if(!book)throw new Error('Unknown book.');
+      if(book.verifiedRelease)return (await resolveSeason1Registry({book,session})).fileId;
       if(book.multilingual)return (await resolveAct2Registry({book,session})).epubFileId;
       if(book!==EPUB_BOOKS.season2)return book.fileId;
       let registryId='';
