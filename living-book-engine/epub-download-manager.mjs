@@ -1,0 +1,221 @@
+// Private EPUBs live only in memory. No URLs, tokens or file identities are
+// published by the status API. A completed buffer is handed to its requester
+// and immediately removed from the manager.
+const DRIVE = 'https://www.googleapis.com/drive/v3/files/';
+const MAX_BYTES = 256 * 1024 * 1024;
+const HASH = /^[a-f0-9]{64}$/i;
+const ID = /^[A-Za-z0-9_-]{5,180}$/;
+const failure = (code, message) => Object.assign(new Error(message), { code });
+const cancelled = () => failure('CANCELLED', 'EPUB download cancelled.');
+const denied = () => failure('AUTH_REQUIRED', 'Drive access changed. Reconnect and reopen the book.');
+const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+const digest = async bytes => hex(await crypto.subtle.digest('SHA-256', bytes));
+const same = (a, b) => a.id === b.id && a.version === b.version &&
+  a.sha256 === b.sha256 && a.size === b.size;
+
+export function createEpubDownloadManager({ fetchImpl = (...args) => fetch(...args),
+  hash = digest, retentionMs = 300000, checkMs = 30000, maxBytes = MAX_BYTES,
+  maxJobs = 3 } = {}) {
+  const jobs = new Map(), listeners = new Set();
+  let epoch = 0, sequence = 0;
+  const snapshot = () => [...jobs.values()].map(j => ({
+    id: j.id, state: j.state, received: j.received, total: j.meta.size,
+    canResume: j.state === 'paused' || j.state === 'interrupted',
+    resumesBytes: Boolean(j.meta.version && j.meta.sha256 && j.received)
+  }));
+  const notify = () => {
+    const list = snapshot();
+    for (const fn of listeners) { try { fn(list); } catch {} }
+    for (const j of jobs.values()) for (const fn of j.callbacks) {
+      try { fn({ phase:'download', percent:j.meta.size ? Math.floor(j.received*100/j.meta.size) : null,
+        detail:j.state === 'verifying' ? 'Verifying EPUB integrity…' :
+          j.state === 'checking' ? 'Connecting to Google Drive…' : 'Downloading EPUB…' }); } catch {}
+    }
+  };
+  const clearTimers = j => { clearTimeout(j.expiry); clearInterval(j.check); };
+  const discard = j => {
+    clearTimers(j); j.controller?.abort(); j.chunks = []; j.received = 0;
+    jobs.delete(j.key);
+  };
+  const finish = (j, error, bytes) => {
+    if (jobs.get(j.key) !== j) return;
+    discard(j);
+    if (error) j.reject(error); else j.resolve(bytes);
+    notify();
+  };
+  async function sessionFor(spec) {
+    let session;
+    try { session = await spec.authorize(); } catch { throw denied(); }
+    if (!session?.token || session.accountId !== spec.accountId) throw denied();
+    return session;
+  }
+  async function metadata(spec, session, signal) {
+    const url = DRIVE + encodeURIComponent(spec.fileId) +
+      '?fields=id,name,mimeType,size,version,sha256Checksum,trashed,capabilities(canDownload)';
+    const r = await fetchImpl(url, { headers: { Authorization: 'Bearer ' + session.token },
+      cache: 'no-store', signal });
+    if (r.status === 401 || r.status === 403 || r.status === 404) throw denied();
+    if (!r.ok) throw failure('METADATA', 'Could not verify the EPUB file.');
+    const f = await r.json();
+    if (f.id !== spec.fileId || f.trashed !== false || f.capabilities?.canDownload === false ||
+        (f.mimeType !== 'application/epub+zip' && !(spec.allowLegacyMime && /\.epub$/i.test(f.name || '')))) throw denied();
+    const size = f.size == null ? null : Number(f.size);
+    const limit = Math.min(maxBytes, spec.maxBytes || maxBytes);
+    if (size !== null && (!Number.isSafeInteger(size) || size < 22 || size > limit))
+      throw failure('SIZE', 'EPUB exceeds the supported memory limit.');
+    const sha256 = HASH.test(f.sha256Checksum || '') ? f.sha256Checksum.toLowerCase() : null;
+    if (spec.sha256 && sha256 && spec.sha256.toLowerCase() !== sha256)
+      throw failure('CHANGED', 'The EPUB version changed.');
+    if (!spec.sha256 && !sha256)
+      throw failure('CHECKSUM', 'Drive did not provide a verifiable EPUB checksum.');
+    return Object.freeze({ id: f.id, size, version: /^\d+$/.test(String(f.version ?? '')) ? String(f.version) : null,
+      sha256: spec.sha256?.toLowerCase() || sha256 });
+  }
+  async function validate(spec, session) {
+    try { await spec.validate?.(session); } catch { throw denied(); }
+  }
+  function watch(j) {
+    clearInterval(j.check);
+    if (checkMs <= 0) return;
+    let checking = false;
+    j.check = setInterval(async () => {
+      if (checking || jobs.get(j.key) !== j) return;
+      checking = true;
+      try {
+        const session = await sessionFor(j.spec);
+        await validate(j.spec, session);
+        if (!same(j.meta, await metadata(j.spec, session)))
+          throw failure('CHANGED', 'The EPUB version changed.');
+      } catch (error) {
+        if (jobs.get(j.key) === j) finish(j, error.code === 'CHANGED' ? error : denied());
+      } finally { checking = false; }
+    }, checkMs);
+  }
+  function retain(j, state) {
+    clearTimers(j); j.state = state;
+    if (!j.meta.version || !j.meta.sha256 || !j.meta.size || j.received >= j.meta.size) { j.chunks = []; j.received = 0; }
+    j.expiry = setTimeout(() => finish(j, failure('EXPIRED', 'Download session expired. Open the book again.')), retentionMs);
+    watch(j);
+    notify();
+  }
+  async function run(j) {
+    if (j.running || jobs.get(j.key) !== j) return;
+    clearTimers(j); j.running = true; j.state = 'checking'; j.stop = null;
+    const controller = new AbortController(); j.controller = controller; notify();
+    try {
+      const session = await sessionFor(j.spec);
+      await validate(j.spec, session);
+      const current = await metadata(j.spec, session, controller.signal);
+      if (!same(j.meta, current)) throw failure('CHANGED', 'The EPUB version changed. Open the book again.');
+      if (controller.signal.aborted) throw cancelled();
+      const headers = { Authorization: 'Bearer ' + session.token };
+      const offset = j.received;
+      if (offset) headers.Range = 'bytes=' + offset + '-';
+      const r = await fetchImpl(DRIVE + encodeURIComponent(j.spec.fileId) + '?alt=media',
+        { headers, cache: 'no-store', signal: controller.signal });
+      if ([401,403,404].includes(r.status)) throw denied();
+      if (r.status >= 500 || r.status === 429) throw failure('NETWORK', 'Drive transfer interrupted.');
+      if (offset && r.status === 200) { j.chunks = []; j.received = 0; }
+      else if (offset) {
+        const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(r.headers.get('Content-Range') || '');
+        if (r.status !== 206 || !range || +range[1] !== offset || +range[2] !== j.meta.size - 1 ||
+            +range[3] !== j.meta.size) throw failure('RANGE', 'Invalid Drive range. Reopen to restart safely.');
+      } else if (r.status !== 200) throw failure('RANGE', 'Unexpected partial EPUB response.');
+      if (!r.body?.getReader) throw failure('STREAM', 'This browser cannot stream the EPUB safely.');
+      j.state = 'downloading'; notify();
+      watch(j);
+      const reader = r.body.getReader();
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (controller.signal.aborted || jobs.get(j.key) !== j) throw cancelled();
+          j.received += value.byteLength;
+          const retained = [...jobs.values()].reduce((n, job) => n + job.received, 0);
+          if (retained > maxBytes || j.received > (j.spec.maxBytes || maxBytes) ||
+              (j.meta.size !== null && j.received > j.meta.size))
+            throw failure('SIZE', 'The EPUB changed or exceeds the memory limit.');
+          j.chunks.push(value.slice());
+          const progress = j.meta.size ? Math.floor(j.received*100/j.meta.size) : Math.floor(Date.now()/250);
+          if (progress !== j.lastProgress) { j.lastProgress = progress; notify(); }
+        }
+      } finally { reader.releaseLock(); }
+      if (j.meta.size !== null && j.received !== j.meta.size)
+        throw failure('NETWORK', 'The EPUB transfer was interrupted.');
+      j.state = 'verifying'; notify(); clearInterval(j.check);
+      const bytes = new Uint8Array(j.received);
+      let pos = 0; for (const chunk of j.chunks) { bytes.set(chunk, pos); pos += chunk.length; }
+      j.chunks = [];
+      if (j.meta.sha256 && await hash(bytes.buffer) !== j.meta.sha256)
+        throw failure('CHECKSUM', 'EPUB checksum mismatch. Reopen to restart safely.');
+      const finalSession = await sessionFor(j.spec);
+      await validate(j.spec, finalSession);
+      if (!same(j.meta, await metadata(j.spec, finalSession, controller.signal))) throw failure('CHANGED', 'The EPUB version changed.');
+      if (controller.signal.aborted) throw cancelled();
+      finish(j, null, bytes.buffer);
+    } catch (error) {
+      if (jobs.get(j.key) !== j) return;
+      j.running = false;
+      if (j.stop === 'pause' && (!error.code || error.name === 'AbortError' || error.code === 'CANCELLED')) retain(j, 'paused');
+      else if (error.code && !['NETWORK'].includes(error.code)) finish(j, error);
+      else retain(j, 'interrupted');
+    } finally { j.running = false; }
+  }
+  async function request(spec) {
+    if (!spec?.accountId || !ID.test(spec.fileId || '') || typeof spec.authorize !== 'function' ||
+        (spec.sha256 && !HASH.test(spec.sha256))) throw denied();
+    const started = epoch, frozen = Object.freeze({ ...spec });
+    const session = await sessionFor(frozen);
+    for (const job of [...jobs.values()]) if (job.spec.accountId !== session.accountId) finish(job, denied());
+    await validate(frozen, session);
+    const meta = await metadata(frozen, session);
+    if (started !== epoch) throw denied();
+    const key = JSON.stringify([frozen.accountId, meta.id, meta.version, meta.sha256, meta.size]);
+    const existing = jobs.get(key);
+    if (existing) { if (typeof frozen.onProgress === 'function') existing.callbacks.add(frozen.onProgress); return existing.promise; }
+    for (const j of [...jobs.values()]) if (j.spec.accountId === frozen.accountId && j.meta.id === meta.id)
+      finish(j, failure('CHANGED', 'The EPUB version changed.'));
+    if (jobs.size >= maxJobs) throw failure('BUSY', 'Too many EPUB downloads are active.');
+    let resolve, reject;
+    const promise = new Promise((a,b) => { resolve=a; reject=b; });
+    const j = { key, id: ++sequence, spec: frozen, meta, promise, resolve, reject,
+      chunks: [], received: 0, state: 'checking', running: false,
+      callbacks: new Set(typeof frozen.onProgress === 'function' ? [frozen.onProgress] : []) };
+    jobs.set(key, j); void run(j); return promise;
+  }
+  function action(id, type) {
+    const j = [...jobs.values()].find(job => job.id === id);
+    if (!j) return;
+    if (type === 'cancel') { finish(j, cancelled()); return; }
+    if (type === 'pause' && ['checking','downloading'].includes(j.state)) {
+      j.stop = 'pause'; j.controller?.abort(); return;
+    }
+    if (type === 'resume' && ['paused','interrupted'].includes(j.state) && !j.running) void run(j);
+  }
+  function clear() {
+    epoch++;
+    for (const j of [...jobs.values()]) finish(j, denied());
+  }
+  return Object.freeze({ request, action, clear, snapshot,
+    subscribe(fn) { listeners.add(fn); fn(snapshot()); return () => listeners.delete(fn); } });
+}
+
+// The shell owns the manager so changing LHS tabs never destroys the transfer.
+export function downloadHost(win) {
+  try {
+    if (win.parent !== win && win.parent.location.origin === win.location.origin &&
+        win.parent.document.getElementById('studioAutoHeader')) return win.parent;
+  } catch {}
+  return win;
+}
+export function getEpubDownloadManager(win = window) {
+  const host = downloadHost(win);
+  if (!host.lhsEpubDownloadManager) {
+    const manager = createEpubDownloadManager();
+    Object.defineProperty(host, 'lhsEpubDownloadManager', { value: manager, configurable: true });
+    for (const event of ['lhs-drive-disconnected','lhs-drive-connected','pagehide'])
+      host.addEventListener(event, () => manager.clear());
+    host.document.addEventListener('lhs:member-signout', () => manager.clear());
+  }
+  return host.lhsEpubDownloadManager;
+}

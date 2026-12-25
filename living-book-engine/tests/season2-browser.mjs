@@ -89,7 +89,7 @@ try {
       }});
       return r.fulfill({ status: 200, contentType: 'application/epub+zip', body: bytes });
     }
-    if (r.request().url().includes('mock-season2-epub')) return denyAccess ? r.fulfill({ status: 403 }) : r.fulfill({ json: { id: 'mock-season2-epub', mimeType: 'application/epub+zip', md5Checksum: md5,sha256Checksum:sha256 } });
+    if (r.request().url().includes('mock-season2-epub')) return denyAccess ? r.fulfill({ status: 403 }) : r.fulfill({ json: { id: 'mock-season2-epub', mimeType: 'application/epub+zip', trashed:false, size:String(hashBytes.length), version:'1', md5Checksum: md5,sha256Checksum:sha256 } });
     return r.fulfill({ status: 404, body: 'Not a configured mock.' });
   });
   await page.goto(process.env.LIVING_BOOK_URL || 'http://127.0.0.1:4173/');

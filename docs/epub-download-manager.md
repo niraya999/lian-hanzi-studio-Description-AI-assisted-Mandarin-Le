@@ -1,0 +1,27 @@
+# EPUB Download Manager
+
+The LHS shell owns the active transfer manager. The Living Book reader joins
+transfers by verified Drive account, file, version, checksum and size. Closing
+the reader or changing LHS tabs does not cancel a transfer. The compact header
+control provides pause, resume and cancel. Cancel discards the buffer.
+
+Private bytes stay in memory and are never written to browser storage. A
+paused or interrupted transfer expires after five minutes. Resume requires a
+Drive version, SHA-256 and size, a fresh account/access and registry check, and
+a matching 206 Content-Range. If Drive ignores Range, the response is restarted
+from zero. Invalid ranges, changed versions, missing checksums and checksum
+failures fail closed. Completed buffers are removed from the manager and are
+not exported. Existing public legacy offline behavior remains separate.
+
+Logout and member sign-out clear transfers. While a transfer is active or
+paused, access and version are checked periodically and again before bytes
+are delivered. Browser suspension can delay timers and network activity.
+Closing the tab, reloading, or operating-system suspension can interrupt the
+transfer; this is not an OS background download service. Drive must expose
+Content-Range to the browser for byte-range resume to work. Otherwise the
+transfer must be restarted. The manager caps retained transfer data at
+256 MiB total, with a 96 MiB limit for personal EPUBs.
+
+Tests use synthetic Drive responses and Chromium desktop/mobile emulation.
+They do not establish live Drive Range/CORS behavior or physical-device
+background behavior. No new OAuth scope or persistent private cache is used.

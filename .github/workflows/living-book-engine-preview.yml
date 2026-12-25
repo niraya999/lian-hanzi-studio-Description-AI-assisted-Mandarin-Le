@@ -22,7 +22,7 @@ jobs:
       - name: Run unit and integration tests
         run: node --test living-book-engine/tests/engine.test.mjs living-book-engine/tests/drive-auth.test.mjs living-book-engine/tests/drive-assets.test.mjs living-book-engine/tests/chapter-document.test.mjs living-book-engine/tests/voices-prologue.test.mjs living-book-engine/tests/audiobook.test.mjs living-book-engine/tests/season2-book.test.mjs living-book-engine/tests/season2-registry.test.mjs
       - name: Run Season I registry and reading-mode regressions
-        run: node --test tests/season1-registry.test.mjs tests/r6-reading-mode.test.mjs tests/season1-presentation.test.mjs
+        run: node --test tests/season1-registry.test.mjs tests/r6-reading-mode.test.mjs tests/season1-presentation.test.mjs tests/epub-download-manager.test.mjs
       - name: Serve the standalone reader
         run: |
           python3 -m http.server 4173 --bind 127.0.0.1 --directory living-book-engine >/tmp/living-book-http.log 2>&1 &
@@ -42,6 +42,16 @@ jobs:
         run: node living-book-engine/tests/browser-smoke.mjs
       - name: Exercise verified Season I title presentation
         run: node living-book-engine/tests/season1-title-browser.mjs
+      - name: Exercise EPUB downloads through LHS navigation
+        run: |
+          python3 -m http.server 4174 --bind 127.0.0.1 >/tmp/lhs-download-http.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4174/ >/dev/null; then break; fi
+            sleep 1
+          done
+          node living-book-engine/tests/epub-download-browser.mjs
       - name: Exercise authenticated Voice of Dawn reader and audiobook
         env:
           LIVING_BOOK_URL: http://127.0.0.1:4173/
