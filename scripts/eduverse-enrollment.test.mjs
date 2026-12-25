@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFileSync} from 'node:fs';import {handleEnrollment,enrollmentTeacher,verifyStudentGoogle} from '../member-session/eduverse-enrollment.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFileSync} from 'node:fs';import {handleEnrollment,enrollmentTeacher,verifyStudentGoogle,instructions} from '../member-session/eduverse-enrollment.mjs';
 function setup(){const db=new DatabaseSync(':memory:');db.exec("CREATE TABLE students(student_id TEXT PRIMARY KEY,display_name TEXT NOT NULL,current_grade INTEGER NOT NULL); INSERT INTO students VALUES('legacy','Existing',4);");db.exec(readFileSync(new URL('../member-session/eduverse-enrollment-schema.sql',import.meta.url),'utf8'));const d1={prepare(sql){return {bind(...args){const s=db.prepare(sql);return {first:()=>s.get(...args),all:()=>({results:s.all(...args)}),run:()=>({meta:{changes:Number(s.run(...args).changes)}})};}};},async batch(stmts){db.exec('BEGIN');try{const a=stmts.map(s=>s.run());db.exec('COMMIT');return a;}catch(e){db.exec('ROLLBACK');throw e;}}};return {db,env:{EDUVERSE_ENROLLMENT:'1',EDUVERSE_D1_REAL:'1',EDUVERSE_STUDENT_GOOGLE_CLIENT_ID:'test.apps.googleusercontent.com',EDUVERSE_DB:d1}}}
 const origin='https://lhs.installindonesia.org';const now=1700000000;
 function req(d,cookie='',o=origin){return new Request(origin+'/api/eduverse-d1/enrollment',{method:'POST',headers:{Origin:o,'Content-Type':'application/json',Cookie:cookie},body:JSON.stringify(d)});}
@@ -26,4 +26,14 @@ test('manual private draft fallback: approval required, idempotent, learner isol
  assert.equal((await handleEnrollment(req({...filter,studentId:'legacy'},b),env,{now})).status,400);
  assert.equal((await handleEnrollment(req({op:'draft-save',draft:{...draft,status:'COMPLETED'}},a),env,{now})).status,400);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM students WHERE current_grade=4").get().n,3);
+});
+
+test('verified v3.0 template includes reusable policy only, exposes this approved learner and no supplied unrelated roster or secrets',()=>{
+ const own='EDU-'+'c'.repeat(32), another='EDU-'+'a'.repeat(32);
+ const r={status:'APPROVED',student_id:own,current_grade:5,email:'synthetic-private@example.net',display_name:'Private Learner',otherStudent:another,privateKey:'private-key-canary',workbook:'workbook-canary'};
+ const t=instructions(r);
+ for(const q of ['v3.0 D1','SD 1–6','SMP 7–9','SMA 10–12','A 1–2, B 3–4, C 5–6, D 7–9, E 10, F 11–12','Kak Lian Xin','Bahasa Indonesia/Bahasa Inggris','Kak Lian Yue','Matematika/Pendidikan Pancasila','Kak Lian Meng (MengEr)','IPAS/PJOK','Kak Lian Zhou (蓮舟)','assess understanding, never beliefs','never Bu Guru','never Pak Guru','PAI inactive','Advisor','Teacher teaches','Recorder','KOSP/ATP','OFFICIAL, CLASSROOM, AI-ADAPTED or UNVERIFIED','Mulai sekolah, Pilih kelas, Lanjutkan pelajaran, Latihan soal, Lihat progres, Jeda belajar, Selesai belajar, Simpan','NOT_STARTED, IN_PROGRESS, PAUSED, ASSESSMENT_PENDING, COMPLETED, NEEDS_REVIEW','NO WRITE','student-scoped','NO_CHECKPOINT',"confirmation='Simpan'",'checkpointId','lessonId','resumeQuestion','SAVED_CONFIRMED','read back first','no Sheets or demo writes','UNSAVED JSON','DRAFT_SAVED','Nama/Tanggal','9/10=90','BELUM DAPAT DIHITUNG','no Eduverse branding',own,'Official Current Grade: 5'])assert.ok(t.toLowerCase().includes(q.toLowerCase()),q);
+ for(const q of [another,r.email,r.display_name,r.privateKey,r.workbook])assert.ok(!t.includes(q));
+ assert.equal(instructions({...r,status:'PENDING'}),null);
+ assert.equal(instructions({...r,current_grade:0}),null);
 });
