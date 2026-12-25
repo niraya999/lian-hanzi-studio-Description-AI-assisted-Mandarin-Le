@@ -74,10 +74,10 @@ try{
             let pos=offset,timer;
             const stream=new ReadableStream({start(controller){
               const pump=()=>{try{
-                const end=Math.min(data.length,pos+2048);controller.enqueue(data.slice(pos,end));pos=end;
+                const end=Math.min(data.length,pos+1024);controller.enqueue(data.slice(pos,end));pos=end;
                 if(pos===data.length){clearInterval(timer);controller.close();}
               }catch{clearInterval(timer);}};
-              timer=setInterval(pump,30);
+              timer=setInterval(pump,50);
               init.signal?.addEventListener('abort',()=>{clearInterval(timer);try{controller.error(new DOMException('Aborted','AbortError'));}catch{}},{once:true});
             },cancel(){clearInterval(timer);}});
             return new Response(stream,{status:offset?206:200,headers:offset?{'Content-Range':`bytes ${offset}-${data.length-1}/${data.length}`}:{}});
@@ -108,20 +108,36 @@ try{
     await nav.locator('[data-tab="library"]').click();
     await page.getByRole('button',{name:'Resume',exact:true}).click();
     await nav.locator('[data-tab="living-book"]').click();
+    // Close the Reader while the shell-owned transfer is still running.
+    await reader.locator('#epubReader [data-epub-back]').click();
+    await nav.locator('[data-tab="library"]').click();
+    await page.getByText(/Downloading ·/).waitFor({timeout:3000});
+    await page.getByText('Ready · reopen from shelf').waitFor({timeout:30000});
+    assert.match(await trigger.getAttribute('aria-label'),/available/);
+    const header=page.locator('#studioAutoHeader');
+    const drive=await header.locator('#lhsDriveSignIn').boundingBox(), badge=await trigger.boundingBox();
+    assert.ok(drive&&badge&&(badge.x+badge.width<=drive.x||drive.x+drive.width<=badge.x||
+      badge.y+badge.height<=drive.y||drive.y+drive.height<=badge.y),'header controls must not overlap');
+    await nav.locator('[data-tab="living-book"]').click();
+    await reader.locator('#epubBookCard-act1').click();
     await reader.locator('#epubReader [data-epub-status]').waitFor({state:'hidden',timeout:30000});
     assert.equal(await reader.locator('#epubReader').getAttribute('aria-label'),'Reading Voices of Dawn — Act I');
     const media=await page.evaluate(()=>window.__fixtureMedia);
-    assert.equal(media.length,2);assert.equal(media[0].offset,0);assert.ok(media[1].offset>0);
+    assert.equal(media.length,2,'reopen after background completion must not fetch media again');
+    assert.equal(media[0].offset,0);assert.ok(media[1].offset>0);
     await reader.locator('#epubReader [data-epub-back]').click();
     await reader.locator('#epubBookCard-voices-of-dawn-s02').click();
     await reader.locator('#epubReader [data-epub-status]').waitFor({state:'hidden',timeout:30000});
     await reader.frameLocator('[data-epub-frame]').getByText('Synthetic text.').waitFor();
     await reader.locator('#epubReader [data-epub-back]').click();
+    if(await trigger.getAttribute('aria-expanded')==='false')await trigger.click();
+    // Remove the completed S2 copy to exercise cancel on a fresh transfer.
+    const dismiss=page.getByRole('button',{name:'Dismiss',exact:true});
+    await dismiss.last().click();
     await reader.locator('#epubBookCard-voices-of-dawn-s02').click();
     await trigger.waitFor();
-    await trigger.click();
+    if(await trigger.getAttribute('aria-expanded')==='false')await trigger.click();
     await page.getByRole('button',{name:'Cancel',exact:true}).click();
-    await trigger.waitFor({state:'hidden'});
     await reader.locator('#epubReader [data-epub-back]').click();
     await reader.locator('#epubBookCard-voices-of-dawn-s02').click();
     await trigger.waitFor();
@@ -130,5 +146,5 @@ try{
     await trigger.waitFor({state:'hidden'});
     await context.close();
   }
-  console.log('PASS: desktop/mobile LHS navigation, coalescing, pause/resume, S1/S2, cancel and logout denial (mock Drive)');
+  console.log('PASS: desktop/mobile LHS navigation, background completion/reopen without media refetch, header layout, pause/resume, S1/S2, cancel and logout denial (mock Drive)');
 }finally{await browser.close();}

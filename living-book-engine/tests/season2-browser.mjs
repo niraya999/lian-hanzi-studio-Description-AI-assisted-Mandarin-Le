@@ -77,7 +77,7 @@ try {
     if (url.pathname.endsWith('/mock-s1-registry')) {
       return r.fulfill({ json: { schemaVersion: 1, bookId: 'act1', version: '0.4', releaseStatus: 'OWNER_APPROVED', publication: 'RELEASED', stagingOnly: false, epubIdentifier: 'urn:synthetic:act1', sha256: 'b'.repeat(64), epubFileId: 'mock-s1-epub', epubMd5: 'a'.repeat(32), supportedLanguages: ['zh-Hant','en','id'] } });
     }
-    if (url.pathname.endsWith('/mock-s1-epub')) return r.fulfill({ json: { id: 'mock-s1-epub', mimeType: 'application/epub+zip', trashed: false, md5Checksum: 'a'.repeat(32), sha256Checksum: 'b'.repeat(64) } });
+    if (url.pathname.endsWith('/mock-s1-epub')) return r.fulfill({ json: { id: 'mock-s1-epub', mimeType: 'application/epub+zip', trashed: false, size:'100',version:'1',capabilities:{canDownload:true}, md5Checksum: 'a'.repeat(32), sha256Checksum: 'b'.repeat(64) } });
     if (r.request().url().includes('/files?')) return r.fulfill({ json: { files: failDiscovery ? [] : [{ id: 'mock-registry' }] } });
     if (r.request().url().includes('/mock-registry?fields=')) return r.fulfill({ json: { id: 'mock-registry', name: REGISTRY_NAME, mimeType: 'application/json', trashed: false } });
     if (r.request().url().includes('/mock-registry?')) return r.fulfill({ json: { schemaVersion: 1, bookId: 'voices-of-dawn-s02', edition: 'act1-multilingual-r6-v4.7', releaseStatus:'OWNER_APPROVED',stagingOnly:false,epubIdentifier:'urn:vod:s02:act1:multilingual:r6-v4.7',epubSha256:sha256, epubFileId: 'mock-season2-epub', pdfFileId: 'mock-season2-pdf', epubMd5: md5 } });
@@ -89,7 +89,7 @@ try {
       }});
       return r.fulfill({ status: 200, contentType: 'application/epub+zip', body: bytes });
     }
-    if (r.request().url().includes('mock-season2-epub')) return denyAccess ? r.fulfill({ status: 403 }) : r.fulfill({ json: { id: 'mock-season2-epub', mimeType: 'application/epub+zip', trashed:false, size:String(hashBytes.length), version:'1', md5Checksum: md5,sha256Checksum:sha256 } });
+    if (r.request().url().includes('mock-season2-epub')) return denyAccess ? r.fulfill({ status: 403 }) : r.fulfill({ json: { id: 'mock-season2-epub', mimeType: 'application/epub+zip', trashed:false, size:String(hashBytes.length), version:'1', capabilities:{canDownload:true},md5Checksum: md5,sha256Checksum:sha256 } });
     return r.fulfill({ status: 404, body: 'Not a configured mock.' });
   });
   await page.goto(process.env.LIVING_BOOK_URL || 'http://127.0.0.1:4173/');
@@ -166,7 +166,7 @@ try {
   await page.locator('#epubReader [data-epub-back]').click();
   await page.locator('#epubBookCard-voices-of-dawn-s02').click();
   await page.locator('#epubReader [data-epub-status]').waitFor({ state: 'hidden', timeout: 120000 });
-  assert.equal(downloads, 2, 'R6 opens only after a fresh authorized retrieval');
+  assert.equal(downloads, 1, 'R6 reopens verified ready bytes without a second media fetch');
   assert.equal(await page.locator('#languageSelect').inputValue(),'en');
   assert.equal(await frame.locator('[data-lang=en]').first().isVisible(),true);
   assert.equal(await frame.locator('[data-lang=id]').first().isVisible(),false);
@@ -176,7 +176,7 @@ try {
   await page.locator('#epubBookCard-voices-of-dawn-s02').click();
   await page.locator('#epubReader [data-epub-status]').waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.querySelector('#epubReader [data-epub-status]')?.textContent.includes('denied'));
-  assert.equal(downloads, 2, 'Revoked access must fail before downloading');
+  assert.equal(downloads, 1, 'Revoked access must fail before downloading');
   assert.equal(await page.getByRole('button',{name:'Pilih file registri'}).count(),0);
   await page.locator('#epubReader [data-epub-back]').click();
   denyAccess = false; failDiscovery = true;
@@ -189,12 +189,12 @@ try {
   page.once('dialog', dialog => dialog.accept('mock-registry'));
   await manual.click();
   await page.locator('#epubReader [data-epub-status]').waitFor({ state: 'hidden', timeout: 120000 });
-  assert.equal(downloads, 3, 'Validated manual recovery retrieves the authorized release');
+  assert.equal(downloads, 1, 'Validated manual recovery may reuse the authorized ready copy');
   await page.locator('#epubReader [data-epub-back]').click();
   failDiscovery = false; accountId = 'other-mock-account';
   await page.locator('#epubBookCard-voices-of-dawn-s02').click();
   await page.locator('#epubReader [data-epub-status]').waitFor({ state: 'hidden', timeout: 120000 });
-  assert.equal(downloads, 4, 'A different authorized account must retrieve its own EPUB');
+  assert.equal(downloads, 2, 'A different authorized account must retrieve its own EPUB');
   assert.notEqual(await select.inputValue(), option, 'Another account must not inherit the original reading position');
   await select.selectOption(option);
   assert.equal(await bookmark.getAttribute('aria-pressed'), 'false', 'Another account must not inherit the original bookmark');
@@ -202,7 +202,7 @@ try {
   accountId = 'mock-account';
   await page.locator('#epubBookCard-voices-of-dawn-s02').click();
   await page.locator('#epubReader [data-epub-status]').waitFor({ state: 'hidden', timeout: 120000 });
-  assert.equal(downloads, 5, 'Returning to the first account requires authorized retrieval');
+  assert.equal(downloads, 3, 'Returning to the first account requires authorized retrieval after switching accounts');
   assert.equal(await select.inputValue(), option, 'Original account must resume its own chapter');
   assert.equal(await bookmark.getAttribute('aria-pressed'), 'true', 'Original account must retain its own bookmark');
   assert.deepEqual(errors, []);

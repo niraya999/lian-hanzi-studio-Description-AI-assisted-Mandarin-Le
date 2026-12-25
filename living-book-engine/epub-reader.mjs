@@ -1,6 +1,6 @@
 import { resolveSeason1Registry } from './season1-registry.mjs?v=s1-multilingual-1';
-import { getEpubDownloadManager } from './epub-download-manager.mjs?v=download-1';
-import { mountEpubDownloadHeader } from './epub-download-header.mjs?v=download-1';
+import { getEpubDownloadManager } from './epub-download-manager.mjs?v=download-2';
+import { mountEpubDownloadHeader } from './epub-download-header.mjs?v=download-2';
 import { applySeason1FinalTitle, readerAccessibleTitle } from './season1-presentation.mjs?v=s1-final-title-1';
 import { migrateAct2MultilingualState } from './act2-multilingual-state.mjs?v=act2-multilingual-1';
 import { bindR6Language, applyR6ShelfLanguage } from './r6-language-sync.mjs?v=s1-multilingual-1';
@@ -758,15 +758,16 @@ async function loadEpubBytes(book, onProgress, initialAccountId) {
       if (resolved.book.fileId !== book.fileId || resolved.book.sha256 !== book.sha256) throw new Error('Release changed');
     }
   };
-  const bytes = await downloads.request({
+  const spec = Object.freeze({
     accountId, fileId:book.fileId, sha256:book.sha256,
     maxBytes:book.personal ? 96*1024*1024 : undefined, allowLegacyMime:Boolean(book.personal),
     authorize:()=>privateSession(false), validate, onProgress
   });
+  const bytes = await downloads.request(spec);
   if (legacy) {
-    try { await saveCachedEpub(bytes,book); return {bytes,source:'downloaded'}; } catch {}
+    try { await saveCachedEpub(bytes,book); return {bytes,source:'downloaded',confirm:()=>downloads.confirm(spec,bytes)}; } catch {}
   }
-  return {bytes,source:'online'};
+  return {bytes,source:'online',confirm:()=>downloads.confirm(spec,bytes)};
 }
 
 function xmlDocument(source, label) {
@@ -1743,10 +1744,9 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
         progress: { percent: progress.percent, detail: progress.detail }
       });
     }, { privateEdition: restricted || Boolean(activeBook.verifiedRelease), personal: Boolean(book.personal), mappedEdition:Boolean(activeBook.experience?.length) });
-    if (downloadBook.accountId && generation === openGeneration) {
+    if (loaded.confirm && generation === openGeneration) {
       try {
-        const current = await privateSession(false);
-        if (current.accountId !== downloadBook.accountId) throw new Error('Drive account changed.');
+        await loaded.confirm();
       } catch (error) {
         for (const url of rendered.objectUrls) URL.revokeObjectURL(url);
         throw error;

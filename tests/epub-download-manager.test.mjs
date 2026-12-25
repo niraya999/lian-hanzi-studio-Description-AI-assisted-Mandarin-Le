@@ -11,10 +11,12 @@ async function until(predicate) {
   throw Error('Timed out waiting for fixture');
 }
 function fixture(options={}) {
-  const state={account:'owner',version:'1',sha,media:[],deny:false,badRange:false,ignoreRange:false};
+  const state={account:'owner',version:'1',sha,media:[],deny:false,badRange:false,ignoreRange:false,
+    mime:'application/epub+zip',urls:[]};
   const fetchImpl=async(url,init)=>{
+    state.urls.push(url);
     if(state.deny)return new Response(null,{status:403});
-    if(!url.includes('alt=media'))return Response.json({id:'synthetic-file',mimeType:'application/epub+zip',
+    if(!url.includes('alt=media'))return Response.json({id:'synthetic-file',name:'book.epub',mimeType:state.mime,
       size:String(bytes.length),version:state.version,sha256Checksum:state.sha,trashed:false,capabilities:{canDownload:true}});
     const offset=Number(init.headers.Range?.match(/bytes=(\d+)-/)?.[1]||0);
     const actual=state.ignoreRange?0:offset;
@@ -45,7 +47,7 @@ test('coalesces duplicate opens; pause and validated range resume deliver one ve
   push(1,20,64,true);
   const [x,y]=await Promise.all([a,b]);
   assert.deepEqual(new Uint8Array(x),bytes);assert.equal(x,y);
-  assert.equal(state.media.length,2);assert.deepEqual(manager.snapshot(),[]);
+  assert.equal(state.media.length,2);assert.equal(manager.snapshot()[0].state,'ready');manager.clear();
 });
 test('network interruption resumes; ignored range restarts from zero safely',async()=>{
   const {state,manager,spec,push}=fixture();
@@ -57,7 +59,7 @@ test('network interruption resumes; ignored range restarts from zero safely',asy
   state.ignoreRange=true;manager.action(manager.snapshot()[0].id,'resume');
   await until(()=>state.media.length===2&&manager.snapshot()[0]?.state==='downloading');
   assert.equal(manager.snapshot()[0].received,0);
-  push(1,0,64,true);assert.deepEqual(new Uint8Array(await result),bytes);
+  push(1,0,64,true);assert.deepEqual(new Uint8Array(await result),bytes);manager.clear();
 });
 test('invalid range and checksum fail closed and discard buffers',async()=>{
   for(const scenario of ['range','checksum']){
@@ -112,4 +114,73 @@ test('missing checksum fails closed and paused revocation discards retained byte
     manager.action(manager.snapshot()[0].id,'pause');await until(()=>manager.snapshot()[0]?.state==='paused');
     state.deny=true;await rejected;assert.deepEqual(manager.snapshot(),[]);
   }
+});
+test('completed background bytes are reused only after fresh authorization and checksum',async()=>{
+  const {state,manager,spec,push}=fixture();
+  const first=manager.request(spec);
+  await until(()=>manager.snapshot()[0]?.state==='downloading');
+  push(0,0,64,true);const bytes=await first;
+  assert.equal(manager.snapshot()[0].state,'ready');
+  const second=await manager.request(spec);
+  assert.deepEqual(new Uint8Array(second),new Uint8Array(bytes));
+  assert.equal(state.media.length,1);
+  await manager.confirm(spec,second);
+  state.deny=true;
+  await assert.rejects(manager.request(spec),{code:'AUTH_REQUIRED'});
+  await assert.rejects(manager.confirm(spec,second),{code:'AUTH_REQUIRED'});
+  manager.clear();
+});
+test('ready expiry, changed version and tampered bytes never bypass checks',async()=>{
+  for(const scenario of ['expiry','version','tamper']){
+    const {state,manager,spec,push}=fixture({retentionMs:scenario==='expiry'?30:300000});
+    const first=manager.request(spec);
+    await until(()=>manager.snapshot()[0]?.state==='downloading');
+    push(0,0,64,true);const result=await first;
+    if(scenario==='expiry'){
+      await until(()=>manager.snapshot().length===0);
+      await assert.rejects(manager.confirm(spec,result),{code:'AUTH_REQUIRED'});
+    }else if(scenario==='version'){
+      state.version='2';
+      await assert.rejects(manager.confirm(spec,result),{code:'CHANGED'});
+    }else{
+      new Uint8Array(result)[0]^=1;
+      await assert.rejects(manager.request(spec),{code:'CHECKSUM'});
+      assert.deepEqual(manager.snapshot(),[]);
+    }
+    manager.clear();
+  }
+});
+test('late preflight from a previous account cannot clear a newer transfer',async()=>{
+  const {state,manager,spec,push}=fixture();
+  let release;
+  const gate=new Promise(r=>{release=r;});
+  const old=manager.request({...spec,authorize:async()=>{await gate;return {accountId:'old',token:'fake'};},accountId:'old'});
+  const rejected=assert.rejects(old,{code:'AUTH_REQUIRED'});
+  const current=manager.request(spec);
+  await until(()=>manager.snapshot()[0]?.state==='downloading');
+  release();await rejected;
+  assert.equal(manager.snapshot()[0].state,'downloading');
+  push(0,0,64,true);await current;manager.clear();
+});
+test('personal legacy MIME and shared-drive requests preserve metadata and media flags',async()=>{
+  const {state,manager,spec,push}=fixture();state.mime='application/octet-stream';
+  const result=manager.request({...spec,allowLegacyMime:true});
+  await until(()=>manager.snapshot()[0]?.state==='downloading');
+  push(0,0,64,true);await result;
+  assert.ok(state.urls.length>1 && state.urls.every(url=>new URL(url).searchParams.get('supportsAllDrives')==='true'));
+  manager.clear();
+});
+test('missing download capability denies access; unversioned ready data is never reused',async()=>{
+  {
+    const manager=createEpubDownloadManager({checkMs:0,fetchImpl:async()=>Response.json({
+      id:'synthetic-file',mimeType:'application/epub+zip',size:'64',version:'1',
+      sha256Checksum:sha,trashed:false})});
+    await assert.rejects(manager.request({accountId:'owner',fileId:'synthetic-file',
+      sha256:sha,authorize:async()=>({accountId:'owner',token:'fake'})}),{code:'AUTH_REQUIRED'});
+  }
+  const {state,manager,spec,push}=fixture();state.version='';
+  const first=manager.request(spec);await until(()=>manager.snapshot()[0]?.state==='downloading');
+  push(0,0,64,true);await first;
+  const second=manager.request(spec);await until(()=>state.media.length===2);
+  push(1,0,64,true);await second;manager.clear();
 });
