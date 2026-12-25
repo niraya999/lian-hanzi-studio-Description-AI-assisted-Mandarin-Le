@@ -1,3 +1,4 @@
+import {handleEnrollment,enrollmentTeacher} from './eduverse-enrollment.mjs';
 // Native D1 exams. Only the teacher route can access answer keys, scores or archive PDF.
 // Student route accepts a high-entropy one-time capability code for a single participant.
 const eeId=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v);
@@ -505,6 +506,7 @@ async function generalTeacher(env,data,reply){
 }
 
 export default {async fetch(req,env){
+ if(new URL(req.url).pathname==='/api/eduverse-d1/enrollment')return handleEnrollment(req,env);
  if(['/api/eduverse-d1/hanzi','/api/eduverse-d1/hanzi-lesson'].includes(new URL(req.url).pathname))return handleHanzi(req,env);
  const url=new URL(req.url);
  if(url.origin!==LHS||url.search||!['/api/eduverse-d1/progress','/api/eduverse-d1/save','/api/eduverse-d1/lesson','/api/eduverse-d1/teacher','/api/eduverse-d1/exam-student'].includes(url.pathname))return reply(404,{error:'NOT_FOUND'});
@@ -523,6 +525,7 @@ export default {async fetch(req,env){
   if(req.headers.get('Origin')!==LHS)return reply(403,{error:'ORIGIN'});
   if(url.pathname.endsWith('/exam-student'))return await eeStudent(env,data,reply);
   if(teacherRoute){
+    if(typeof data.op==='string'&&data.op.startsWith('enroll-'))return await enrollmentTeacher(env,data);
     if(typeof data.op==='string'&&data.op.startsWith('engine-'))return await eeTeacher(env,data,reply);
     return await generalTeacher(env,data,reply);
   }
