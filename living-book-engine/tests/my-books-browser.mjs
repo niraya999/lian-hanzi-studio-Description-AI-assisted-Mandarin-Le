@@ -2,16 +2,19 @@ import assert from 'node:assert/strict';
 import JSZip from 'jszip';
 import { chromium } from 'playwright';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { guardEpubZip } from '../my-books.mjs';
+import { S1_RELEASES } from '../season1-registry.mjs';
 
 const fixture=new JSZip();
 fixture.file('mimetype','application/epub+zip');
 fixture.file('META-INF/container.xml','<container><rootfiles><rootfile full-path="EPUB/book.opf"/></rootfiles></container>');
-fixture.file('EPUB/book.opf','<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>My fixture</dc:title><dc:language>zh-Hant</dc:language><dc:date>2024-03-18</dc:date><dc:subject>Fantasy</dc:subject></metadata><manifest><item id="a" href="chapter.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c" href="cover.png" media-type="image/png" properties="cover-image"/></manifest><spine><itemref idref="a"/></spine></package>');
+fixture.file('EPUB/book.opf','<package xmlns:dc="http://purl.org/dc/elements/1.1/" unique-identifier="bookid"><metadata><dc:identifier id="bookid">urn:synthetic:act1</dc:identifier><dc:title>My fixture</dc:title><dc:language>zh-Hant</dc:language><dc:date>2024-03-18</dc:date><dc:subject>Fantasy</dc:subject></metadata><manifest><item id="a" href="chapter.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c" href="cover.png" media-type="image/png" properties="cover-image"/></manifest><spine><itemref idref="a"/></spine></package>');
 fixture.file('EPUB/nav.xhtml','<html xmlns="http://www.w3.org/1999/xhtml"><body><nav><a href="chapter.xhtml#first">Chapter 1</a><a href="chapter.xhtml#second">Chapter 2</a><a href="chapter.xhtml#third">Chapter 3</a></nav></body></html>');
 fixture.file('EPUB/chapter.xhtml','<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Sample</title></head><body><h1 id="first">Chapter 1</h1><p>Private test paragraph. Rain fell all night. The rain grew louder.</p><h1 id="second">Chapter 2</h1><p>They waited quietly.</p><h1 id="third">Chapter 3</h1><p>Petals came loose. Petals filled the courtyard.</p><script>throw Error("script should be removed");</script><img src="https://example.invalid/beacon" /></body></html>');
 fixture.file('EPUB/cover.png',Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACgAAAA8AQMAAAAud2qjAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGUExURWYgMv///+CXbLQAAAABYktHRAH/Ai3eAAAAB3RJTUUH6gwIADIspOdvOAAAAA1JREFUGNNjYBgF9AAAAWgAAdm2FbQAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTItMDhUMDA6NTA6NDQrMDA6MDAd/xghAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTEyLTA4VDAwOjUwOjQ0KzAwOjAwbKKgnQAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMi0wOFQwMDo1MDo0NCswMDowMDu3gUIAAAAASUVORK5CYII=','base64'));
 const bytes=await fixture.generateAsync({type:'nodebuffer'});
+const fixtureSha=createHash('sha256').update(bytes).digest('hex');
 guardEpubZip(Uint8Array.from(bytes).buffer);
 assert.throws(()=>guardEpubZip(new ArrayBuffer(24)),/Unsupported/);
 const bin=process.env.PLAYWRIGHT_EXECUTABLE_PATH;
@@ -22,7 +25,7 @@ const profiles=[];
 let patches=0, rejectEdit=false;
 let deny=false, leakedRequest=0;
 const id='fixture-file-01';
-const publishedId='1XJvgYxgAeAGjScbHi24dBVHzLd3ovPxD';
+const publishedId='mock-s1-epub';
 const md={id,name:'Fixture.epub',mimeType:'application/epub+zip',size:String(bytes.length),trashed:false,capabilities:{canDownload:true}};
 const require=createRequire(import.meta.url);
 async function device(who) {
@@ -44,12 +47,26 @@ async function device(who) {
    Object.defineProperty(window,'lhsDriveBroker',{configurable:true,
      get:()=>({getAccessToken:async()=>broker(),requestAccessToken:async()=>broker(),connected:()=>true,identity:async()=>account}),set(){}});
  },who);
+ // Synthetic registry commitment for the published-book editing flow only.
+ await page.addInitScript(({commitment,fixtureSha})=>{
+   const original=crypto.subtle.digest.bind(crypto.subtle);
+   crypto.subtle.digest=async (algorithm,data)=>{
+     if(new TextDecoder().decode(data)===JSON.stringify(['urn:synthetic:act1',fixtureSha]))
+       return Uint8Array.from(commitment.match(/../g),v=>parseInt(v,16)).buffer;
+     return original(algorithm,data);
+   };
+ },{commitment:S1_RELEASES.act1.commitment,fixtureSha});
  await page.route('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js',r=>r.fulfill({path:require.resolve('jszip/dist/jszip.min.js'),contentType:'text/javascript'}));
  await page.route('https://example.invalid/**',r=>{leakedRequest++;return r.abort();});
  await page.route('https://www.googleapis.com/**',route=>{
    const req=route.request(),u=new URL(req.url()),account=req.headers().authorization?.split(' ')[1];
    if(u.pathname.endsWith('/music-audio-001'))return account==='owner-one'?route.fulfill({body:Buffer.from([73,68,51,4,0,0,0,0,0,0]),contentType:'audio/mpeg'}):route.fulfill({status:403,body:''});
    if(u.pathname.endsWith('/about'))return route.fulfill({json:{user:{permissionId:account}}});
+   const query=u.searchParams.get('q')||'';
+   if(u.pathname.endsWith('/files') && query.includes(S1_RELEASES.act1.name))
+     return route.fulfill({json:{files:[{id:'mock-s1-registry',name:S1_RELEASES.act1.name,mimeType:'application/json',trashed:false}]}});
+   if(u.pathname.endsWith('/mock-s1-registry'))
+     return route.fulfill({json:{schemaVersion:1,bookId:'act1',version:'0.4',releaseStatus:'OWNER_APPROVED',publication:'RELEASED',stagingOnly:false,epubIdentifier:'urn:synthetic:act1',sha256:fixtureSha,epubFileId:publishedId,epubMd5:'a'.repeat(32),supportedLanguages:['zh-Hant','en','id']}});
    if(u.pathname.startsWith('/upload/')) {
      assert.equal(account,'owner-one');
      if(req.method()==='PATCH'){
@@ -93,7 +110,7 @@ async function device(who) {
    }
    if(u.pathname.endsWith('/profile-0001'))return account==='owner-one'?route.fulfill({json:profiles[0].record}):route.fulfill({status:403,body:''});
    if(u.pathname.endsWith('/'+publishedId))return account==='owner-one'
-     ?u.searchParams.get('alt')==='media'?route.fulfill({body:bytes,contentType:'application/epub+zip'}):route.fulfill({json:{...md,id:publishedId}})
+     ?u.searchParams.get('alt')==='media'?route.fulfill({body:bytes,contentType:'application/epub+zip'}):route.fulfill({json:{...md,id:publishedId,md5Checksum:'a'.repeat(32),sha256Checksum:fixtureSha}})
      :route.fulfill({status:403,body:''});
    if(u.pathname.endsWith('/'+id)) {
      if(deny)return route.fulfill({status:403,body:''});
