@@ -1,4 +1,5 @@
 import { resolveSeason1Registry } from './season1-registry.mjs?v=s1-multilingual-1';
+import { applySeason1FinalTitle, readerAccessibleTitle } from './season1-presentation.mjs?v=s1-final-title-1';
 import { migrateAct2MultilingualState } from './act2-multilingual-state.mjs?v=act2-multilingual-1';
 import { bindR6Language, applyR6ShelfLanguage } from './r6-language-sync.mjs?v=s1-multilingual-1';
 import { resolveLegacyAnchor, resolveLegacyBookmark } from './r6-legacy-anchors.mjs?v=r6-release-1';
@@ -989,6 +990,8 @@ async function loadEpubHtml(bytes, onProgress, { privateEdition = false, persona
   titlePage.id = pages[0].sectionId;
   titlePage.className = 'epub-title-page';
   titlePage.append(...originalNodes);
+  // The downloaded bytes and package identity have already been verified.
+  applySeason1FinalTitle(titlePage, activeBook);
   body.append(titlePage);
 
   const contents = content.createElement('nav');
@@ -1793,7 +1796,7 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
     epubToc = rendered.toc;
     epubTocIndex = 0;
     epubFrame = view.querySelector('[data-epub-frame]');
-    view.setAttribute('aria-label', 'Reading ' + (activeBook.personal||activeBook.profileApplied ? activeBook.title : rendered.title));
+    view.setAttribute('aria-label', 'Reading ' + readerAccessibleTitle(activeBook, rendered.title));
     const toc = view.querySelector('[data-epub-toc]');
     toc.replaceChildren();
     for (const item of epubToc) {
