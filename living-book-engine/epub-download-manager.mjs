@@ -122,8 +122,25 @@ export function createEpubDownloadManager({ fetchImpl = (...args) => fetch(...ar
       const headers = { Authorization: 'Bearer ' + session.token };
       const offset = j.received;
       if (offset) headers.Range = 'bytes=' + offset + '-';
-      const r = await fetchImpl(DRIVE + encodeURIComponent(j.spec.fileId) + '?alt=media&supportsAllDrives=true',
+      const mediaUrl = DRIVE + encodeURIComponent(j.spec.fileId) + '?alt=media&supportsAllDrives=true';
+      let r = await fetchImpl(mediaUrl,
         { headers, cache: 'no-store', signal: controller.signal });
+      // Content-Range is not CORS-safelisted. Never append a 206 whose
+      // range the browser cannot inspect. Retry once as a full transfer.
+      if (offset && r.status === 206 && !r.headers.get('Content-Range')) {
+        try { await r.body?.cancel(); } catch {}
+        const fresh = await sessionFor(j.spec);
+        await validate(j.spec, fresh);
+        if (!same(j.meta, await metadata(j.spec, fresh, controller.signal)))
+          throw failure('CHANGED', 'The EPUB version changed.');
+        if (controller.signal.aborted) throw cancelled();
+        r = await fetchImpl(mediaUrl, { headers:{Authorization:'Bearer ' + fresh.token},
+          cache:'no-store', signal:controller.signal });
+        if (r.status === 200) { j.chunks = []; j.received = 0; }
+        else if ([401,403,404].includes(r.status)) throw denied();
+        else if (r.status >= 500 || r.status === 429) throw failure('NETWORK', 'Drive transfer interrupted.');
+        else throw failure('RANGE', 'Drive did not return a full EPUB after an unreadable range.');
+      }
       if ([401,403,404].includes(r.status)) throw denied();
       if (r.status >= 500 || r.status === 429) throw failure('NETWORK', 'Drive transfer interrupted.');
       if (offset && r.status === 200) { j.chunks = []; j.received = 0; }

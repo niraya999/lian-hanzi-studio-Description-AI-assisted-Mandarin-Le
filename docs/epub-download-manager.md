@@ -12,7 +12,9 @@ Private bytes stay in memory and are never written to browser storage. A
 paused or interrupted transfer expires after five minutes. Resume requires a
 Drive version, SHA-256 and size, a fresh account/access and registry check, and
 a matching 206 Content-Range. If Drive ignores Range, the response is restarted
-from zero. Invalid ranges, changed versions, missing checksums and checksum
+from zero. If CORS hides Content-Range, the partial response is discarded and
+one fresh full request is made after rechecking access and version. Invalid
+visible ranges, changed versions, missing checksums and checksum
 failures fail closed. Ready buffers share the aggregate memory limit and
 expire automatically. They are not exported. Existing public legacy offline
 behavior remains separate.

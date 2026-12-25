@@ -12,7 +12,7 @@ async function until(predicate) {
 }
 function fixture(options={}) {
   const state={account:'owner',version:'1',sha,media:[],deny:false,badRange:false,ignoreRange:false,
-    mime:'application/epub+zip',urls:[]};
+    mime:'application/epub+zip',urls:[],hiddenRange:false};
   const fetchImpl=async(url,init)=>{
     state.urls.push(url);
     if(state.deny)return new Response(null,{status:403});
@@ -25,7 +25,7 @@ function fixture(options={}) {
     const stream=new ReadableStream({start(c){item.controller=c;
       init.signal.addEventListener('abort',()=>{try{c.error(new DOMException('Aborted','AbortError'));}catch{}},{once:true});
     }});
-    return new Response(stream,{status:actual?206:200,headers:actual?{
+    return new Response(stream,{status:actual?206:200,headers:actual&&!state.hiddenRange?{
       'Content-Range':`bytes ${state.badRange?actual+1:actual}-63/64`}:{}});
   };
   const manager=createEpubDownloadManager({fetchImpl,checkMs:0,...options});
@@ -60,6 +60,19 @@ test('network interruption resumes; ignored range restarts from zero safely',asy
   await until(()=>state.media.length===2&&manager.snapshot()[0]?.state==='downloading');
   assert.equal(manager.snapshot()[0].received,0);
   push(1,0,64,true);assert.deepEqual(new Uint8Array(await result),bytes);manager.clear();
+});
+test('CORS-hidden Content-Range restarts once without appending unverified bytes',async()=>{
+  const {state,manager,spec,push}=fixture();
+  const result=manager.request(spec);
+  await until(()=>manager.snapshot()[0]?.state==='downloading');
+  push(0,0,12);await until(()=>manager.snapshot()[0]?.received===12);
+  manager.action(manager.snapshot()[0].id,'pause');
+  await until(()=>manager.snapshot()[0]?.state==='paused');
+  state.hiddenRange=true;manager.action(manager.snapshot()[0].id,'resume');
+  await until(()=>state.media.length===3&&manager.snapshot()[0]?.state==='downloading');
+  assert.deepEqual(state.media.map(m=>m.requested),[0,12,0]);
+  assert.equal(manager.snapshot()[0].received,0);
+  push(2,0,64,true);assert.deepEqual(new Uint8Array(await result),bytes);manager.clear();
 });
 test('invalid range and checksum fail closed and discard buffers',async()=>{
   for(const scenario of ['range','checksum']){
