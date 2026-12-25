@@ -1730,6 +1730,10 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
       loadEpubScript()
     ]);
     if (book.personal) guardEpubZip(loaded.bytes);
+    // JSZip checks typed-array instances in the reader's realm. A local view
+    // over the shell's buffer avoids a second full EPUB allocation.
+    if (!(loaded.bytes instanceof ArrayBuffer))
+      loaded.bytes = new Uint8Array(loaded.bytes);
     if (view.hidden || generation !== openGeneration) return;
     setStatus(loaded.source === 'device' ? 'Preparing the saved EPUB…' : 'Download complete. Preparing the book…', {
       progress: { percent: null, detail: 'Extracting the table of contents and chapters…' }
