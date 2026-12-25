@@ -78,7 +78,7 @@ jobs:
       - name: Validate remembered member sessions
         run: npm --prefix member-session ci && npm --prefix member-session test
       - name: Verify native Eduverse integration
-        run: node --test scripts/eduverse-exam-engine.test.mjs scripts/eduverse-exam-filter.test.mjs scripts/eduverse-legacy-detail.test.mjs scripts/eduverse-hanzi-api.test.mjs scripts/eduverse-hanzi-ui.test.mjs scripts/eduverse-hanzi-plugin.test.mjs
+        run: node --test scripts/eduverse-enrollment.test.mjs scripts/eduverse-exam-engine.test.mjs scripts/eduverse-exam-filter.test.mjs scripts/eduverse-legacy-detail.test.mjs scripts/eduverse-hanzi-api.test.mjs scripts/eduverse-hanzi-ui.test.mjs scripts/eduverse-hanzi-plugin.test.mjs
       - name: Browser smoke test (mobile viewport)
         run: |
           npm install --no-save playwright@1.65.2
@@ -111,6 +111,7 @@ jobs:
           cp -R tv-member dist/
           mkdir -p dist/eduverse dist/eduverse-hanzi
           cp eduverse/index.html eduverse/app.mjs eduverse/dashboard.css dist/eduverse/
+          cp -R eduverse/register dist/eduverse/
           mkdir -p dist/eduverse/exam dist/eduverse-hanzi
           cp eduverse/exam/index.html eduverse/exam/student.mjs eduverse/exam/student.css dist/eduverse/exam/
           cp eduverse-hanzi/index.html eduverse-hanzi/app.mjs eduverse-hanzi/hanzi.css dist/eduverse-hanzi/
