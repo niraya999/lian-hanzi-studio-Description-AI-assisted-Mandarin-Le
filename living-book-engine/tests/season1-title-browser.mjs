@@ -43,7 +43,8 @@ try{
       if(url.pathname.endsWith('/'+registry))return r.fulfill({json:{schemaVersion:1,bookId:id,version:'0.4',releaseStatus:'OWNER_APPROVED',publication:'RELEASED',stagingOnly:false,epubIdentifier:b.identifier,sha256:b.sha,epubFileId:epub,epubMd5:b.md5,supportedLanguages:['zh-Hant','en','id']}});
       if(url.pathname.endsWith('/'+epub))return url.searchParams.get('alt')==='media'
         ?r.fulfill({body:b.bytes,contentType:'application/epub+zip'})
-        :r.fulfill({json:{id:epub,mimeType:'application/epub+zip',trashed:false,md5Checksum:b.md5,sha256Checksum:b.sha}});
+        :r.fulfill({json:{id:epub,mimeType:'application/epub+zip',trashed:false,size:String(b.bytes.length),
+          version:'1',capabilities:{canDownload:true},md5Checksum:b.md5,sha256Checksum:b.sha}});
     }
     return r.fulfill({status:404,body:'Unconfigured fixture'});
   });
