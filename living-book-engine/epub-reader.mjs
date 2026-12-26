@@ -1,4 +1,6 @@
 import { resolveSeason1Registry } from './season1-registry.mjs?v=s1-multilingual-1';
+import { getEpubDownloadManager } from './epub-download-manager.mjs?v=download-3';
+import { mountEpubDownloadHeader } from './epub-download-header.mjs?v=download-3';
 import { applySeason1FinalTitle, readerAccessibleTitle } from './season1-presentation.mjs?v=s1-final-title-1';
 import { migrateAct2MultilingualState } from './act2-multilingual-state.mjs?v=act2-multilingual-1';
 import { bindR6Language, applyR6ShelfLanguage } from './r6-language-sync.mjs?v=s1-multilingual-1';
@@ -354,6 +356,7 @@ function createReader() {
 }
 
 let epubFrame = null;
+let stopPositionVisibilityTracking = () => {};
 let unbindR6Language = () => {};
 let autoScrollFrame = null;
 let autoScrollLastTimestamp = null;
@@ -365,7 +368,10 @@ const EPUB_FONT_KEY = 'lhs.epub.fontSize.v1';
 let epubFontBaseSize = (() => { try { const value = Number(localStorage.getItem(EPUB_FONT_KEY)); return value >= 14 && value <= 30 ? value : 18; } catch { return 18; } })();
 const epubOriginalFontSizes = new WeakMap();
 let isLoading = false;
+let openGeneration = 0;
 const auth = createDriveAuthorization();
+const downloads = getEpubDownloadManager(window);
+mountEpubDownloadHeader(window);
 
 function setStatus(message, options = {}) {
   const view = createReader();
@@ -575,6 +581,11 @@ function syncSeason2Bookmarks() {
 }
 
 function closeReader() {
+  stopPositionVisibilityTracking();
+  stopPositionVisibilityTracking = () => {};
+  downloads.cancelForeground();
+  ++openGeneration;
+  isLoading = false;
   unbindR6Language(); unbindR6Language = () => {};
   const view = $('#epubReader');
   if (!view) return;
@@ -628,8 +639,8 @@ async function privateSession(allowPrompt = true) {
   catch (error) { if (!allowPrompt || error.code !== 'AUTH_REQUIRED') throw error; session = await auth.connect(); }
   return session;
 }
-async function resolvePrivateBookState(book=season2Book,{allowPrompt=true}={}) {
-  const session = await privateSession(allowPrompt);
+async function resolvePrivateBookState(book=season2Book,{allowPrompt=true,session:provided}={}) {
+  const session = provided || await privateSession(allowPrompt);
   let registryId = '';
   try { registryId = localStorage.getItem(registryPreferenceKey(session.accountId,book)) || ''; } catch {}
   const registry = book.id === season2Book.id ? await resolveSeason2Registry({ session, registryId }) : await resolveAct2Registry({book,session,registryId,lookupPrivate:lookupPrivateAct2Registry});
@@ -679,12 +690,12 @@ function openEpubCache() {
   });
 }
 
-async function readCachedEpub() {
+async function readCachedEpub(book) {
   const db = await openEpubCache();
   try {
     return await new Promise((resolve, reject) => {
-      const request = db.transaction(EPUB_STORE, 'readonly').objectStore(EPUB_STORE).get(activeBook.cacheKey || activeBook.bookKey);
-      request.onsuccess = () => resolve(request.result?.fileId === activeBook.fileId ? request.result : null);
+      const request = db.transaction(EPUB_STORE, 'readonly').objectStore(EPUB_STORE).get(book.cacheKey || book.bookKey);
+      request.onsuccess = () => resolve(request.result?.fileId === book.fileId ? request.result : null);
       request.onerror = () => reject(request.error || new Error('Could not read EPUB cache.'));
     });
   } finally { db.close(); }
@@ -714,12 +725,12 @@ async function clearCachedEpub(book) {
   } finally { db.close(); }
 }
 
-async function saveCachedEpub(bytes) {
+async function saveCachedEpub(bytes, book) {
   const db = await openEpubCache();
   try {
     await new Promise((resolve, reject) => {
       const request = db.transaction(EPUB_STORE, 'readwrite').objectStore(EPUB_STORE).put({
-        key: activeBook.cacheKey || activeBook.bookKey, fileId: activeBook.fileId, bytes, savedAt: Date.now()
+        key: book.cacheKey || book.bookKey, fileId: book.fileId, bytes, savedAt: Date.now()
       });
       request.onsuccess = () => resolve();
       request.onerror = () => reject(request.error || new Error('Could not save EPUB cache.'));
@@ -727,95 +738,41 @@ async function saveCachedEpub(bytes) {
   } finally { db.close(); }
 }
 
-async function loadEpubBytes(onProgress, privateDownloadSession) {
-  if (!activeBook.fileId) throw new Error('The EPUB reference is unavailable.');
-  try {
-    const cached = (isPrivateSeasonBook(activeBook)||activeBook.verifiedRelease) ? null : await readCachedEpub();
-    if (cached?.bytes) { onProgress?.({ phase: 'device' }); return { bytes: cached.bytes, source: 'device' }; }
-  } catch (error) {
-    console.warn('EPUB local cache could not be read; trying Google Drive.', error);
+async function loadEpubBytes(book, onProgress, initialAccountId, foregroundActive) {
+  // Only legacy public editions retain the existing offline cache. Private,
+  // verified and personal books are always scoped to the current Drive session.
+  const legacy = !book.personal && !book.verifiedRelease && !isPrivateSeasonBook(book);
+  if (legacy) {
+    try {
+      const cached = await readCachedEpub(book);
+      if (cached?.bytes) { onProgress?.({phase:'device'}); return {bytes:cached.bytes,source:'device'}; }
+    } catch { /* Continue to the authenticated download. */ }
   }
-
-  onProgress?.({ phase: 'download', percent: null, detail: 'Connecting to Google Drive…' });
-  let session = privateDownloadSession;
-  if (!session) {
-    try { session = await auth.getAccessToken(); }
-    catch (error) {
-      if (error.code !== 'AUTH_REQUIRED') throw error;
-      session = await auth.connect();
+  if (!book.fileId) throw new Error('The EPUB reference is unavailable.');
+  const accountId = initialAccountId || (await privateSession()).accountId;
+  if (!accountId || (book.accountId && book.accountId !== accountId))
+    throw Object.assign(new Error('Your Google Drive account changed.'),{code:'AUTH_REQUIRED'});
+  const validate = async current => {
+    if (current.accountId !== accountId) throw new Error('Account changed');
+    if (book.verifiedRelease) {
+      const resolved = await resolveSeason1Registry({book,session:current});
+      if (resolved.fileId !== book.fileId || resolved.sha256 !== book.sha256) throw new Error('Release changed');
+    } else if (isPrivateSeasonBook(book)) {
+      const resolved = await resolvePrivateBookState(book,{session:current});
+      if (resolved.book.fileId !== book.fileId || resolved.book.sha256 !== book.sha256) throw new Error('Release changed');
     }
-  }
-  const response = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(activeBook.fileId) + '?alt=media', {
-    headers: { Authorization: 'Bearer ' + session.token },
-    cache: 'no-store'
-  });
-  if (response.status === 401) {
-    auth.clear();
-    const error = new Error('The LHS Google Drive session expired. Reconnect Drive from LHS Settings, then reopen the book.');
-    error.code = 'AUTH_REQUIRED';
-    throw error;
-  }
-  if (response.status === 403) {
-    throw new Error('Google Drive denied access to this EPUB for the connected account. Check that the selected Google account can open the file.');
-  }
-  if (!response.ok) throw new Error('Google Drive could not load the EPUB (HTTP ' + response.status + ').');
-  const total = Number(response.headers.get('content-length')) || 0;
-  const report = (received, complete = false) => {
-    const percent = total ? Math.min(100, Math.round(received / total * 100)) : null;
-    const amount = (received / 1048576).toFixed(1);
-    const size = total ? ' of ' + (total / 1048576).toFixed(1) + ' MB' : '';
-    onProgress?.({ phase: 'download', percent: complete ? 100 : percent, detail: amount + ' MB' + size });
   };
-  let bytes;
-  if (response.body?.getReader) {
-    const reader = response.body.getReader();
-    const chunks = [];
-    let received = 0, lastPercent = -1, lastUpdate = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      received += value.byteLength;
-      const percent = total ? Math.min(100, Math.round(received / total * 100)) : null;
-      const now = Date.now();
-      if (percent !== lastPercent || now - lastUpdate > 180) {
-        report(received);
-        lastPercent = percent;
-        lastUpdate = now;
-      }
-    }
-    const combined = new Uint8Array(received);
-    let offset = 0;
-    for (const chunk of chunks) { combined.set(chunk, offset); offset += chunk.byteLength; }
-    bytes = combined.buffer;
-    report(received, true);
-  } else {
-    bytes = await response.arrayBuffer();
-    report(bytes.byteLength, true);
+  const spec = Object.freeze({
+    accountId, fileId:book.fileId, sha256:book.sha256,
+    maxBytes:book.personal ? 96*1024*1024 : undefined, allowLegacyMime:Boolean(book.personal),
+    allowForeground:!book.personal && (Boolean(book.verifiedRelease) || isPrivateSeasonBook(book)),
+    foregroundActive, authorize:()=>privateSession(false), validate, onProgress
+  });
+  const bytes = await downloads.request(spec);
+  if (legacy) {
+    try { await saveCachedEpub(bytes,book); return {bytes,source:'downloaded',confirm:()=>downloads.confirm(spec,bytes)}; } catch {}
   }
-  if(activeBook.verifiedRelease){
-    setStatus('Verifying EPUB release integrity…');
-    try{await verifyAct2Bytes(bytes,activeBook.sha256);}catch{throw new Error('EPUB release checksum mismatch.');}
-    const current=await privateSession(false);
-    if(!session.accountId || current.accountId!==session.accountId || current.accountId!==activeBook.accountId)throw new Error('Google Drive account changed during download.');
-    const recheck=await resolveSeason1Registry({book:activeBook,session:current});
-    if(recheck.fileId!==activeBook.fileId || recheck.sha256!==activeBook.sha256)throw new Error('Season I release changed during download.');
-    return {bytes,source:'online'};
-  }
-  if (isPrivateSeasonBook(activeBook)) {
-    setStatus('Verifying private EPUB integrity…');
-    await verifyAct2Bytes(bytes, activeBook.sha256);
-    if (isAct2PrivateBook(activeBook)) return {bytes, source:'online'};
-    const recheck = await resolvePrivateBookState(activeBook,{allowPrompt:false});
-    if(recheck.session.accountId !== session.accountId || recheck.book.fileId !== activeBook.fileId || recheck.book.sha256 !== activeBook.sha256) throw new Error('Private registry or account changed during download.');
-    // R6 is large and confidential. Avoid blocking the Reader on IndexedDB writes.
-    // Bookmarks and position remain account-scoped; historical cached editions remain untouched.
-    return {bytes, source:'online'};
-  }
-  let saved = false;
-  try { await saveCachedEpub(bytes); saved = true; }
-  catch (error) { console.warn('EPUB opened but could not be saved for offline reading.', error); }
-  return { bytes, source: saved ? 'downloaded' : 'online' };
+  return {bytes,source:'online',confirm:()=>downloads.confirm(spec,bytes),release:()=>downloads.release(bytes)};
 }
 
 function xmlDocument(source, label) {
@@ -1078,7 +1035,22 @@ function recordVodChapterProgress(chapter) {
     if (chapter > previous) localStorage.setItem(key, String(chapter));
   } catch {}
 }
+// The LHS shell hides the whole living-book iframe when another tab is selected.
+// Inner view.hidden alone cannot detect that state. Hidden geometry is not a reading position.
+function readerSurfaceVisible(view) {
+  if (!view || view.hidden || document.visibilityState === 'hidden') return false;
+  try {
+    const host = window.frameElement;
+    if (host) {
+      const rect = host.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    }
+  } catch { return false; }
+  return true;
+}
+
 function updateVodChapterProgressFromScroll() {
+  if (!readerSurfaceVisible($('#epubReader'))) return;
   const win = epubFrame?.contentWindow;
   const doc = epubFrame?.contentDocument;
   if (!win || !doc || !epubToc.length) return;
@@ -1669,7 +1641,7 @@ function restoreEpubAnchor(saved, target) {
   return true;
 }
 
-function navigateEpub(target) {
+function navigateEpub(target, { persist = true } = {}) {
   if (!epubFrame?.contentDocument || !epubFrame.contentWindow) return;
   const doc = epubFrame.contentDocument;
   const requested = typeof target === 'string' ? target : '';
@@ -1698,7 +1670,7 @@ function navigateEpub(target) {
   if (toc && epubToc[epubTocIndex]) toc.value = epubToc[epubTocIndex].id;
   $('#epubReader [data-epub-location]').textContent = (epubTocIndex + 1) + ' / ' + Math.max(1, epubToc.length);
   syncSeason2Bookmarks();
-  writeReadingState(positionKey(), captureEpubPosition(epubToc[epubTocIndex]?.id || node.id, top));
+  if (persist) writeReadingState(positionKey(), captureEpubPosition(epubToc[epubTocIndex]?.id || node.id, top));
 }
 
 function navigateEpubStep(delta) {
@@ -1713,6 +1685,7 @@ function navigateEpubStep(delta) {
 
 async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
   if (isLoading) return;
+  const generation = ++openGeneration;
   activeBook = book;
   isLoading = true;
   showOnlyEpub();
@@ -1743,13 +1716,13 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
     });
   };
   try {
-    let privateDownloadSession;
+    let privateDownloadAccount;
     if (isPrivateSeasonBook(book)) {
       setStatus('Checking the private Season II registry and Drive access…');
       const resolved = await resolvePrivateBookState(book);
-      if (view.hidden) return;
+      if (view.hidden || generation !== openGeneration) return;
       activeBook = accountBook(resolved.book,resolved.session.accountId);
-      privateDownloadSession = resolved.session;
+      privateDownloadAccount = resolved.session.accountId;
       const link = document.querySelector('#epubBookCard-' + CSS.escape(book.id) + '-wrap .epub-offline-link');
       if (link && activeBook.pdfFileId) {
         link.href = 'https://drive.google.com/file/d/' + encodeURIComponent(activeBook.pdfFileId) + '/view';
@@ -1760,34 +1733,50 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
       const session=await privateSession();
       if(!session.accountId)throw new Error('Drive account could not be verified.');
       const resolved=await resolveSeason1Registry({book,session});
-      if(view.hidden)return;
+      if(view.hidden || generation !== openGeneration)return;
       activeBook={...accountBook(book,session.accountId),...resolved};
-      privateDownloadSession=session;
+      privateDownloadAccount=session.accountId;
     }
     if(!book.verifiedRelease&&!book.personal&&!isPrivateSeasonBook(book)&&profileAccount){
-      try { activeBook=accountBook(book,(await privateSession(false)).accountId); } catch { /* Official book stays available. */ }
+      try {
+        const session=await privateSession(false);
+        if (generation !== openGeneration) return;
+        activeBook=accountBook(book,session.accountId);
+      } catch { /* Official book stays available. */ }
     }
-    let loaded;
-    if (book.personal) {
-      const session = await privateSession(false);
-      if (session.accountId !== book.accountId) throw new Error('Your Google Drive account changed. Return to My Books.');
-      setStatus('Downloading the EPUB from your Google Drive…');
-      const [result] = await Promise.all([personalStore.download(session,book.fileId),loadEpubScript()]);
-      guardEpubZip(result.bytes);
-      const current = await privateSession(false);
-      if (current.accountId !== book.accountId) throw new Error('Your Google Drive account changed. Return to My Books.');
-      loaded = {bytes:result.bytes,source:'online'};
-    } else {
-      [loaded] = await Promise.all([loadEpubBytes(updateDownloadStatus, privateDownloadSession), loadEpubScript()]);
-    }
-    if (view.hidden) return;
+    if (generation !== openGeneration) return;
+    const downloadBook = Object.freeze({...activeBook});
+    const [loaded] = await Promise.all([
+      loadEpubBytes(downloadBook, progress => { if (generation === openGeneration) updateDownloadStatus(progress); }, privateDownloadAccount,
+        ()=>generation === openGeneration && !view.hidden),
+      loadEpubScript()
+    ]);
+    if (book.personal) guardEpubZip(loaded.bytes);
+    // JSZip checks typed-array instances in the reader's realm. A local view
+    // over the shell's buffer avoids a second full EPUB allocation.
+    if (!(loaded.bytes instanceof ArrayBuffer))
+      loaded.bytes = new Uint8Array(loaded.bytes);
+    if (view.hidden || generation !== openGeneration) { loaded.release?.(); return; }
     setStatus(loaded.source === 'device' ? 'Preparing the saved EPUB…' : 'Download complete. Preparing the book…', {
       progress: { percent: null, detail: 'Extracting the table of contents and chapters…' }
     });
-    const rendered = await loadEpubHtml(loaded.bytes, progress => setStatus('Preparing ' + activeBook.title + '…', {
-      progress: { percent: progress.percent, detail: progress.detail }
-    }), { privateEdition: restricted || Boolean(activeBook.verifiedRelease), personal: Boolean(book.personal), mappedEdition:Boolean(activeBook.experience?.length) });
-    if (view.hidden) {
+    let rendered;
+    try {
+    rendered = await loadEpubHtml(loaded.bytes, progress => {
+      if (generation === openGeneration) setStatus('Preparing ' + activeBook.title + '…', {
+        progress: { percent: progress.percent, detail: progress.detail }
+      });
+    }, { privateEdition: restricted || Boolean(activeBook.verifiedRelease), personal: Boolean(book.personal), mappedEdition:Boolean(activeBook.experience?.length) });
+    if (loaded.confirm && generation === openGeneration) {
+      try {
+        await loaded.confirm();
+      } catch (error) {
+        for (const url of rendered.objectUrls) URL.revokeObjectURL(url);
+        throw error;
+      }
+    }
+    } finally { loaded.release?.(); }
+    if (view.hidden || generation !== openGeneration) {
       for (const url of rendered.objectUrls) URL.revokeObjectURL(url);
       return;
     }
@@ -1870,16 +1859,47 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
     const originalSaved = readReadingState(position, null);
     const saved = activeBook.id===season2Book.id ? normalizeLegacyPosition(originalSaved, epubFrame.contentDocument) : originalSaved;
     if (saved !== originalSaved) writeReadingState(position, saved);
-    const target = saved?.id && epubFrame.contentDocument.getElementById(saved.id) ? saved.id : 'epub-contents';
-    navigateEpub(target);
-    if (target === saved?.id && !restoreEpubAnchor(saved, target) && saved?.top > 0) {
-      const win = epubFrame.contentWindow, doc = epubFrame.contentDocument;
-      const entryIndex = epubToc.findIndex(item => item.id === target);
-      const nextNode = doc.getElementById(epubToc[entryIndex + 1]?.id || '');
-      const start = doc.getElementById(target).getBoundingClientRect().top + win.scrollY;
-      const end = nextNode ? nextNode.getBoundingClientRect().top + win.scrollY : Infinity;
-      if (saved.top >= start - 4 && saved.top < end) win.scrollTo({top:saved.top, behavior:'instant'});
+    const openedFrame = epubFrame;
+    let positionSuspended = !readerSurfaceVisible(view), restoreScheduled = false;
+    function restorePosition(state) {
+      if (openedFrame !== epubFrame || !readerSurfaceVisible(view)) return;
+      const target = state?.id && epubFrame.contentDocument.getElementById(state.id) ? state.id : 'epub-contents';
+      navigateEpub(target, {persist:false});
+      if (target === state?.id && !restoreEpubAnchor(state, target) && state?.top > 0) {
+        const win = epubFrame.contentWindow, doc = epubFrame.contentDocument;
+        const entryIndex = epubToc.findIndex(item => item.id === target);
+        const nextNode = doc.getElementById(epubToc[entryIndex + 1]?.id || '');
+        const start = doc.getElementById(target).getBoundingClientRect().top + win.scrollY;
+        const end = nextNode ? nextNode.getBoundingClientRect().top + win.scrollY : Infinity;
+        if (state.top >= start - 4 && state.top < end) win.scrollTo({top:state.top, behavior:'instant'});
+      }
+      if (!state?.id || !epubFrame.contentDocument.getElementById(state.id)) {
+        writeReadingState(position, captureEpubPosition(target, epubFrame.contentWindow.scrollY));
+      }
     }
+    function onVisibilityChange() {
+      if (openedFrame !== epubFrame) return;
+      if (!readerSurfaceVisible(view)) { positionSuspended = true; return; }
+      if (!positionSuspended || restoreScheduled) return;
+      restoreScheduled = true;
+      requestAnimationFrame(() => {
+        restoreScheduled = false;
+        if (openedFrame !== epubFrame || !readerSurfaceVisible(view)) return;
+        restorePosition(readReadingState(position, null));
+        positionSuspended = false;
+        updateVodChapterProgressFromScroll();
+      });
+    }
+    let shellDocument = null;
+    try { if (window.parent !== window && window.parent.location.origin === location.origin) shellDocument = window.parent.document; } catch {}
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    shellDocument?.addEventListener('lhs:tab-change', onVisibilityChange);
+    stopPositionVisibilityTracking();
+    stopPositionVisibilityTracking = () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      shellDocument?.removeEventListener('lhs:tab-change', onVisibilityChange);
+    };
+    if (!positionSuspended) restorePosition(saved);
     // Previous S1 positions used a device-wide unscoped key. Do not copy it to
     // the signed-in account automatically: another person may share this device.
     // Old absolute pixels are invalid in multilingual layout; restore the
@@ -1898,14 +1918,13 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
         };
       }
     }
-    const openedFrame = epubFrame;
     const openedDocument = openedFrame.contentDocument;
     openedFrame.contentWindow.addEventListener('scroll', () => {
-      if (openedFrame !== epubFrame || openedFrame.contentDocument !== openedDocument || view.hidden) return;
+      if (openedFrame !== epubFrame || openedFrame.contentDocument !== openedDocument || positionSuspended || !readerSurfaceVisible(view)) return;
       updateVodChapterProgressFromScroll();
-      writeReadingState(position, captureEpubPosition(epubToc[epubTocIndex]?.id || target, openedFrame.contentWindow.scrollY));
+      writeReadingState(position, captureEpubPosition(epubToc[epubTocIndex]?.id || 'epub-contents', openedFrame.contentWindow.scrollY));
     }, { passive: true });
-    updateVodChapterProgressFromScroll();
+    if (!positionSuspended) updateVodChapterProgressFromScroll();
     clearStatus();
     cardStatus.textContent = loaded.source === 'device' ? (isPrivateSeasonBook(activeBook)
       ? 'Opened from this device after checking Google Drive access.' : 'Opened from this device. Available offline.') : loaded.source === 'downloaded' ? 'Saved on this device for your next visit.' : 'Opened online. Local saving is unavailable on this device.';
@@ -1913,6 +1932,8 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
     if (resume) resume.innerHTML = 'Open book <span aria-hidden="true">↗</span>';
     view.focus?.();
   } catch (error) {
+    if (generation !== openGeneration) return;
+    stopPositionVisibilityTracking(); stopPositionVisibilityTracking = () => {};
     unbindR6Language(); unbindR6Language = () => {};
     if (privatePdf) { privatePdf.hidden = true; privatePdf.removeAttribute('href'); }
     for (const url of epubObjectUrls) URL.revokeObjectURL(url);
@@ -1932,7 +1953,7 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
       }
     });
     cardStatus.textContent = 'Unable to open. Tap to retry.';
-  } finally { isLoading = false; }
+  } finally { if (generation === openGeneration) isLoading = false; }
 }
 
 window.addEventListener('pagehide',stopPersonalMusic);

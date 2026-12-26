@@ -26,7 +26,7 @@ let patches=0, rejectEdit=false;
 let deny=false, leakedRequest=0;
 const id='fixture-file-01';
 const publishedId='mock-s1-epub';
-const md={id,name:'Fixture.epub',mimeType:'application/epub+zip',size:String(bytes.length),trashed:false,capabilities:{canDownload:true}};
+const md={id,name:'Fixture.epub',mimeType:'application/epub+zip',size:String(bytes.length),version:'1',sha256Checksum:fixtureSha,trashed:false,capabilities:{canDownload:true}};
 const require=createRequire(import.meta.url);
 async function device(who) {
  const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
@@ -243,7 +243,7 @@ try {
  await updated.locator('[data-vod-visual-ambience][data-effect="petals"]').waitFor();
  deny=true;
  await second.getByRole('button',{name:/My edited title/}).click();
- await second.getByText('Google Drive denied access.',{exact:false}).first().waitFor();
+ await second.getByText('Drive access changed. Reconnect and reopen the book.',{exact:false}).first().waitFor();
  assert.equal(await second.locator('[data-epub-frame]').getAttribute('srcdoc'), '');
  const c=await device('owner-two');
  const other=await openShelf(c);
