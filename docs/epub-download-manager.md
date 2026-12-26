@@ -29,6 +29,15 @@ Content-Range to the browser for byte-range resume to work. Otherwise the
 transfer must be restarted. The manager caps retained transfer data at
 256 MiB total, with a 96 MiB limit for personal EPUBs.
 
+Verified Season I and private Season II editions above the background budget
+may open in the foreground using one preallocated compressed buffer. This
+fallback is exclusive, has a device-class ceiling of 384–768 MiB, and is
+cancelled when the Reader closes. It cannot pause or resume and is released
+after parsing. The device-memory signal is approximate; ZIP extraction and
+browser allocations need additional memory. Unknown devices use 384 MiB.
+Files above the ceiling still fail closed. Personal EPUBs retain their
+existing limit. All authorization and checksum checks still apply.
+
 Tests use synthetic Drive responses and Chromium desktop/mobile emulation.
 They do not establish live Drive Range/CORS behavior or physical-device
 background behavior. No new OAuth scope or persistent private cache is used.

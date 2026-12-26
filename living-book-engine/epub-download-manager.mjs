@@ -3,6 +3,14 @@
 // memory; every delivery requires fresh authorization and integrity checks.
 const DRIVE = 'https://www.googleapis.com/drive/v3/files/';
 const MAX_BYTES = 256 * 1024 * 1024;
+// Foreground fallback uses one preallocated compressed buffer, never a
+// background ready cache. JSZip and WebCrypto still need additional memory.
+export function foregroundMemoryLimit(device = globalThis.navigator) {
+  const mib = 1024 * 1024;
+  if (device?.userAgentData?.mobile || /Android|iPhone|iPad|Mobile/i.test(device?.userAgent || '')) return 384 * mib;
+  const gb = Number(device?.deviceMemory);
+  return (gb >= 8 ? 768 : gb >= 4 ? 512 : 384) * mib;
+}
 const HASH = /^[a-f0-9]{64}$/i;
 const ID = /^[A-Za-z0-9_-]{5,180}$/;
 const failure = (code, message) => Object.assign(new Error(message), { code });
@@ -15,13 +23,13 @@ const same = (a, b) => a.id === b.id && a.version === b.version &&
 
 export function createEpubDownloadManager({ fetchImpl = (...args) => fetch(...args),
   hash = digest, retentionMs = 300000, checkMs = 30000, maxBytes = MAX_BYTES,
-  maxJobs = 3 } = {}) {
+  maxJobs = 3, foregroundMaxBytes = foregroundMemoryLimit() } = {}) {
   const jobs = new Map(), listeners = new Set(), owners = new WeakMap();
   let epoch = 0, sequence = 0, requestSequence = 0, acceptedSequence = 0;
   const ttl = Math.min(300000, Math.max(1, retentionMs));
   const snapshot = () => [...jobs.values()].map(j => ({
     id: j.id, state: j.state, received: j.received, total: j.meta.size,
-    canResume: j.state === 'paused' || j.state === 'interrupted',
+    foreground: Boolean(j.foreground), canResume: j.state === 'paused' || j.state === 'interrupted',
     resumesBytes: Boolean(j.meta.version && j.meta.sha256 && j.received)
   }));
   const notify = () => {
@@ -35,7 +43,7 @@ export function createEpubDownloadManager({ fetchImpl = (...args) => fetch(...ar
   };
   const clearTimers = j => { clearTimeout(j.expiry); clearInterval(j.check); };
   const discard = j => {
-    clearTimers(j); j.controller?.abort(); j.chunks = []; j.bytes = null; j.received = 0;
+    clearTimers(j); j.controller?.abort(); j.chunks = []; j.buffer = null; j.bytes = null; j.received = 0;
     jobs.delete(j.key);
   };
   const finish = (j, error, bytes) => {
@@ -49,7 +57,7 @@ export function createEpubDownloadManager({ fetchImpl = (...args) => fetch(...ar
     if (jobs.get(j.key) !== j) return;
     clearTimers(j);
     j.bytes = bytes; owners.set(bytes, j); j.state = 'ready'; j.running = false;
-    j.expiry = setTimeout(() => finish(j, failure('EXPIRED', 'Download session expired. Open the book again.')), ttl);
+    j.expiry = setTimeout(() => finish(j, failure('EXPIRED', 'Download session expired. Open the book again.')), j.foreground ? Math.min(ttl, 30000) : ttl);
     j.resolve?.(bytes);
     j.resolve = j.reject = j.promise = null; j.callbacks.clear();
     watch(j); notify();
@@ -72,7 +80,9 @@ export function createEpubDownloadManager({ fetchImpl = (...args) => fetch(...ar
         (f.mimeType !== 'application/epub+zip' && !(spec.allowLegacyMime && /\.epub$/i.test(f.name || '')))) throw denied();
     const size = f.size == null ? null : Number(f.size);
     const limit = Math.min(maxBytes, spec.maxBytes || maxBytes);
-    if (size !== null && (!Number.isSafeInteger(size) || size < 22 || size > limit))
+    const foreground = spec.allowForeground === true && !spec.maxBytes &&
+      Number.isSafeInteger(size) && size > maxBytes && size <= foregroundMaxBytes;
+    if (size !== null && (!Number.isSafeInteger(size) || size < 22 || (size > limit && !foreground)))
       throw failure('SIZE', 'EPUB exceeds the supported memory limit.');
     const sha256 = HASH.test(f.sha256Checksum || '') ? f.sha256Checksum.toLowerCase() : null;
     if (spec.sha256 && sha256 && spec.sha256.toLowerCase() !== sha256)
@@ -103,6 +113,7 @@ export function createEpubDownloadManager({ fetchImpl = (...args) => fetch(...ar
     }, checkMs);
   }
   function retain(j, state) {
+    if (j.foreground) { finish(j, failure('NETWORK', 'Foreground transfer interrupted. Reopen to retry.')); return; }
     clearTimers(j); j.state = state;
     if (!j.meta.version || !j.meta.sha256 || !j.meta.size || j.received >= j.meta.size) { j.chunks = []; j.received = 0; }
     j.expiry = setTimeout(() => finish(j, failure('EXPIRED', 'Download session expired. Open the book again.')), ttl);
@@ -118,7 +129,7 @@ export function createEpubDownloadManager({ fetchImpl = (...args) => fetch(...ar
       await validate(j.spec, session);
       const current = await metadata(j.spec, session, controller.signal);
       if (!same(j.meta, current)) throw failure('CHANGED', 'The EPUB version changed. Open the book again.');
-      if (controller.signal.aborted) throw cancelled();
+      if (controller.signal.aborted || (j.foreground && !j.spec.foregroundActive?.())) throw cancelled();
       const headers = { Authorization: 'Bearer ' + session.token };
       const offset = j.received;
       if (offset) headers.Range = 'bytes=' + offset + '-';
@@ -152,18 +163,26 @@ export function createEpubDownloadManager({ fetchImpl = (...args) => fetch(...ar
       if (!r.body?.getReader) throw failure('STREAM', 'This browser cannot stream the EPUB safely.');
       j.state = 'downloading'; notify();
       watch(j);
+      if (j.foreground) {
+        try { j.buffer = new Uint8Array(j.meta.size); }
+        catch { throw failure('SIZE', 'Not enough memory to open this EPUB on this device.'); }
+      }
       const reader = r.body.getReader();
       try {
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
           if (controller.signal.aborted || jobs.get(j.key) !== j) throw cancelled();
+          if (j.foreground && !j.spec.foregroundActive?.()) throw cancelled();
+          const offset = j.received;
           j.received += value.byteLength;
           const retained = [...jobs.values()].reduce((n, job) => n + job.received, 0);
-          if (retained > maxBytes || j.received > (j.spec.maxBytes || maxBytes) ||
+          const limit = j.foreground ? foregroundMaxBytes : maxBytes;
+          if (retained > limit || j.received > (j.spec.maxBytes || limit) ||
               (j.meta.size !== null && j.received > j.meta.size))
             throw failure('SIZE', 'The EPUB changed or exceeds the memory limit.');
-          j.chunks.push(value.slice());
+          if (j.foreground) j.buffer.set(value, offset);
+          else j.chunks.push(value.slice());
           const progress = j.meta.size ? Math.floor(j.received*100/j.meta.size) : Math.floor(Date.now()/250);
           if (progress !== j.lastProgress) { j.lastProgress = progress; notify(); }
         }
@@ -171,9 +190,11 @@ export function createEpubDownloadManager({ fetchImpl = (...args) => fetch(...ar
       if (j.meta.size !== null && j.received !== j.meta.size)
         throw failure('NETWORK', 'The EPUB transfer was interrupted.');
       j.state = 'verifying'; notify(); clearInterval(j.check);
-      const bytes = new Uint8Array(j.received);
-      let pos = 0; for (const chunk of j.chunks) { bytes.set(chunk, pos); pos += chunk.length; }
-      j.chunks = [];
+      const bytes = j.foreground ? j.buffer : new Uint8Array(j.received);
+      if (!j.foreground) {
+        let pos = 0; for (const chunk of j.chunks) { bytes.set(chunk, pos); pos += chunk.length; }
+      }
+      j.chunks = []; j.buffer = null;
       if (j.meta.sha256 && await hash(bytes.buffer) !== j.meta.sha256)
         throw failure('CHECKSUM', 'EPUB checksum mismatch. Reopen to restart safely.');
       const finalSession = await sessionFor(j.spec);
@@ -250,11 +271,22 @@ export function createEpubDownloadManager({ fetchImpl = (...args) => fetch(...ar
       const evict = [...jobs.values()].find(j => j.state === 'ready');
       if (evict) finish(evict, cancelled());
     }
+    const foreground = meta.size > maxBytes;
+    if (foreground && !frozen.foregroundActive?.()) throw cancelled();
+    // A large foreground buffer owns the budget exclusively. Evict only ready
+    // buffers; never interrupt another active transfer to make room.
+    if (foreground) {
+      for (const job of [...jobs.values()]) if (job.state === 'ready') finish(job, cancelled());
+      if (jobs.size) throw failure('BUSY', 'Close or cancel other downloads before opening this large EPUB.');
+    } else if ([...jobs.values()].some(job => job.foreground)) {
+      throw failure('BUSY', 'A large EPUB is open in the foreground.');
+    }
     if (jobs.size >= maxJobs) throw failure('BUSY', 'Too many EPUB downloads are active.');
     let resolve, reject;
     const promise = new Promise((a,b) => { resolve=a; reject=b; });
     const { onProgress, ...retainedSpec } = frozen;
     const j = { key, id: ++sequence, spec: Object.freeze(retainedSpec), meta, promise, resolve, reject,
+      foreground: meta.size > maxBytes,
       chunks: [], received: 0, state: 'checking', running: false,
       callbacks: new Set(typeof frozen.onProgress === 'function' ? [frozen.onProgress] : []) };
     jobs.set(key, j); void run(j); return deliver(j, frozen, started);
@@ -263,7 +295,7 @@ export function createEpubDownloadManager({ fetchImpl = (...args) => fetch(...ar
     const j = [...jobs.values()].find(job => job.id === id);
     if (!j) return;
     if (type === 'cancel' || (type === 'remove' && j.state === 'ready')) { finish(j, cancelled()); return; }
-    if (type === 'pause' && ['checking','downloading'].includes(j.state)) {
+    if (type === 'pause' && !j.foreground && ['checking','downloading'].includes(j.state)) {
       j.stop = 'pause'; j.controller?.abort(); return;
     }
     if (type === 'resume' && ['paused','interrupted'].includes(j.state) && !j.running) void run(j);
@@ -273,6 +305,8 @@ export function createEpubDownloadManager({ fetchImpl = (...args) => fetch(...ar
     for (const j of [...jobs.values()]) finish(j, denied());
   }
   return Object.freeze({ request, action, clear, snapshot,
+    cancelForeground() { for (const j of [...jobs.values()]) if (j.foreground) finish(j, cancelled()); },
+    release(bytes) { const j = owners.get(bytes); if (j?.foreground && jobs.get(j.key) === j) finish(j, cancelled()); },
     async confirm(spec, bytes) {
       const j = owners.get(bytes), started = epoch;
       if (!j || jobs.get(j.key) !== j || j.spec.accountId !== spec.accountId ||

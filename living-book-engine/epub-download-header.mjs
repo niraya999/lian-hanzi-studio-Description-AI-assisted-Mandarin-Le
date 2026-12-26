@@ -1,4 +1,4 @@
-import { downloadHost, getEpubDownloadManager } from './epub-download-manager.mjs?v=download-2';
+import { downloadHost, getEpubDownloadManager } from './epub-download-manager.mjs?v=download-3';
 
 export function mountEpubDownloadHeader(win = window) {
   const host = downloadHost(win);
@@ -58,7 +58,7 @@ export function mountEpubDownloadHeader(win = window) {
     for (const j of list) {
       let row = rowMap.get(j.id);
       if (!row) { row = doc.createElement('div'); row.className='lhs-epub-download-row'; rowMap.set(j.id,row); rows.append(row); }
-      const signature = j.state + ':' + (j.total ? percent(j) : '') + ':' + j.resumesBytes;
+      const signature = j.state + ':' + (j.total ? percent(j) : '') + ':' + j.resumesBytes + ':' + j.foreground;
       if (row.dataset.signature === signature) continue;
       // Keep action buttons stable while progress changes so keyboard focus is not lost.
       if (!row.firstChild || row.dataset.state !== j.state) {
@@ -66,12 +66,12 @@ export function mountEpubDownloadHeader(win = window) {
         const label=doc.createElement('span'), bar=doc.createElement('progress'), actions=doc.createElement('div');
         bar.max=100; bar.setAttribute('aria-label','EPUB download progress'); actions.className='lhs-epub-download-actions';
         function button(text,action) { const b=doc.createElement('button'); b.type='button'; b.textContent=text; b.onclick=()=>manager.action(j.id,action); actions.append(b); }
-        if (['checking','downloading'].includes(j.state)) button('Pause','pause');
+        if (!j.foreground && ['checking','downloading'].includes(j.state)) button('Pause','pause');
         if (j.canResume) button(j.resumesBytes ? 'Resume' : 'Restart','resume');
         button(j.state === 'ready' ? 'Dismiss' : 'Cancel',j.state === 'ready' ? 'remove' : 'cancel'); row.append(label,bar,actions); row.dataset.state=j.state;
       }
       const [label,bar] = row.children;
-      label.textContent = labels[j.state] + (percent(j) === null ? '' : ' · ' + percent(j) + '%');
+      label.textContent = (j.foreground ? 'Foreground · ' : '') + labels[j.state] + (percent(j) === null ? '' : ' · ' + percent(j) + '%');
       if (percent(j) === null) bar.removeAttribute('value'); else bar.value=percent(j);
       row.dataset.signature=signature;
     }

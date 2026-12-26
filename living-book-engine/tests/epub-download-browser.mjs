@@ -31,7 +31,15 @@ try{
       const u=new URL(route.request().url());
       if(u.pathname.startsWith('/api/member-session'))
         return route.fulfill({json:{ready:true,authenticated:true,expires:Math.floor(Date.now()/1000)+3600}});
-      if(['127.0.0.1','localhost'].includes(u.hostname))return route.continue();
+      if(['127.0.0.1','localhost'].includes(u.hostname)){
+        if(process.env.LHS_TEST_FOREGROUND==='1'&&u.pathname.endsWith('/epub-download-manager.mjs'))
+          return (async()=>{const response=await route.fetch();const source=await response.text();
+            const needle='checkMs = 30000, maxBytes = MAX_BYTES,';
+            assert.ok(source.includes(needle));
+            return route.fulfill({response,body:source.replace(needle,'checkMs = 30000, maxBytes = 65536,')});
+          })();
+        return route.continue();
+      }
       if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.endsWith('/jszip.min.js'))
         return route.fulfill({path:require.resolve('jszip/dist/jszip.min.js'),contentType:'text/javascript'});
       return route.abort();
@@ -93,6 +101,23 @@ try{
     const nav=page.locator('#studioTabs');
     await nav.locator('[data-tab="living-book"]').click();
     const reader=page.frameLocator('#livingBookFrame');
+    if(process.env.LHS_TEST_FOREGROUND==='1'){
+      const trigger=page.locator('[data-epub-download-trigger]');
+      for(const id of ['voices-of-dawn-s02','act1']){
+        await reader.locator('#epubBookCard-'+id).click();
+        await trigger.click();
+        await page.getByText(/Foreground · Downloading/).waitFor();
+        assert.equal(await page.getByRole('button',{name:'Pause',exact:true}).count(),0);
+        await reader.locator('#epubReader [data-epub-back]').click();
+        await trigger.waitFor({state:'hidden'});
+        await reader.locator('#epubBookCard-'+id).click();
+        await reader.locator('#epubReader [data-epub-status]').waitFor({state:'hidden',timeout:30000});
+        await reader.frameLocator('[data-epub-frame]').getByText('Synthetic text.').waitFor();
+        await trigger.waitFor({state:'hidden'});
+        await reader.locator('#epubReader [data-epub-back]').click();
+      }
+      await context.close();continue;
+    }
     await reader.locator('#epubBookCard-act1').click();
     const trigger=page.locator('[data-epub-download-trigger]');
     await trigger.waitFor();
@@ -146,5 +171,7 @@ try{
     await trigger.waitFor({state:'hidden'});
     await context.close();
   }
-  console.log('PASS: desktop/mobile LHS navigation, background completion/reopen without media refetch, header layout, pause/resume, S1/S2, cancel and logout denial (mock Drive)');
+  console.log(process.env.LHS_TEST_FOREGROUND==='1'
+    ? 'PASS: desktop/mobile S1/S2 foreground fallback, close/cancel, reopen and release (mock Drive)'
+    : 'PASS: desktop/mobile LHS navigation, background completion/reopen without media refetch, header layout, pause/resume, S1/S2, cancel and logout denial (mock Drive)');
 }finally{await browser.close();}

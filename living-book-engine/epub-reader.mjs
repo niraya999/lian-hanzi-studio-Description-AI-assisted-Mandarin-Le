@@ -1,6 +1,6 @@
 import { resolveSeason1Registry } from './season1-registry.mjs?v=s1-multilingual-1';
-import { getEpubDownloadManager } from './epub-download-manager.mjs?v=download-2';
-import { mountEpubDownloadHeader } from './epub-download-header.mjs?v=download-2';
+import { getEpubDownloadManager } from './epub-download-manager.mjs?v=download-3';
+import { mountEpubDownloadHeader } from './epub-download-header.mjs?v=download-3';
 import { applySeason1FinalTitle, readerAccessibleTitle } from './season1-presentation.mjs?v=s1-final-title-1';
 import { migrateAct2MultilingualState } from './act2-multilingual-state.mjs?v=act2-multilingual-1';
 import { bindR6Language, applyR6ShelfLanguage } from './r6-language-sync.mjs?v=s1-multilingual-1';
@@ -580,6 +580,7 @@ function syncSeason2Bookmarks() {
 }
 
 function closeReader() {
+  downloads.cancelForeground();
   ++openGeneration;
   isLoading = false;
   unbindR6Language(); unbindR6Language = () => {};
@@ -734,7 +735,7 @@ async function saveCachedEpub(bytes, book) {
   } finally { db.close(); }
 }
 
-async function loadEpubBytes(book, onProgress, initialAccountId) {
+async function loadEpubBytes(book, onProgress, initialAccountId, foregroundActive) {
   // Only legacy public editions retain the existing offline cache. Private,
   // verified and personal books are always scoped to the current Drive session.
   const legacy = !book.personal && !book.verifiedRelease && !isPrivateSeasonBook(book);
@@ -761,13 +762,14 @@ async function loadEpubBytes(book, onProgress, initialAccountId) {
   const spec = Object.freeze({
     accountId, fileId:book.fileId, sha256:book.sha256,
     maxBytes:book.personal ? 96*1024*1024 : undefined, allowLegacyMime:Boolean(book.personal),
-    authorize:()=>privateSession(false), validate, onProgress
+    allowForeground:!book.personal && (Boolean(book.verifiedRelease) || isPrivateSeasonBook(book)),
+    foregroundActive, authorize:()=>privateSession(false), validate, onProgress
   });
   const bytes = await downloads.request(spec);
   if (legacy) {
     try { await saveCachedEpub(bytes,book); return {bytes,source:'downloaded',confirm:()=>downloads.confirm(spec,bytes)}; } catch {}
   }
-  return {bytes,source:'online',confirm:()=>downloads.confirm(spec,bytes)};
+  return {bytes,source:'online',confirm:()=>downloads.confirm(spec,bytes),release:()=>downloads.release(bytes)};
 }
 
 function xmlDocument(source, label) {
@@ -1727,7 +1729,8 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
     if (generation !== openGeneration) return;
     const downloadBook = Object.freeze({...activeBook});
     const [loaded] = await Promise.all([
-      loadEpubBytes(downloadBook, progress => { if (generation === openGeneration) updateDownloadStatus(progress); }, privateDownloadAccount),
+      loadEpubBytes(downloadBook, progress => { if (generation === openGeneration) updateDownloadStatus(progress); }, privateDownloadAccount,
+        ()=>generation === openGeneration && !view.hidden),
       loadEpubScript()
     ]);
     if (book.personal) guardEpubZip(loaded.bytes);
@@ -1735,11 +1738,13 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
     // over the shell's buffer avoids a second full EPUB allocation.
     if (!(loaded.bytes instanceof ArrayBuffer))
       loaded.bytes = new Uint8Array(loaded.bytes);
-    if (view.hidden || generation !== openGeneration) return;
+    if (view.hidden || generation !== openGeneration) { loaded.release?.(); return; }
     setStatus(loaded.source === 'device' ? 'Preparing the saved EPUB…' : 'Download complete. Preparing the book…', {
       progress: { percent: null, detail: 'Extracting the table of contents and chapters…' }
     });
-    const rendered = await loadEpubHtml(loaded.bytes, progress => {
+    let rendered;
+    try {
+    rendered = await loadEpubHtml(loaded.bytes, progress => {
       if (generation === openGeneration) setStatus('Preparing ' + activeBook.title + '…', {
         progress: { percent: progress.percent, detail: progress.detail }
       });
@@ -1752,6 +1757,7 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
         throw error;
       }
     }
+    } finally { loaded.release?.(); }
     if (view.hidden || generation !== openGeneration) {
       for (const url of rendered.objectUrls) URL.revokeObjectURL(url);
       return;
