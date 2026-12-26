@@ -51,6 +51,7 @@ jobs:
             if curl -fsS http://127.0.0.1:4174/ >/dev/null; then break; fi
             sleep 1
           done
+          node living-book-engine/tests/epub-hidden-position-browser.mjs
           node living-book-engine/tests/epub-download-browser.mjs
           LHS_TEST_FOREGROUND=1 node living-book-engine/tests/epub-download-browser.mjs
       - name: Exercise authenticated Voice of Dawn reader and audiobook

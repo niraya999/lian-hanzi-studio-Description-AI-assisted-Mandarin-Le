@@ -356,6 +356,7 @@ function createReader() {
 }
 
 let epubFrame = null;
+let stopPositionVisibilityTracking = () => {};
 let unbindR6Language = () => {};
 let autoScrollFrame = null;
 let autoScrollLastTimestamp = null;
@@ -580,6 +581,8 @@ function syncSeason2Bookmarks() {
 }
 
 function closeReader() {
+  stopPositionVisibilityTracking();
+  stopPositionVisibilityTracking = () => {};
   downloads.cancelForeground();
   ++openGeneration;
   isLoading = false;
@@ -1032,7 +1035,22 @@ function recordVodChapterProgress(chapter) {
     if (chapter > previous) localStorage.setItem(key, String(chapter));
   } catch {}
 }
+// The LHS shell hides the whole living-book iframe when another tab is selected.
+// Inner view.hidden alone cannot detect that state. Hidden geometry is not a reading position.
+function readerSurfaceVisible(view) {
+  if (!view || view.hidden || document.visibilityState === 'hidden') return false;
+  try {
+    const host = window.frameElement;
+    if (host) {
+      const rect = host.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    }
+  } catch { return false; }
+  return true;
+}
+
 function updateVodChapterProgressFromScroll() {
+  if (!readerSurfaceVisible($('#epubReader'))) return;
   const win = epubFrame?.contentWindow;
   const doc = epubFrame?.contentDocument;
   if (!win || !doc || !epubToc.length) return;
@@ -1623,7 +1641,7 @@ function restoreEpubAnchor(saved, target) {
   return true;
 }
 
-function navigateEpub(target) {
+function navigateEpub(target, { persist = true } = {}) {
   if (!epubFrame?.contentDocument || !epubFrame.contentWindow) return;
   const doc = epubFrame.contentDocument;
   const requested = typeof target === 'string' ? target : '';
@@ -1652,7 +1670,7 @@ function navigateEpub(target) {
   if (toc && epubToc[epubTocIndex]) toc.value = epubToc[epubTocIndex].id;
   $('#epubReader [data-epub-location]').textContent = (epubTocIndex + 1) + ' / ' + Math.max(1, epubToc.length);
   syncSeason2Bookmarks();
-  writeReadingState(positionKey(), captureEpubPosition(epubToc[epubTocIndex]?.id || node.id, top));
+  if (persist) writeReadingState(positionKey(), captureEpubPosition(epubToc[epubTocIndex]?.id || node.id, top));
 }
 
 function navigateEpubStep(delta) {
@@ -1841,16 +1859,47 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
     const originalSaved = readReadingState(position, null);
     const saved = activeBook.id===season2Book.id ? normalizeLegacyPosition(originalSaved, epubFrame.contentDocument) : originalSaved;
     if (saved !== originalSaved) writeReadingState(position, saved);
-    const target = saved?.id && epubFrame.contentDocument.getElementById(saved.id) ? saved.id : 'epub-contents';
-    navigateEpub(target);
-    if (target === saved?.id && !restoreEpubAnchor(saved, target) && saved?.top > 0) {
-      const win = epubFrame.contentWindow, doc = epubFrame.contentDocument;
-      const entryIndex = epubToc.findIndex(item => item.id === target);
-      const nextNode = doc.getElementById(epubToc[entryIndex + 1]?.id || '');
-      const start = doc.getElementById(target).getBoundingClientRect().top + win.scrollY;
-      const end = nextNode ? nextNode.getBoundingClientRect().top + win.scrollY : Infinity;
-      if (saved.top >= start - 4 && saved.top < end) win.scrollTo({top:saved.top, behavior:'instant'});
+    const openedFrame = epubFrame;
+    let positionSuspended = !readerSurfaceVisible(view), restoreScheduled = false;
+    function restorePosition(state) {
+      if (openedFrame !== epubFrame || !readerSurfaceVisible(view)) return;
+      const target = state?.id && epubFrame.contentDocument.getElementById(state.id) ? state.id : 'epub-contents';
+      navigateEpub(target, {persist:false});
+      if (target === state?.id && !restoreEpubAnchor(state, target) && state?.top > 0) {
+        const win = epubFrame.contentWindow, doc = epubFrame.contentDocument;
+        const entryIndex = epubToc.findIndex(item => item.id === target);
+        const nextNode = doc.getElementById(epubToc[entryIndex + 1]?.id || '');
+        const start = doc.getElementById(target).getBoundingClientRect().top + win.scrollY;
+        const end = nextNode ? nextNode.getBoundingClientRect().top + win.scrollY : Infinity;
+        if (state.top >= start - 4 && state.top < end) win.scrollTo({top:state.top, behavior:'instant'});
+      }
+      if (!state?.id || !epubFrame.contentDocument.getElementById(state.id)) {
+        writeReadingState(position, captureEpubPosition(target, epubFrame.contentWindow.scrollY));
+      }
     }
+    function onVisibilityChange() {
+      if (openedFrame !== epubFrame) return;
+      if (!readerSurfaceVisible(view)) { positionSuspended = true; return; }
+      if (!positionSuspended || restoreScheduled) return;
+      restoreScheduled = true;
+      requestAnimationFrame(() => {
+        restoreScheduled = false;
+        if (openedFrame !== epubFrame || !readerSurfaceVisible(view)) return;
+        restorePosition(readReadingState(position, null));
+        positionSuspended = false;
+        updateVodChapterProgressFromScroll();
+      });
+    }
+    let shellDocument = null;
+    try { if (window.parent !== window && window.parent.location.origin === location.origin) shellDocument = window.parent.document; } catch {}
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    shellDocument?.addEventListener('lhs:tab-change', onVisibilityChange);
+    stopPositionVisibilityTracking();
+    stopPositionVisibilityTracking = () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      shellDocument?.removeEventListener('lhs:tab-change', onVisibilityChange);
+    };
+    if (!positionSuspended) restorePosition(saved);
     // Previous S1 positions used a device-wide unscoped key. Do not copy it to
     // the signed-in account automatically: another person may share this device.
     // Old absolute pixels are invalid in multilingual layout; restore the
@@ -1869,14 +1918,13 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
         };
       }
     }
-    const openedFrame = epubFrame;
     const openedDocument = openedFrame.contentDocument;
     openedFrame.contentWindow.addEventListener('scroll', () => {
-      if (openedFrame !== epubFrame || openedFrame.contentDocument !== openedDocument || view.hidden) return;
+      if (openedFrame !== epubFrame || openedFrame.contentDocument !== openedDocument || positionSuspended || !readerSurfaceVisible(view)) return;
       updateVodChapterProgressFromScroll();
-      writeReadingState(position, captureEpubPosition(epubToc[epubTocIndex]?.id || target, openedFrame.contentWindow.scrollY));
+      writeReadingState(position, captureEpubPosition(epubToc[epubTocIndex]?.id || 'epub-contents', openedFrame.contentWindow.scrollY));
     }, { passive: true });
-    updateVodChapterProgressFromScroll();
+    if (!positionSuspended) updateVodChapterProgressFromScroll();
     clearStatus();
     cardStatus.textContent = loaded.source === 'device' ? (isPrivateSeasonBook(activeBook)
       ? 'Opened from this device after checking Google Drive access.' : 'Opened from this device. Available offline.') : loaded.source === 'downloaded' ? 'Saved on this device for your next visit.' : 'Opened online. Local saving is unavailable on this device.';
@@ -1885,6 +1933,7 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
     view.focus?.();
   } catch (error) {
     if (generation !== openGeneration) return;
+    stopPositionVisibilityTracking(); stopPositionVisibilityTracking = () => {};
     unbindR6Language(); unbindR6Language = () => {};
     if (privatePdf) { privatePdf.hidden = true; privatePdf.removeAttribute('href'); }
     for (const url of epubObjectUrls) URL.revokeObjectURL(url);
