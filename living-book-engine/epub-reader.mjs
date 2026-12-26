@@ -366,7 +366,7 @@ let epubToc = [];
 let epubTocIndex = 0;
 const EPUB_FONT_KEY = 'lhs.epub.fontSize.v1';
 let epubFontBaseSize = (() => { try { const value = Number(localStorage.getItem(EPUB_FONT_KEY)); return value >= 14 && value <= 30 ? value : 18; } catch { return 18; } })();
-const epubOriginalFontSizes = new WeakMap();
+const epubFontOverrides = new WeakMap();
 let isLoading = false;
 let openGeneration = 0;
 const auth = createDriveAuthorization();
@@ -506,17 +506,30 @@ function changeEpubFontSize(delta) { setEpubFontSize(epubFontBaseSize + delta); 
 function applyEpubFontSize() {
   const doc = epubFrame?.contentDocument;
   if (!doc?.documentElement || !doc.body) return;
-  const isReaderFullscreen = document.fullscreenElement === $('#epubReader');
-  const actualSize = epubFontBaseSize + (isReaderFullscreen ? 2 : 0);
-  const scale = actualSize / 18;
-  const elements = [doc.body, ...doc.body.querySelectorAll('*')].filter(element => element.textContent?.trim());
-  for (const element of elements) {
-    if (epubOriginalFontSizes.has(element)) continue;
-    const originalSize = Number.parseFloat(doc.defaultView.getComputedStyle(element).fontSize) || 18;
-    epubOriginalFontSizes.set(element, originalSize);
-  }
-  for (const element of elements) {
-    element.style.setProperty('font-size', (epubOriginalFontSizes.get(element) * scale) + 'px', 'important');
+  const actualSize = epubFontBaseSize + (document.fullscreenElement === $('#epubReader') ? 2 : 0);
+  let saved = epubFontOverrides.get(doc);
+  if (actualSize === 18) {
+    // The reader stylesheet already supplies the 18px base. Avoid computing
+    // and writing styles for every descendant of a large single-spine EPUB.
+    if (saved?.applied) {
+      for (const item of saved.elements) {
+        if (item.inline) item.element.style.setProperty('font-size', item.inline, item.priority);
+        else item.element.style.removeProperty('font-size');
+      }
+      saved.applied = false;
+    }
+  } else {
+    if (!saved) {
+      const elements = [doc.body, ...doc.body.querySelectorAll('*')].filter(element => element.textContent?.trim());
+      saved = {applied:false, elements:elements.map(element => ({
+        element, size:Number.parseFloat(doc.defaultView.getComputedStyle(element).fontSize) || 18,
+        inline:element.style.getPropertyValue('font-size'), priority:element.style.getPropertyPriority('font-size')
+      }))};
+      epubFontOverrides.set(doc, saved);
+    }
+    for (const item of saved.elements)
+      item.element.style.setProperty('font-size', (item.size * actualSize / 18) + 'px', 'important');
+    saved.applied = true;
   }
   const value = $('#epubReader [data-epub-font-reset]');
   if (value) {
@@ -886,6 +899,7 @@ async function loadEpubHtml(bytes, onProgress, { privateEdition = false, persona
     for (const node of assets) {
       const attribute = node.hasAttribute('src') ? 'src' : (node.localName === 'link' ? 'href' : null);
       if (!attribute) continue;
+      if (node.localName === 'img') { node.setAttribute('loading', 'lazy'); node.setAttribute('decoding', 'async'); }
       const ref = node.getAttribute(attribute);
       if (!ref || /^(data:|blob:|https?:|#)/i.test(ref)) continue;
       const assetPath = zipPath(page.path, ref);
@@ -895,10 +909,7 @@ async function loadEpubHtml(bytes, onProgress, { privateEdition = false, persona
       const url = URL.createObjectURL(new Blob([blob], { type: epubMime(assetPath) }));
       objectUrls.push(url);
       node.setAttribute(attribute, url);
-      if (node.localName === 'img') {
-        node.setAttribute('loading', 'lazy');
-        node.setAttribute('decoding', 'async');
-      }
+
     }
     doc.querySelectorAll('link[rel~="stylesheet"]').forEach(node => node.remove());
     onProgress?.({
@@ -1683,6 +1694,30 @@ function navigateEpubStep(delta) {
   navigateEpub(epubToc[epubTocIndex].id);
 }
 
+// srcdoc's load event can wait for image resources. The parsed document is
+// sufficient to bind navigation; keep images lazy and do not block on them.
+function mountEpubFrame(frame, html, isCurrent) {
+  const previous = frame.contentDocument;
+  return new Promise((resolve, reject) => {
+    let poll, timeout;
+    function finish(error) {
+      clearInterval(poll); clearTimeout(timeout);
+      frame.removeEventListener('load', check);
+      if (error) reject(error); else resolve();
+    }
+    function check() {
+      if (!isCurrent()) { finish(new Error('EPUB_OPEN_CANCELLED')); return; }
+      const doc = frame.contentDocument;
+      if (doc && doc !== previous && doc.readyState !== 'loading' && doc.getElementById('epub-scroll-surface')) finish();
+    }
+    frame.addEventListener('load', check);
+    poll = setInterval(check, 50);
+    timeout = setTimeout(() => finish(new Error('The EPUB content took too long to appear. Tap Try again to reload it.')), 60000);
+    frame.srcdoc = html;
+    check();
+  });
+}
+
 async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
   if (isLoading) return;
   const generation = ++openGeneration;
@@ -1795,13 +1830,10 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
       toc.append(option);
     }
     if (!epubToc.length) toc.add(new Option('Contents', ''));
-    await new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('The EPUB content took too long to appear. Tap Try again to reload it.')), 20000);
-      epubFrame.onload = () => { clearTimeout(timeout); resolve(); };
-      epubFrame.srcdoc = rendered.html;
-    });
+    setStatus('Preparing ' + activeBook.title + '…', {progress:{percent:null,detail:'Rendering the book layout…'}});
+    await mountEpubFrame(epubFrame, rendered.html, () => generation === openGeneration && !view.hidden);
     toc.disabled = !epubToc.length;
-    const textLength = (epubFrame.contentDocument?.body?.innerText || '').trim().length;
+    const textLength = (epubFrame.contentDocument?.body?.textContent || '').trim().length;
     if (!textLength) throw new Error('The EPUB loaded, but its text did not render. Please tap Try again.');
     const themeButton=view.querySelector('[data-epub-theme-toggle]');
     themeButton.hidden=!restricted;
