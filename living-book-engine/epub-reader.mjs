@@ -503,39 +503,97 @@ function setEpubFontSize(size) {
   applyEpubFontSize();
 }
 function changeEpubFontSize(delta) { setEpubFontSize(epubFontBaseSize + delta); }
-function applyEpubFontSize() {
+// Capture original typography before applying any changes. Walk text nodes instead
+// of repeatedly reading textContent on every ancestor of a large single spine.
+async function prepareEpubFontScale(doc, saved) {
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  const seen = new Set(), entries = [], sizes = new Map();
+  let node, work = 0, deadline = performance.now() + 12;
+  while ((node = walker.nextNode())) {
+    const element = node.parentElement;
+    if (element?.style && !seen.has(element) && /\S/.test(node.data) &&
+        !element.closest('script,style,noscript')) {
+      seen.add(element);
+      const size = Number.parseFloat(doc.defaultView.getComputedStyle(element).fontSize);
+      if (Number.isFinite(size) && size > 0) {
+        if (!sizes.has(size)) sizes.set(size, String(sizes.size));
+        entries.push({element, size, group:sizes.get(size),
+          inline:element.style.getPropertyValue('font-size'),
+          priority:element.style.getPropertyPriority('font-size')});
+      }
+    }
+    if (++work % 400 === 0 && performance.now() > deadline) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (epubFrame?.contentDocument !== doc) return false;
+      deadline = performance.now() + 12;
+    }
+  }
+  // No style writes occur until all original computed sizes have been read.
+  for (let i = 0; i < entries.length; i++) {
+    const item = entries[i];
+    item.element.setAttribute('data-lhs-reader-font-base', item.group);
+    if (i && i % 500 === 0 && performance.now() > deadline) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (epubFrame?.contentDocument !== doc) return false;
+      deadline = performance.now() + 12;
+    }
+  }
+  const style = doc.createElement('style');
+  style.textContent = Array.from(sizes, ([size, group]) =>
+    '[data-lhs-reader-font-base="' + group + '"]{font-size:calc(var(--lhs-reader-font-scale, 1) * ' + size + 'px)!important}'
+  ).join('\n');
+  doc.head.append(style);
+  style.disabled = true;
+  Object.assign(saved, {important:entries.filter(item => item.priority === 'important'), style, ready:true, applied:false});
+  return true;
+}
+let epubFontRequest = 0;
+async function applyEpubFontSize() {
+  const request = ++epubFontRequest;
   const doc = epubFrame?.contentDocument;
   if (!doc?.documentElement || !doc.body) return;
   const actualSize = epubFontBaseSize + (document.fullscreenElement === $('#epubReader') ? 2 : 0);
-  let saved = epubFontOverrides.get(doc);
-  if (actualSize === 18) {
-    // The reader stylesheet already supplies the 18px base. Avoid computing
-    // and writing styles for every descendant of a large single-spine EPUB.
-    if (saved?.applied) {
-      for (const item of saved.elements) {
-        if (item.inline) item.element.style.setProperty('font-size', item.inline, item.priority);
-        else item.element.style.removeProperty('font-size');
-      }
-      saved.applied = false;
-    }
-  } else {
-    if (!saved) {
-      const elements = [doc.body, ...doc.body.querySelectorAll('*')].filter(element => element.textContent?.trim());
-      saved = {applied:false, elements:elements.map(element => ({
-        element, size:Number.parseFloat(doc.defaultView.getComputedStyle(element).fontSize) || 18,
-        inline:element.style.getPropertyValue('font-size'), priority:element.style.getPropertyPriority('font-size')
-      }))};
-      epubFontOverrides.set(doc, saved);
-    }
-    for (const item of saved.elements)
-      item.element.style.setProperty('font-size', (item.size * actualSize / 18) + 'px', 'important');
-    saved.applied = true;
-  }
   const value = $('#epubReader [data-epub-font-reset]');
   if (value) {
     value.textContent = epubFontBaseSize + ' px';
     value.setAttribute('aria-label', 'Kembalikan ukuran huruf ke 18 piksel; ukuran saat ini ' + epubFontBaseSize + ' piksel');
   }
+  let saved = epubFontOverrides.get(doc);
+  if (actualSize === 18 && !saved?.applied) return;
+  if (!saved) {
+    saved = {};
+    epubFontOverrides.set(doc, saved);
+    saved.preparing = prepareEpubFontScale(doc, saved).catch(() => {
+      epubFontOverrides.delete(doc);
+      return false;
+    });
+  }
+  if (!saved.ready && !await saved.preparing) return;
+  if (request !== epubFontRequest || epubFrame?.contentDocument !== doc || !saved.ready) return;
+  const win = epubFrame.contentWindow;
+  const top = win?.scrollY || 0;
+  const position = epubToc[epubTocIndex]?.id;
+  const anchor = top > 0 && position ? captureEpubPosition(position, top) : null;
+  if (actualSize === 18) {
+    saved.style.disabled = true;
+    doc.documentElement.style.removeProperty('--lhs-reader-font-scale');
+    for (const item of saved.important) {
+      item.element.style.setProperty('font-size', item.inline, item.priority);
+    }
+    saved.applied = false;
+  } else {
+    // Stylesheet rules cannot override inline !important. Preserve and restore
+    // those declarations; ordinary inline styles remain untouched.
+    if (!saved.applied) for (const item of saved.important)
+      item.element.style.setProperty('font-size', 'calc(var(--lhs-reader-font-scale, 1) * ' + item.size + 'px)', 'important');
+    doc.documentElement.style.setProperty('--lhs-reader-font-scale', String(actualSize / 18));
+    saved.style.disabled = false;
+    saved.applied = true;
+  }
+  if (anchor) requestAnimationFrame(() => {
+    if (request === epubFontRequest && epubFrame?.contentDocument === doc)
+      restoreEpubAnchor(anchor, position) || win?.scrollTo({top, behavior:'instant'});
+  });
 }
 
 function syncEpubFullscreen() {
