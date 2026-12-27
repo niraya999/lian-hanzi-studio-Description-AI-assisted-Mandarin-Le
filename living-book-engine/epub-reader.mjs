@@ -559,6 +559,12 @@ function captureFontViewport(doc, win) {
     return {node:current, y:currentRect.top, kind:'element'};
   const x = Math.max(1, Math.min(win.innerWidth - 2, Math.round(win.innerWidth * 0.25)));
   for (const y of [8, 24, 48, 80, 120]) {
+    // A caret over an illustration may resolve to a distant heading. Anchor
+    // the visible image itself instead, at the same point within the image.
+    const hit = doc.elementFromPoint?.(x, y)?.closest('img,svg');
+    const imageRect = hit?.getBoundingClientRect();
+    if (imageRect?.height > 0 && imageRect.top <= y && imageRect.bottom > y)
+      return {node:hit, fraction:(y - imageRect.top) / imageRect.height, y, kind:'image'};
     const caret = doc.caretRangeFromPoint?.(x, y);
     const node = caret?.startContainer;
     if (node?.nodeType !== 3 || !node.length || !node.parentElement?.getClientRects().length) continue;
@@ -566,7 +572,8 @@ function captureFontViewport(doc, win) {
     const range = doc.createRange();
     range.setStart(node, offset); range.setEnd(node, offset + 1);
     const rect = range.getBoundingClientRect();
-    if (rect.height > 0 && rect.bottom > 0 && rect.top < win.innerHeight)
+    if (rect.height > 0 && rect.bottom > 0 && rect.top < win.innerHeight &&
+        y >= rect.top - 12 && y <= rect.bottom + 12)
       return {node, offset, y:rect.top, kind:'text'};
   }
   return {top:win.scrollY, kind:'scroll'};
@@ -584,8 +591,9 @@ function restoreFontViewport(doc, win, anchor) {
     range.setStart(anchor.node, anchor.offset); range.setEnd(anchor.node, anchor.offset + 1);
     rect = range.getBoundingClientRect();
   } else rect = anchor.node.getBoundingClientRect();
-  if (rect.height > 0 && Math.abs(rect.top - anchor.y) > 1)
-    win.scrollTo({top:Math.max(0, win.scrollY + rect.top - anchor.y), behavior:'instant'});
+  const point = rect.top + (anchor.kind === 'image' ? anchor.fraction * rect.height : 0);
+  if (rect.height > 0 && Math.abs(point - anchor.y) > 1)
+    win.scrollTo({top:Math.max(0, win.scrollY + point - anchor.y), behavior:'instant'});
 }
 let epubFontRequest = 0;
 async function applyEpubFontSize() {
@@ -599,7 +607,20 @@ async function applyEpubFontSize() {
     value.setAttribute('aria-label', 'Kembalikan ukuran huruf ke 18 piksel; ukuran saat ini ' + epubFontBaseSize + ' piksel');
   }
   let saved = epubFontOverrides.get(doc);
-  if (actualSize === 18 && !saved?.applied) return;
+  if (actualSize === 18 && !saved?.applied) {
+    // A reset can supersede an in-flight first preparation.
+    if (fontViewportReflow?.doc === doc) fontViewportReflow = null;
+    return;
+  }
+  const win = epubFrame.contentWindow;
+  if (!win) return;
+  // Capture before preparation yields. Attribute insertion and image/layout
+  // updates can move the viewport while the first font change is preparing.
+  const pending = fontViewportReflow?.doc === doc ? fontViewportReflow : {
+    doc, anchor:captureFontViewport(doc, win)
+  };
+  pending.request = request;
+  fontViewportReflow = pending;
   if (!saved) {
     saved = {};
     epubFontOverrides.set(doc, saved);
@@ -608,10 +629,13 @@ async function applyEpubFontSize() {
       return false;
     });
   }
-  if (!saved.ready && !await saved.preparing) return;
+  if (!saved.ready && !await saved.preparing) {
+    if (fontViewportReflow === pending && pending.request === request) fontViewportReflow = null;
+    return;
+  }
   if (request !== epubFontRequest || epubFrame?.contentDocument !== doc || !saved.ready) return;
-  const win = epubFrame.contentWindow;
-  if (!win) return;
+  // Explicit scrolling or navigation cancels the old anchor. Capture the
+  // current viewport instead of pulling the reader back to the old location.
   const anchor = fontViewportReflow?.doc === doc ? fontViewportReflow.anchor : captureFontViewport(doc, win);
   const reflow = {doc, anchor, request};
   fontViewportReflow = reflow;

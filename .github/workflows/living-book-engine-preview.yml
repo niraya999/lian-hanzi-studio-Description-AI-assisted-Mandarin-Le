@@ -53,6 +53,7 @@ jobs:
           done
           node living-book-engine/tests/epub-render-ready-browser.mjs
           node living-book-engine/tests/epub-font-performance-browser.mjs
+          node living-book-engine/tests/epub-font-multispine-browser.mjs
           node living-book-engine/tests/epub-hidden-position-browser.mjs
           node living-book-engine/tests/epub-download-browser.mjs
           LHS_TEST_FOREGROUND=1 node living-book-engine/tests/epub-download-browser.mjs
