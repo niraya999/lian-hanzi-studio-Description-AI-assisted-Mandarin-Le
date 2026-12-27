@@ -22,8 +22,11 @@ zip.file('EPUB/nav.xhtml',`<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub
 zip.file('EPUB/image.png',Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZ0AAAAASUVORK5CYII=','base64'));
 const modes='<div class="r6-languages"><input type="radio" name="mode" class="r6-lang-id" value="id" checked="checked"/></div>';
 for(const i of chapters)zip.file(`EPUB/ch${i}.xhtml`,`<html xmlns="http://www.w3.org/1999/xhtml"><head><style>html{overflow-anchor:none!important}img{width:80%;height:480px!important} [data-lang=en]{display:none}</style></head><body><h1>Bab ${i+1}</h1>${i===0?modes:''}<img ${i===0?'data-fixture-shift="1"':i===3?'data-fixture-anchor="1"':''} src="image.png" alt="Fixture"/>${Array.from({length:40},(_,j)=>`<p data-lang="id">Synthetic chapter ${i+1}, paragraph ${j+1}. ${'Reading text for a stable visual anchor. '.repeat(12)}</p><p data-lang="en">Hidden translation.</p>`).join('')}<img src="image.png" alt="Fixture end"/></body></html>`);
-const bytes=await zip.generateAsync({type:'nodebuffer'});
+// Optional owner-authorized local copy. Never upload, log, or persist its contents.
+const realPath=process.env.LHS_S2_REAL_EPUB;
+const bytes=realPath?await readFile(realPath):await zip.generateAsync({type:'nodebuffer'});
 const sha=createHash('sha256').update(bytes).digest('hex'),md5=createHash('md5').update(bytes).digest('hex');
+if(realPath)assert.equal(sha,'1ef344e6b90fbcf58ccab8a42024db50381b066174c468e54c962747936fc013','Expected the verified S2 Act I release');
 const types={'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.css':'text/css','.json':'application/json','.jpg':'image/jpeg','.png':'image/png','.svg':'image/svg+xml'};
 const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http://127.0.0.1');if(url.pathname==='/__epub'){res.writeHead(200,{'Content-Type':'application/epub+zip'});return res.end(bytes);}let p=resolve(root,'.'+decodeURIComponent(url.pathname));if(p!==root&&!p.startsWith(root+sep))throw Error();if((await stat(p)).isDirectory())p=resolve(p,'index.html');res.setHeader('Content-Type',types[extname(p)]||'application/octet-stream');res.end(await readFile(p));}catch{res.writeHead(404).end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -58,6 +61,23 @@ try{
     const toc=shell.locator('[data-epub-toc]');const target=await toc.locator('option').evaluateAll(a=>a.find(o=>o.textContent.includes('Bab 4'))?.value);assert.ok(target);await toc.selectOption(target);
     await shell.locator('[data-epub-font-toggle]').click();
     const settle=()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r)))));await settle();
+    if(realPath){
+      const found=await page.evaluate(target=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument,w=d.defaultView,heading=d.getElementById(target);
+        const p=[...d.querySelectorAll('p')].find(p=>heading&&(heading.compareDocumentPosition(p)&Node.DOCUMENT_POSITION_FOLLOWING)&&p.getBoundingClientRect().height>0&&p.textContent.trim().length>60&&p.getBoundingClientRect().top>heading.getBoundingClientRect().top+250);
+        if(!p)return false;w.scrollTo(0,w.scrollY+p.getBoundingClientRect().top+12);return true;},target);
+      assert.ok(found,'A visible paragraph in the selected chapter is required');await settle();
+      const realAnchor=()=>page.evaluate(()=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument,w=d.defaultView;
+        if(!w.__realAnchor){const r=d.caretRangeFromPoint(Math.round(w.innerWidth*.25),8),n=r?.startContainer;if(n?.nodeType!==3||!n.length)throw Error('No visible text anchor');w.__realAnchor={n,o:Math.min(r.startOffset,n.length-1)};}
+        const {n,o}=w.__realAnchor,r=d.createRange();r.setStart(n,o);r.setEnd(n,o+1);return r.getBoundingClientRect().top;});
+      const before=await realAnchor();
+      const base=await page.evaluate(()=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;return parseFloat(d.defaultView.getComputedStyle(d.defaultView.__realAnchor.n.parentElement).fontSize);});
+      for(const [control,size] of [['[data-epub-font-up]',19],['[data-epub-font-up]',20],['[data-epub-font-reset]',18]]){
+        await shell.locator(control).click();
+        await page.waitForFunction(({base,size})=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;const n=d.defaultView.__realAnchor.n;return Math.abs(parseFloat(d.defaultView.getComputedStyle(n.parentElement).fontSize)-base*size/18)<0.3;},{base,size},{timeout:300000});
+        await settle();assert.ok(Math.abs((await realAnchor())-before)<5,'real EPUB visual anchor');assert.equal(await toc.inputValue(),target);
+      }
+      console.log(JSON.stringify({cpu,realS2ActI:true,chapter:'PASS',fontAnchor:'PASS',repeatAndReset:'PASS'}));await ctx.close();continue;
+    }
     await page.evaluate(()=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;const w=d.defaultView;const p=[...d.querySelectorAll('[data-lang="id"]')].find(e=>e.textContent.includes('chapter 4, paragraph 12.'));w.scrollTo(0,w.scrollY+p.getBoundingClientRect().top+24);});await settle();
     const anchor=()=>page.evaluate(()=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument,w=d.defaultView;if(!w.__anchor){const r=d.caretRangeFromPoint(Math.round(w.innerWidth*.25),8),n=r?.startContainer;if(n?.nodeType!==3)throw Error('No visible text anchor');w.__anchor={n,o:Math.min(r.startOffset,n.length-1)};}const {n,o}=w.__anchor,r=d.createRange();r.setStart(n,o);r.setEnd(n,o+1);return r.getBoundingClientRect().top;});
     const before=await anchor();await shell.locator('[data-epub-font-up]').click();
