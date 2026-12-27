@@ -48,7 +48,7 @@ try{
   const svgNodes=Number(process.env.LHS_PERF_SVG_NODES||40),textNodes=Number(process.env.LHS_PERF_TEXT_NODES||80);
   const sections=Array.from({length:count},(_,i)=>{
     zip.file('EPUB/image'+i+'.jpg',image,{compression:'STORE'});
-    return '<section class="vod-group" data-source-id="fixture" id="c'+i+'"><h2>Chapter '+(i+1)+'</h2><p style="font-size:22px"><span data-inline-important="1" style="font-size:12px!important">Annotation</span> '+('Synthetic reading text. '.repeat(25))+'</p><img src="image'+i+'.jpg" alt="Synthetic illustration"/>'+('<span>Synthetic text </span>'.repeat(textNodes))+(svgNodes?'<svg xmlns="http://www.w3.org/2000/svg">'+'<path d="M0 0 L10 10"/>'.repeat(svgNodes)+'</svg>':'')+'</section>';
+    return '<section class="vod-group" data-source-id="fixture" id="g'+i+'"><h2 id="c'+i+'">Chapter '+(i+1)+'</h2><p style="font-size:22px"><span data-inline-important="1" style="font-size:12px!important">Annotation</span> '+('Synthetic reading text. '.repeat(25))+'</p><img src="image'+i+'.jpg" alt="Synthetic illustration"/>'+('<span>Synthetic text </span>'.repeat(textNodes))+(svgNodes?'<svg xmlns="http://www.w3.org/2000/svg">'+'<path d="M0 0 L10 10"/>'.repeat(svgNodes)+'</svg>':'')+'</section>';
   }).join('');
   zip.file('EPUB/title_page.xhtml','<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Synthetic</title></head><body><h1>Synthetic title</h1><p>Season I · Act I · Multilingual WORKING CANDIDATE</p>'+radios+sections+'</body></html>');
   zip.file('EPUB/nav.xhtml','<html xmlns="http://www.w3.org/1999/xhtml"><body><nav>'+Array.from({length:14},(_,i)=>'<a href="title_page.xhtml#c'+i+'">Chapter '+(i+1)+'</a>').join('')+'</nav></body></html>');
@@ -59,7 +59,7 @@ try{
     const ctx=await browser.newContext({viewport:cpu===1?{width:1280,height:800}:{width:390,height:844},serviceWorkers:'block'});
     await ctx.route('**/*',r=>{
       const u=new URL(r.request().url());
-      if(u.origin===origin && u.pathname.endsWith('/epub-reader.mjs')) return (async()=>{const response=await r.fetch();let code=process.env.LHS_FONT_BASELINE==='1'?execFileSync('git',['show','af1b870827fef4a57a7cbc20d78aaa04403a3760:living-book-engine/epub-reader.mjs'],{cwd:root,encoding:'utf8',maxBuffer:5*1024*1024}):await response.text();code=code.replace('function applyEpubFontSize() {','function originalApplyEpubFontSize() {');code+='\nfunction applyEpubFontSize(){const t=performance.now(),w=epubFrame?.contentDocument?.defaultView,original=w?.getComputedStyle;let count=0;if(w)w.getComputedStyle=function(...args){count++;return original.apply(this,args)};try{return originalApplyEpubFontSize()}finally{if(w)w.getComputedStyle=original;try{window.top.__perf.push({name:"font-application",ms:performance.now()-t},{name:"font-style-reads",ms:count})}catch{}}}';return r.fulfill({response,body:code});})();
+      if(u.origin===origin && u.pathname.endsWith('/epub-reader.mjs')) return (async()=>{const response=await r.fetch();let code=process.env.LHS_ANCHOR_BASELINE==='1'?execFileSync('git',['show','HEAD:living-book-engine/epub-reader.mjs'],{cwd:root,encoding:'utf8',maxBuffer:5*1024*1024}):process.env.LHS_FONT_BASELINE==='1'?execFileSync('git',['show','af1b870827fef4a57a7cbc20d78aaa04403a3760:living-book-engine/epub-reader.mjs'],{cwd:root,encoding:'utf8',maxBuffer:5*1024*1024}):await response.text();code=code.replace('function applyEpubFontSize() {','function originalApplyEpubFontSize() {');code+='\nfunction applyEpubFontSize(){const t=performance.now(),w=epubFrame?.contentDocument?.defaultView,original=w?.getComputedStyle;let count=0;if(w)w.getComputedStyle=function(...args){count++;return original.apply(this,args)};try{return originalApplyEpubFontSize()}finally{if(w)w.getComputedStyle=original;try{window.top.__perf.push({name:"font-application",ms:performance.now()-t},{name:"font-style-reads",ms:count})}catch{}}}';return r.fulfill({response,body:code});})();
       if(u.origin===origin && u.pathname.endsWith('/season1-presentation.mjs')) return (async()=>{const response=await r.fetch();let code=await response.text();code=code.replace('export function applySeason1FinalTitle(', 'function originalApplySeason1FinalTitle(');code+='\nexport function applySeason1FinalTitle(...args){const t=performance.now();try{return originalApplySeason1FinalTitle(...args)}finally{try{window.top.__perf.push({name:"title-scan",ms:performance.now()-t})}catch{}}}';return r.fulfill({response,body:code});})();
       if(u.origin===origin){if(u.pathname.startsWith('/api/member-session'))return r.fulfill({json:{ready:true,authenticated:true,expires:Math.floor(Date.now()/1000)+3600}});return r.continue();}
       if(u.hostname==='cdn.jsdelivr.net'&&u.pathname.endsWith('/jszip.min.js'))return r.fulfill({path:require.resolve('jszip/dist/jszip.min.js'),contentType:'text/javascript'});
@@ -114,39 +114,61 @@ try{
     if(gate)assert.equal(imagePending,process.env.LHS_FONT_BASELINE!=='1','reader should mount without waiting for the delayed image');
     const initialReads=await page.evaluate(()=>window.__perf.find(x=>x.name==='font-style-reads')?.ms);
     assert.equal(initialReads,0,'default font should not restyle the whole document');
-    const fontSample=()=>page.evaluate(()=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;const p=d.querySelector('section[id$="--c0"] p');return {size:parseFloat(d.defaultView.getComputedStyle(p).fontSize),inline:p.style.getPropertyValue('font-size'),priority:p.style.getPropertyPriority('font-size')};});
+    const fontSample=()=>page.evaluate(()=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;const p=d.querySelector('section[data-source-id="fixture"]:first-of-type p');return {size:parseFloat(d.defaultView.getComputedStyle(p).fontSize),inline:p.style.getPropertyValue('font-size'),priority:p.style.getPropertyPriority('font-size')};});
     const originalFont=await fontSample();
     const controls=page.frameLocator('#livingBookFrame');
     await controls.locator('[data-epub-font-toggle]').click();
-    const headingSample=()=>page.evaluate(()=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;return ['section[id$="--c0"] h2','[data-inline-important]'].map(q=>parseFloat(d.defaultView.getComputedStyle(d.querySelector(q)).fontSize));});
+    const headingSample=()=>page.evaluate(()=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;return ['section[data-source-id="fixture"]:first-of-type h2','[data-inline-important]'].map(q=>parseFloat(d.defaultView.getComputedStyle(d.querySelector(q)).fontSize));});
     const originalHead=await headingSample();
     await page.evaluate(()=>{
       const w=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentWindow;
       const fn=w.getComputedStyle;window.__fontReads=0;w.getComputedStyle=function(...args){window.top.__fontReads++;return fn.apply(this,args);};
       window.__gaps=[];let last=performance.now();window.__timer=setInterval(()=>{const now=performance.now();window.__gaps.push(Math.round(now-last));last=now;},16);
     });
+    const settle=()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r)))));
+    const chapterTop=()=>page.evaluate(()=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;return d.getElementById('title-page--c1').getBoundingClientRect().top;});
+    // Start at a real chapter boundary before the first asynchronous font preparation.
+    await controls.locator('[data-epub-toc]').selectOption('title-page--c1');await settle();
+    const chapterBefore=await chapterTop();
     const fontStart=Date.now();
     await controls.locator('[data-epub-font-up]').click();
-    await page.waitForFunction(old=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;return parseFloat(d.defaultView.getComputedStyle(d.querySelector('section[id$="--c0"] p')).fontSize)>old;},originalFont.size,{timeout:120000});
+    await page.waitForFunction(old=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;return parseFloat(d.defaultView.getComputedStyle(d.querySelector('section[data-source-id="fixture"]:first-of-type p')).fontSize)>old;},originalFont.size,{timeout:120000});
+    await settle();
+    assert.ok(Math.abs((await chapterTop())-chapterBefore)<4,'first font preparation preserves chapter boundary');
     const increaseMs=Date.now()-fontStart; const interaction=await page.evaluate(()=>{clearInterval(window.__timer);return {styleReads:window.__fontReads,heartbeatMaxGapMs:Math.max(0,...window.__gaps),heartbeats:window.__gaps.length};});
     assert.ok((await fontSample()).size>originalFont.size,'font size should increase');
     const scaledHead=await headingSample();
     assert.ok(scaledHead.every((v,i)=>v>originalHead[i]),'heading and important annotation scale');
     const readsBeforeSecond=await page.evaluate(()=>window.__fontReads);
     await controls.locator('[data-epub-font-up]').click();
-    await page.waitForFunction(old=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;return parseFloat(d.defaultView.getComputedStyle(d.querySelector('section[id$="--c0"] p')).fontSize)>old*1.07;},originalFont.size,{timeout:120000});
+    await page.waitForFunction(old=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;return parseFloat(d.defaultView.getComputedStyle(d.querySelector('section[data-source-id="fixture"]:first-of-type p')).fontSize)>old*1.07;},originalFont.size,{timeout:120000});
     const secondReads=(await page.evaluate(()=>window.__fontReads))-readsBeforeSecond;
     if(process.env.LHS_FONT_BASELINE!=='1')assert.ok(secondReads<100,'repeat font changes must not rescan the document');
     const stored=await page.evaluate(()=>localStorage.getItem('lhs.epub.fontSize.v1')); assert.equal(stored,'20');
     const resetStart=Date.now();
     await controls.locator('[data-epub-font-reset]').click();
     if(process.env.LHS_FONT_BASELINE!=='1'){assert.deepEqual(await fontSample(),originalFont,'reset must restore original inline font');assert.deepEqual(await headingSample(),originalHead,'reset restores heading and annotation');} const resetMs=Date.now()-resetStart;
+    await settle();
+    assert.ok(Math.abs((await chapterTop())-chapterBefore)<4,'reset preserves chapter boundary');
+    // Capture a real character in the middle of a chapter, independent of the implementation.
+    await page.evaluate(()=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;
+      const w=d.defaultView,p=d.querySelector('#title-page--c1 + p');w.scrollTo(0,w.scrollY+p.getBoundingClientRect().top+24);});
+    await settle();
+    const textAnchor=()=>page.evaluate(()=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;
+      if(!d.defaultView.__testAnchor){const r=d.caretRangeFromPoint(Math.round(d.defaultView.innerWidth*.25),8),n=r?.startContainer;
+        if(n?.nodeType!==3)throw Error('No visible test text');d.defaultView.__testAnchor={n,o:Math.min(r.startOffset,n.length-1)};}
+      const {n,o}=d.defaultView.__testAnchor,r=d.createRange();r.setStart(n,o);r.setEnd(n,o+1);return r.getBoundingClientRect().top;});
+    const midBefore=await textAnchor();
+    for(const control of ['[data-epub-font-up]','[data-epub-font-up]','[data-epub-font-reset]']){
+      await controls.locator(control).click();await settle();
+      const midAfter=await textAnchor();assert.ok(Math.abs(midAfter-midBefore)<4,'font change preserves mid-chapter character '+JSON.stringify({control,midBefore,midAfter}));
+    }
     await controls.locator('[data-epub-toc]').selectOption('title-page--c2');
     if(process.env.LHS_FONT_BASELINE!=='1'){
       const position=()=>page.evaluate(()=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;return {top:d.defaultView.scrollY,section:d.getElementById('title-page--c2').getBoundingClientRect().top};});
       const before=await position();
       await controls.locator('[data-epub-font-up]').click();
-      await page.waitForFunction(old=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;return parseFloat(d.defaultView.getComputedStyle(d.querySelector('section[id$="--c0"] p')).fontSize)>old;},originalFont.size);
+      await page.waitForFunction(old=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;return parseFloat(d.defaultView.getComputedStyle(d.querySelector('section[data-source-id="fixture"]:first-of-type p')).fontSize)>old;},originalFont.size);
       const after=await position();
       assert.ok(Math.abs(after.section)<80,'selected chapter remains at the viewport after font change');
       await controls.locator('[data-epub-font-reset]').click();
