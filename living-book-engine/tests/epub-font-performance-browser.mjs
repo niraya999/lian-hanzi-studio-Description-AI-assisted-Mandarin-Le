@@ -130,11 +130,13 @@ try{
     // Start at a real chapter boundary before the first asynchronous font preparation.
     await controls.locator('[data-epub-toc]').selectOption('title-page--c1');await settle();
     const chapterBefore=await chapterTop();
+    const chapterSelection=await controls.locator('[data-epub-toc]').inputValue();
     const fontStart=Date.now();
     await controls.locator('[data-epub-font-up]').click();
     await page.waitForFunction(old=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;return parseFloat(d.defaultView.getComputedStyle(d.querySelector('section[data-source-id="fixture"]:first-of-type p')).fontSize)>old;},originalFont.size,{timeout:120000});
     await settle();
     assert.ok(Math.abs((await chapterTop())-chapterBefore)<4,'first font preparation preserves chapter boundary');
+    assert.equal(await controls.locator('[data-epub-toc]').inputValue(),chapterSelection,'first font change preserves selected chapter');
     const increaseMs=Date.now()-fontStart; const interaction=await page.evaluate(()=>{clearInterval(window.__timer);return {styleReads:window.__fontReads,heartbeatMaxGapMs:Math.max(0,...window.__gaps),heartbeats:window.__gaps.length};});
     assert.ok((await fontSample()).size>originalFont.size,'font size should increase');
     const scaledHead=await headingSample();
@@ -150,6 +152,7 @@ try{
     if(process.env.LHS_FONT_BASELINE!=='1'){assert.deepEqual(await fontSample(),originalFont,'reset must restore original inline font');assert.deepEqual(await headingSample(),originalHead,'reset restores heading and annotation');} const resetMs=Date.now()-resetStart;
     await settle();
     assert.ok(Math.abs((await chapterTop())-chapterBefore)<4,'reset preserves chapter boundary');
+    assert.equal(await controls.locator('[data-epub-toc]').inputValue(),chapterSelection,'reset preserves selected chapter');
     // Capture a real character in the middle of a chapter, independent of the implementation.
     await page.evaluate(()=>{const d=document.getElementById('livingBookFrame').contentDocument.querySelector('[data-epub-frame]').contentDocument;
       const w=d.defaultView,p=d.querySelector('#title-page--c1 + p');w.scrollTo(0,w.scrollY+p.getBoundingClientRect().top+24);});
