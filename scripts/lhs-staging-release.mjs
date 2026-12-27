@@ -32,18 +32,33 @@ const bindingView=b=>b.map(x=>({name:x.name,type:x.type,
   ...(x.type==='plain_text'?{text:x.text}:{}),
   ...(x.type==='d1'?{id:x.id??x.database_id}:{})})).sort((a,b)=>a.name.localeCompare(b.name));
 
+// Discover embedded asset entries from the pinned module without publishing QA paths.
+export function assetEntries(source,readerHash){
+  const text=source.toString('utf8'),parts=text.split('"'),matches=[];
+  for(let i=0;i+2<parts.length;i++){
+    const path=parts[i],value=parts[i+2];
+    if(/^\/[A-Za-z0-9_./-]+$/.test(path)&&parts[i+1]===': '&&
+      value.length>=4&&/^[A-Za-z0-9+/=]+$/.test(value)&&
+      sha(Buffer.from(value,'base64'))===readerHash)matches.push(value);
+  }
+  check(matches.length===1,'ASSET_MAP');
+  const needle='"'+matches[0]+'"',pos=text.indexOf(needle);
+  check(pos>=0&&pos===text.lastIndexOf(needle),'ASSET_MAP');
+  const start=text.lastIndexOf('{',pos),end=text.indexOf('}',pos);
+  check(start>=0&&end>pos,'ASSET_MAP');
+  let map;try{map=JSON.parse(text.slice(start,end+1));}catch{throw Error('ASSET_MAP');}
+  const entries=Object.entries(map).map(([path,value])=>({path,value}));
+  check(entries.every(({path,value})=>/^\/[A-Za-z0-9_./-]+$/.test(path)&&
+    typeof value==='string'&&/^[A-Za-z0-9+/=]+$/.test(value)),'ASSET_MAP');
+  return entries;
+}
+
 export function overlay(source,reader){
   check(sha(source)===baselineHash,'BASELINE_HASH');
   check(sha(reader)===newReaderHash,'READER_HASH');
   const text=source.toString('utf8');
-  const marker='"/living-book-engine/s1-qa/epub-reader.mjs": "';
-  const matches=[];
-  for(let start=text.indexOf(marker);start>=0;start=text.indexOf(marker,start+marker.length)){
-    const end=text.indexOf('"',start+marker.length);
-    check(end>start,'READER_LOCATION');
-    const value=text.slice(start+marker.length,end);
-    if(sha(Buffer.from(value,'base64'))===oldReaderHash)matches.push(value);
-  }
+  const matches=assetEntries(source,oldReaderHash).filter(({value})=>sha(Buffer.from(value,'base64'))===oldReaderHash)
+    .map(({value})=>value);
   check(matches.length===1,'OLD_READER_HASH');
   const old=matches[0];
   check(text.split(old).length===2,'READER_UNIQUE');
@@ -97,10 +112,7 @@ async function main(){
   check(/^\d{4}-\d{2}-\d{2}$/.test(rt.date??'')&&(!rt.usage||rt.usage==='standard')&&
     (!rt.limits||Object.keys(rt.limits).length===0)&&rt.containers.length===0&&
     (!rt.exports||Object.keys(rt.exports).every(k=>k==='default')),'RUNTIME');
-  const parts=source.toString().split('"');
-  const paths=[...new Set(parts.filter((p,i)=>(
-    p==='/download-qa.html'||p.startsWith('/living-book-engine/s1-qa/'))&&
-    parts[i+1]===': '&&/^[A-Za-z0-9+/=]+$/.test(parts[i+2]??'')))];
+  const paths=[...new Set(assetEntries(source,oldReaderHash).map(({path})=>path))];
   check(paths.length===47&&new Set(paths).size===47,'ASSET_PATHS');
   async function controls(){
     const result={};
