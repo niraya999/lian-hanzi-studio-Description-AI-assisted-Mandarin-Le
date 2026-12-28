@@ -23,39 +23,92 @@ const show=(ref,path)=>git('show',ref+':'+path);
 export function validateChanges(changed){
   check(ordered([...changed].sort())===ordered([...runtimePaths,...nonRuntime].sort()),'CANDIDATE_DIFF');
 }
-export function assetParity(source,oldFiles,expectedSourceHash){
+// The retained QA bundle serves an isolated copy, not the root application.
+// Derive the copy's layout from the uniquely pinned reader; never fall back to root.
+export function qaLayout(source,oldFiles,expectedSourceHash,namespace){
   check(sha(source)===expectedSourceHash,'BASELINE_HASH');
-  const reader=oldFiles.get('living-book-engine/epub-reader.mjs');
-  check(reader,'OLD_READER');
-  const entries=assetEntries(source,sha(reader));
-  check(entries.length===47&&new Set(entries.map(x=>x.path)).size===47,'ASSET_PATHS');
-  const map=new Map(entries.map(x=>[x.path,x.value]));
-  return runtimePaths.filter(p=>p!=='lhs-eduverse-workspace.js').map(path=>{
-    const expected=oldFiles.get(path),actual=map.get('/'+path);
-    check(expected,'OLD_FILE');
-    return {path,expectedSha256:sha(expected),
-      actualSha256:actual===undefined?null:sha(Buffer.from(actual,'base64'))};
-  });
-}
-export function buildOverlay(source,oldFiles,newFiles,expectedSourceHash){
-  check(sha(source)===expectedSourceHash,'BASELINE_HASH');
+  check(/^\/__edlqa_[a-f0-9]{32}$/.test(namespace??''),'QA_NAMESPACE');
+  const literal='"'+namespace+'"';
+  check(source.toString('utf8').split(literal).length===2,'QA_NAMESPACE_BINDING');
   const reader=oldFiles.get('living-book-engine/epub-reader.mjs');
   check(reader,'OLD_READER');
   const entries=assetEntries(source,sha(reader));
   check(entries.length===47&&new Set(entries.map(x=>x.path)).size===47&&
-    entries.every(x=>!x.path.split('/').some(s=>s==='.'||s==='..')&&!x.path.includes('//')),'ASSET_PATHS');
+    entries.every(x=>!x.path.includes('//')&&!x.path.split('/').some(s=>s==='.'||s==='..')),'ASSET_PATHS');
+  const anchors=entries.filter(x=>sha(Buffer.from(x.value,'base64'))===sha(reader));
+  check(anchors.length===1,'QA_READER');
+  const match=/^\/living-book-engine\/([A-Za-z0-9_-]+)\/epub-reader\.mjs$/.exec(anchors[0].path);
+  check(match,'QA_LAYOUT');
+  const label=match[1],dir='/living-book-engine/'+label;
+  const targets=new Map([
+    ['index.html','/'+label+'.html'],
+    ['living-book-engine/epub-reader.mjs',dir+'/epub-reader.mjs'],
+    ['living-book-engine/index.html',dir+'/index.html']
+  ]);
+  const map=new Map(entries.map(x=>[x.path,x.value]));
+  check([...targets.values()].every(k=>map.has(k)),'QA_LAYOUT');
+  // Root-only scripts are not part of the historical QA copy. Reserve new
+  // isolated keys, and reject collisions instead of replacing unrelated assets.
+  for(const p of ['member-session-ui.js','sw.js','lhs-eduverse-workspace.js']){
+    const key='/'+label+'/'+p;
+    check(!map.has(key)&&!map.has('/'+p),'QA_NEW_PATH_COLLISION');
+    targets.set(p,key);
+  }
+  return {entries,targets,label};
+}
+// These are the source hashes of the retained, previously verified QA shell
+// and reader page. A changed active copy must be investigated and re-pinned.
+const qaPageHashes={
+  'index.html':'50140358906c7a4ac88820fb7193abec8191cb33f0658488b08cb236c914c367',
+  'living-book-engine/index.html':'edd806dd63735cdeaf4f7a88ea51b31bc1f9c1051b222beba1be588c7e1d8fcb'
+};
+function qaExpected(path,oldFiles){
+  const bytes=oldFiles.get(path);
+  check(bytes,'OLD_FILE');
+  return qaPageHashes[path]??sha(bytes);
+}
+function replaceOnce(text,from,to){
+  check(text.split(from).length===2,'QA_TRANSFORM');
+  return text.replace(from,to);
+}
+function qaCandidate(path,bytes,label,namespace){
+  if(path==='index.html'){
+    let s=bytes.toString('utf8');
+    s=replaceOnce(s,'./living-book-engine/?embedded=1','./living-book-engine/'+label+'/?embedded=1');
+    for(const p of ['member-session-ui.js','lhs-eduverse-workspace.js'])
+      s=replaceOnce(s,'./'+p,namespace+'/'+label+'/'+p);
+    return Buffer.from(s);
+  }
+  if(path==='living-book-engine/index.html')
+    return Buffer.from(replaceOnce(bytes.toString('utf8'),'href="../"','href="/'+label+'.html?memberPilot=1#member"'));
+  return bytes;
+}
+export function assetParity(source,oldFiles,expectedSourceHash,namespace,pageHashes=qaPageHashes){
+  const {entries,targets}=qaLayout(source,oldFiles,expectedSourceHash,namespace);
+  const map=new Map(entries.map(x=>[x.path,x.value]));
+  return runtimePaths.map(path=>{
+    const actual=map.get(targets.get(path));
+    const expected=targets.get(path)&&[...targets.keys()].slice(0,3).includes(path)
+      ?pageHashes[path]??qaExpected(path,oldFiles):null;
+    return {path,expectedSha256:expected,
+      actualSha256:actual===undefined?null:sha(Buffer.from(actual,'base64'))};
+  });
+}
+export function buildOverlay(source,oldFiles,newFiles,expectedSourceHash,namespace,pageHashes=qaPageHashes){
+  const {entries,targets,label}=qaLayout(source,oldFiles,expectedSourceHash,namespace);
+  const reader=oldFiles.get('living-book-engine/epub-reader.mjs');
   const map=Object.fromEntries(entries.map(x=>[x.path,x.value]));
   const original=JSON.stringify(map);
   for(const path of runtimePaths){
-    const key='/'+path, next=newFiles.get(path);
+    const key=targets.get(path), next=newFiles.get(path);
     check(Buffer.isBuffer(next),'NEW_FILE');
-    if(path==='lhs-eduverse-workspace.js'){
-      check(!Object.hasOwn(map,key)&&!oldFiles.has(path),'NEW_PATH_COLLISION');
+    if(['lhs-eduverse-workspace.js','member-session-ui.js','sw.js'].includes(path)){
+      check(!Object.hasOwn(map,key),'NEW_PATH_COLLISION');
     }else{
-      check(oldFiles.has(path)&&Object.hasOwn(map,key)&&
-        sha(Buffer.from(map[key],'base64'))===sha(oldFiles.get(path)),'OLD_ASSET_MISMATCH');
+      check(Object.hasOwn(map,key)&&
+        sha(Buffer.from(map[key],'base64'))===(pageHashes[path]??qaExpected(path,oldFiles)),'OLD_ASSET_MISMATCH');
     }
-    map[key]=next.toString('base64');
+    map[key]=qaCandidate(path,next,label,namespace).toString('base64');
   }
   const reader64=reader.toString('base64'), text=source.toString('utf8');
   const pos=text.indexOf('"'+reader64+'"');
@@ -66,7 +119,7 @@ export function buildOverlay(source,oldFiles,newFiles,expectedSourceHash){
   check(ordered(prior)===ordered(JSON.parse(original)),'MAP_SHAPE');
   const next=Buffer.from(text.slice(0,start)+JSON.stringify(map,null,2)+text.slice(end+1));
   const nextEntries=assetEntries(next,sha(newFiles.get('living-book-engine/epub-reader.mjs')));
-  check(nextEntries.length===48,'NEW_PATH_COUNT');
+  check(nextEntries.length===50,'NEW_PATH_COUNT');
   check(gzipSync(next).length<3*1024*1024,'BUNDLE_SIZE');
   return {source:next,paths:nextEntries.map(x=>x.path),oldPaths:entries.map(x=>x.path)};
 }
@@ -119,11 +172,11 @@ async function main(){
   check(v.id===previous&&v.modules?.length===1,'VERSION_SHAPE');
   const source=Buffer.from(v.modules[0].content_base64,'base64');
   if(mode==='audit-assets'){
-    const files=assetParity(source,oldFiles,e.STAGING_BASELINE_SHA256);
+    const files=assetParity(source,oldFiles,e.STAGING_BASELINE_SHA256,ns);
     console.log(JSON.stringify({files}));
     return;
   }
-  const bundle=buildOverlay(source,oldFiles,newFiles,e.STAGING_BASELINE_SHA256);
+  const bundle=buildOverlay(source,oldFiles,newFiles,e.STAGING_BASELINE_SHA256,ns);
   const bs=binding(v),cfg=config(v),rt=runtime(v);
   check(Array.isArray(bs)&&ordered(bs.map(x=>x.name+':'+x.type).sort())===ordered(expected),'BINDINGS');
   const val=n=>bs.find(x=>x.name===n)?.text;
@@ -154,7 +207,7 @@ async function main(){
   }
   const before=await controls();
   if(mode==='preflight'){
-    console.log(JSON.stringify({stage:'preflight-pass',paths:48,rollback:previous,candidate}));return;
+    console.log(JSON.stringify({stage:'preflight-pass',paths:50,rollback:previous,candidate}));return;
   }
   const meta={main_module:'stage-s1-entry.js',keep_assets:true,compatibility_date:rt.date,
     compatibility_flags:rt.flags,...(rt.placement?{placement:rt.placement}:{}),
@@ -180,7 +233,7 @@ async function main(){
     const current=await active();
     check(current.versions?.length===1&&current.versions[0].version_id===id&&current.versions[0].percentage===100,'DEPLOY_VERIFY');
     check(ordered(before)===ordered(await controls()),'CONTROL_CHANGED');
-    console.log(JSON.stringify({stage:'smoke-pass',version:id,paths:48}));
+    console.log(JSON.stringify({stage:'smoke-pass',version:id,paths:50}));
   }catch{
     const current=await active();
     if(current.versions?.length===1&&current.versions[0].version_id===id&&current.versions[0].percentage===100){
