@@ -83,9 +83,11 @@ function replaceOnce(text,from,to){
 function qaCandidate(path,bytes,label,namespace,shellKey){
   if(path==='index.html'){
     let s=bytes.toString('utf8');
-    s=replaceOnce(s,'./living-book-engine/?embedded=1','./living-book-engine/'+label+'/?embedded=1');
-    s=replaceOnce(s,'./living-book-engine/epub-download-bootstrap.mjs',
-      namespace+'/living-book-engine/'+label+'/epub-download-bootstrap.mjs');
+    // The pinned Worker applies its own shell transformation after authorization.
+    // Preserve its exact markers; pre-rewriting them makes it return a guarded 404.
+    for(const marker of ['./living-book-engine/?embedded=1',
+      './living-book-engine/epub-download-bootstrap.mjs?v=download-3'])
+      check(s.split(marker).length===2,'QA_SHELL_MARKER');
     for(const p of ['member-session-ui.js','lhs-eduverse-workspace.js','bcs/deity-gallery.js'])
       s=replaceOnce(s,'./'+p,namespace+'/'+label+'/'+p);
     return Buffer.from(s);
