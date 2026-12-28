@@ -126,6 +126,14 @@
         message.textContent='';
       }catch(error){if(preparation.signal.aborted) return;useLegacy();message.textContent='Remembered sign-in is unavailable. Use regular sign-in.';}
     }
+    function purgePrivateShellCache(){
+      navigator.serviceWorker?.controller?.postMessage({type:'LHS_PURGE_PRIVATE_CACHE'});
+      globalThis.caches?.delete('lhs-bcs-thumbnails-v1').catch(()=>{});
+    }
+    document.addEventListener('lhs:member-signout',purgePrivateShellCache);
+    window.addEventListener('lhs-drive-disconnected',purgePrivateShellCache);
+    window.addEventListener('lhs-drive-session-required',purgePrivateShellCache);
+    window.addEventListener('lhs-drive-connected',purgePrivateShellCache);
     signOut.addEventListener('click',async()=>{
       signOut.disabled=true;
       workspaceStatus.textContent='';
