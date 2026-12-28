@@ -5,7 +5,7 @@ on:
       mode:
         description: Read-only preflight or one guarded staging deployment
         type: choice
-        options: [preflight, deploy]
+        options: [preflight, audit-assets, deploy]
         default: preflight
         required: true
 permissions:
