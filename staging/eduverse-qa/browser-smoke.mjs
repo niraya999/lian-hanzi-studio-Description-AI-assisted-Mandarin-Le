@@ -30,7 +30,9 @@ const snapshot=async()=>JSON.stringify(await harness.db.batch([
   harness.db.prepare('SELECT * FROM checkpoints ORDER BY student_id,checkpoint_id'),
   harness.db.prepare('SELECT * FROM eduverse_reference ORDER BY key')]).then(rows=>rows.map(r=>r.results)));
 const baseline=await snapshot();
-const browser=await chromium.launch({headless:true,args:['--autoplay-policy=no-user-gesture-required'],executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+const browser=await chromium.launch({headless:true,args:['--autoplay-policy=no-user-gesture-required',
+  '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'],
+  executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe'});
 try{
   for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
     const context=await browser.newContext({viewport,serviceWorkers:process.env.LHS_TEST_PWA==='1'?'allow':'block'});
@@ -100,19 +102,28 @@ try{
     },books);
     await context.addCookies([{name:'__Host-lhs-member',value:testCookie,url:harness.origin.replace('http:','https:'),httpOnly:true,secure:true,sameSite:'Lax'}]);
     const page=await context.newPage();
+    const checkPrivateCache=async()=>{
+      if(process.env.LHS_TEST_PWA!=='1')return;
+      const cached=await page.evaluate(async()=>{for(const name of await caches.keys()){
+        const cache=await caches.open(name);for(const req of await cache.keys()){
+          const u=new URL(req.url);if(u.pathname.startsWith('/api/')||u.pathname.startsWith('/eduverse/')||
+            u.hostname==='www.googleapis.com')return true;
+        }}return false;});
+      assert.equal(cached,false,'private data must not enter the service worker cache');
+    };
     const failures=[];
     page.on('response',r=>{if(r.status()>=400){const u=new URL(r.url());if(u.origin===harness.origin)failures.push([r.status(),u.pathname]);}});
     page.on('pageerror',e=>failures.push(['pageerror',e.name,String(e.message).slice(0,160)]));
     page.on('console',m=>{if(m.type()==='error'&&!m.text().includes('404'))failures.push(['console',m.text().slice(0,180)]);});
     await page.goto(harness.origin+'/');
     if(process.env.LHS_TEST_PWA==='1'){
-      await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller),{},{timeout:30000});
+      try{await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller),{},{timeout:120000});}
+      catch(e){const states=await page.evaluate(async()=>({secure:isSecureContext,
+        registrations:(await navigator.serviceWorker.getRegistrations()).map(r=>({installing:r.installing?.state,
+          waiting:r.waiting?.state,active:r.active?.state}))}));
+        console.error('PWA fixture diagnostic',JSON.stringify({states,missing:[...new Set(harness.publicFailures)].slice(0,12)}));throw e;}
       await page.waitForTimeout(500);
-      const privateCached=await page.evaluate(async()=>{const names=await caches.keys();for(const name of names){
-        const cache=await caches.open(name);for(const req of await cache.keys()){
-          const u=new URL(req.url);if(u.pathname.includes('/api/eduverse')||u.hostname==='www.googleapis.com')return true;
-        }}return false;});
-      assert.equal(privateCached,false,'private data must not enter the service worker cache');
+      await checkPrivateCache();
     }
     await page.getByRole('link',{name:'Member Area',exact:true}).click();
     await page.locator('html[data-lhs-view="member"]').waitFor({state:'attached'});
@@ -151,6 +162,7 @@ try{
         gate:await edu.locator('#gate').innerText(),errors:failures.filter(x=>['pageerror','console'].includes(x[0])).slice(-8)}));throw e;
     }
     assert.match(await edu.locator('#learnerLabel').innerText(),/Synthetic learner/);
+    await checkPrivateCache();
     const inDashboard=await page.evaluate(()=>window.lhsEpubDownloadManager.snapshot());
     assert.equal(inDashboard.length,2);
     assert.ok(inDashboard.some(j=>['checking','downloading','verifying'].includes(j.state)),
@@ -200,6 +212,7 @@ try{
     await page.evaluate(()=>document.dispatchEvent(new Event('lhs:member-signout')));
     await trigger.waitFor({state:'hidden'});
     assert.equal(await page.locator('#eduverseWorkspaceFrame').evaluate(f=>f.contentWindow.location.href),'about:blank');
+    await checkPrivateCache();
     assert.equal(await snapshot(),baseline,'navigation must not change the synthetic D1');
     await context.close();
   }
