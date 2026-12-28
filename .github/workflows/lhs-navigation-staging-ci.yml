@@ -31,3 +31,7 @@ jobs:
           node --test staging/eduverse-qa/*.test.mjs
           node --test member-session/worker.test.mjs staging/eduverse-qa/sw-regression.mjs
           CHROME_PATH="$(command -v google-chrome)" node staging/eduverse-qa/browser-smoke.mjs
+      - name: Local PWA browser regression
+        env:
+          LHS_TEST_PWA: '1'
+        run: CHROME_PATH="$(command -v google-chrome)" node staging/eduverse-qa/browser-smoke.mjs
