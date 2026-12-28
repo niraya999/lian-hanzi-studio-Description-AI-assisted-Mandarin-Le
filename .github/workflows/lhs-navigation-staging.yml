@@ -24,7 +24,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Fetch pinned candidate as data
-        run: git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 1bb9f5793abf1bf705294c4b0992036e150280bd 2d6a9c7ebef89eb368ae9bfa77521f56941058f2
+        run: git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 8708dc2f6f049fac3bec94210c8c05a7599e9f6d 2d6a9c7ebef89eb368ae9bfa77521f56941058f2
       - name: Verify and optionally deploy staging
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

@@ -6,17 +6,18 @@ import {assetEntries} from './lhs-staging-release.mjs';
 
 const worker='lhs-r6-staging';
 const origin='https://lhs-r6-staging.mrtnhasen.workers.dev';
-export const candidate='1bb9f5793abf1bf705294c4b0992036e150280bd';
+export const candidate='8708dc2f6f049fac3bec94210c8c05a7599e9f6d';
 export const predecessor='2d6a9c7ebef89eb368ae9bfa77521f56941058f2';
 export const base='1f42820a8135fd8319dd1429f537a439c46fb0a5';
 export const runtimePaths=['index.html','lhs-eduverse-workspace.js',
-  'living-book-engine/epub-reader.mjs','living-book-engine/index.html','member-session-ui.js','sw.js'];
+  'living-book-engine/epub-reader.mjs','living-book-engine/index.html','member-session-ui.js','sw.js','bcs/deity-gallery.js'];
 export const qaSupportPaths=['living-book-engine/epub-download-bootstrap.mjs',
   'living-book-engine/epub-download-header.mjs','living-book-engine/epub-download-manager.mjs',
   'living-book-engine/season1-presentation.mjs'];
 const nonRuntime=['.github/workflows/living-book-engine-preview.yml',
   'living-book-engine/tests/epub-eduverse-navigation-browser.mjs',
-  'living-book-engine/tests/epub-toolbar-browser.mjs','scripts/music-tab-browser-smoke.cjs'];
+  'living-book-engine/tests/epub-toolbar-browser.mjs','scripts/music-tab-browser-smoke.cjs',
+  'member-session/worker.test.mjs','tests/sw-cache-privacy.test.mjs'];
 const check=(ok,code)=>{if(!ok)throw Error(code);};
 export const sha=b=>createHash('sha256').update(b).digest('hex');
 const ordered=x=>JSON.stringify(x,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)
@@ -52,9 +53,9 @@ export function qaLayout(source,oldFiles,expectedSourceHash,namespace){
   check([...targets.values()].every(k=>map.has(k)),'QA_LAYOUT');
   // Root-only scripts are not part of the historical QA copy. Reserve new
   // isolated keys, and reject collisions instead of replacing unrelated assets.
-  for(const p of ['member-session-ui.js','sw.js','lhs-eduverse-workspace.js']){
+  for(const p of ['member-session-ui.js','sw.js','lhs-eduverse-workspace.js','bcs/deity-gallery.js']){
     const key='/'+label+'/'+p;
-    check(!map.has(key)&&!map.has('/'+p),'QA_NEW_PATH_COLLISION');
+    check(!map.has(key)&&(p==='bcs/deity-gallery.js'||!map.has('/'+p)),'QA_NEW_PATH_COLLISION');
     targets.set(p,key);
   }
   return {entries,targets,label};
@@ -80,7 +81,7 @@ function qaCandidate(path,bytes,label,namespace){
     s=replaceOnce(s,'./living-book-engine/?embedded=1','./living-book-engine/'+label+'/?embedded=1');
     s=replaceOnce(s,'./living-book-engine/epub-download-bootstrap.mjs',
       namespace+'/living-book-engine/'+label+'/epub-download-bootstrap.mjs');
-    for(const p of ['member-session-ui.js','lhs-eduverse-workspace.js'])
+    for(const p of ['member-session-ui.js','lhs-eduverse-workspace.js','bcs/deity-gallery.js'])
       s=replaceOnce(s,'./'+p,namespace+'/'+label+'/'+p);
     return Buffer.from(s);
   }
@@ -107,7 +108,7 @@ export function buildOverlay(source,oldFiles,newFiles,expectedSourceHash,namespa
   for(const path of runtimePaths){
     const key=targets.get(path), next=newFiles.get(path);
     check(Buffer.isBuffer(next),'NEW_FILE');
-    if(['lhs-eduverse-workspace.js','member-session-ui.js','sw.js'].includes(path)){
+    if(['lhs-eduverse-workspace.js','member-session-ui.js','sw.js','bcs/deity-gallery.js'].includes(path)){
       check(!Object.hasOwn(map,key),'NEW_PATH_COLLISION');
     }else{
       check(Object.hasOwn(map,key)&&
@@ -133,7 +134,7 @@ export function buildOverlay(source,oldFiles,newFiles,expectedSourceHash,namespa
   check(ordered(prior)===ordered(JSON.parse(original)),'MAP_SHAPE');
   const next=Buffer.from(text.slice(0,start)+JSON.stringify(map,null,2)+text.slice(end+1));
   const nextEntries=assetEntries(next,sha(newFiles.get('living-book-engine/epub-reader.mjs')));
-  check(nextEntries.length===50+addedSupport,'NEW_PATH_COUNT');
+  check(nextEntries.length===51+addedSupport,'NEW_PATH_COUNT');
   check(gzipSync(next).length<3*1024*1024,'BUNDLE_SIZE');
   return {source:next,paths:nextEntries.map(x=>x.path),oldPaths:entries.map(x=>x.path)};
 }
@@ -233,6 +234,7 @@ async function main(){
   form.set('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}));
   form.set('stage-s1-entry.js',new Blob([bundle.source],{type:'application/javascript+module'}),'stage-s1-entry.js');
   check((await active()).id===deployment&&(await latest()).id===previous,'CONCURRENT_CHANGE');
+  console.log(JSON.stringify({stage:'preflight-pass',paths:bundle.paths.length,rollback:previous,candidate}));
   console.log(JSON.stringify({stage:'upload-intent',rollback:previous}));
   const upload=await api('/scripts/'+worker+'/versions?bindings_inherit=strict',{method:'POST',body:form});
   const id=upload?.id;check(/^[0-9a-f-]{36}$/.test(id??'')&&id!==previous,'UPLOAD_ID');

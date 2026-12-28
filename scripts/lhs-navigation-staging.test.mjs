@@ -13,7 +13,7 @@ function fixture(real=false){
   for(const p of runtimePaths){
     if(p!=='lhs-eduverse-workspace.js')old.set(p,real?git(predecessor,p):Buffer.from('old '+p));
     next.set(p,real?git(candidate,p):Buffer.from(p==='index.html'
-      ?'<html><iframe src="./living-book-engine/?embedded=1"></iframe><script src="./living-book-engine/epub-download-bootstrap.mjs"></script><script src="./member-session-ui.js"></script><script src="./lhs-eduverse-workspace.js"></script></html>'
+      ?'<html><iframe src="./living-book-engine/?embedded=1"></iframe><script src="./living-book-engine/epub-download-bootstrap.mjs"></script><script src="./member-session-ui.js"></script><script src="./bcs/deity-gallery.js?v=4"></script><script src="./lhs-eduverse-workspace.js"></script></html>'
       :p==='living-book-engine/index.html'?'<html><a href="../">Back</a></html>':'new '+p));
   }
   for(const p of qaSupportPaths)next.set(p,real?git(candidate,p):Buffer.from('support '+p));
@@ -27,14 +27,14 @@ function fixture(real=false){
 }
 test('isolated aliases replace only reviewed QA entries and add isolated scripts',()=>{
   const f=fixture(),result=buildOverlay(f.source,f.old,f.next,sha(f.source),ns,f.hashes);
-  assert.equal(result.paths.length,54);
+  assert.equal(result.paths.length,55);
   const entries=new Map(assetEntries(result.source,sha(f.next.get('living-book-engine/epub-reader.mjs'))).map(x=>[x.path,x.value]));
   const changed=new Set(Object.values(f.aliases));
   for(const [p,v] of Object.entries(f.map))if(!changed.has(p))assert.equal(entries.get(p),v);
   assert.equal(entries.get('/living-book-engine/fixture/epub-reader.mjs'),f.next.get('living-book-engine/epub-reader.mjs').toString('base64'));
   const shell=Buffer.from(entries.get('/fixture.html'),'base64').toString();
   assert.ok(shell.includes('./living-book-engine/fixture/?embedded=1'));
-  for(const p of ['member-session-ui.js','lhs-eduverse-workspace.js','sw.js'])
+  for(const p of ['member-session-ui.js','lhs-eduverse-workspace.js','sw.js','bcs/deity-gallery.js'])
     assert.equal(entries.get('/fixture/'+p),f.next.get(p).toString('base64'));
   assert.ok(shell.includes(ns+'/fixture/member-session-ui.js'));
   assert.ok(shell.includes(ns+'/fixture/lhs-eduverse-workspace.js'));
@@ -45,7 +45,7 @@ test('isolated aliases replace only reviewed QA entries and add isolated scripts
 });
 test('audit reports hashes for the actual aliases without exposing namespace or source',()=>{
   const f=fixture(),files=assetParity(f.source,f.old,sha(f.source),ns,f.hashes);
-  assert.equal(files.length,6);
+  assert.equal(files.length,7);
   for(const x of files.slice(0,1))assert.equal(x.actualSha256,x.expectedSha256);
   assert.equal(files.find(x=>x.path==='member-session-ui.js').actualSha256,null);
   assert.ok(!JSON.stringify(files).includes(ns));
@@ -72,13 +72,13 @@ test('reuses only exact pinned support assets and rejects conflicting copies',()
   f.map[key]=f.next.get('living-book-engine/epub-download-manager.mjs').toString('base64');
   delete f.map['/fixture/asset0'];
   let src=sourceFor(f.map);
-  assert.equal(buildOverlay(src,f.old,f.next,sha(src),ns,f.hashes).paths.length,53);
+  assert.equal(buildOverlay(src,f.old,f.next,sha(src),ns,f.hashes).paths.length,54);
   f.map[key]=Buffer.from('different').toString('base64');src=sourceFor(f.map);
   assert.throws(()=>buildOverlay(src,f.old,f.next,sha(src),ns,f.hashes),/QA_SUPPORT_MISMATCH/);
 });
 test('pinned candidate transforms against a faithful QA alias fixture',()=>{
   const f=fixture(true),result=buildOverlay(f.source,f.old,f.next,sha(f.source),ns,f.hashes);
-  assert.equal(result.paths.length,54);
+  assert.equal(result.paths.length,55);
   assert.ok(result.source.length>0);
   validateChanges(execFileSync('git',['diff','--name-only',base,candidate],{encoding:'utf8'}).trim().split(/\r?\n/));
 });
@@ -120,11 +120,17 @@ test('audit performs GET only and emits sanitized alias hashes',async()=>{
     const script=fileURLToPath(new URL('./lhs-navigation-staging.mjs',import.meta.url));
     const run=spawnSync(process.execPath,['--import',pathToFileURL(preload).href,script],{env,encoding:'utf8'});
     assert.equal(run.status,0,run.stderr);const output=JSON.parse(run.stdout);
-    assert.deepEqual(Object.keys(output),['files']);assert.equal(output.files.length,6);
+    assert.deepEqual(Object.keys(output),['files']);assert.equal(output.files.length,7);
     assert.equal(output.files.find(x=>x.path==='living-book-engine/epub-reader.mjs').actualSha256,sha(f.old.get('living-book-engine/epub-reader.mjs')));
     assert.ok(!run.stdout.includes(ns)&&!run.stdout.includes('fixture.html'));
     const denied=spawnSync(process.execPath,['--import',pathToFileURL(preload).href,script],
       {env:{...env,STAGING_DEPLOY_ENABLED:'true'},encoding:'utf8'});
     assert.equal(denied.status,1);assert.equal(JSON.parse(denied.stderr).reason,'AUDIT_DEPLOY_ENABLED');
+    // Deploy mode must complete the same strict asset preflight before any POST.
+    const mismatch=spawnSync(process.execPath,['--import',pathToFileURL(preload).href,script],
+      {env:{...env,RELEASE_MODE:'deploy',STAGING_DEPLOY_ENABLED:'true'},encoding:'utf8'});
+    assert.equal(mismatch.status,1);
+    assert.equal(JSON.parse(mismatch.stderr).reason,'OLD_ASSET_MISMATCH');
+    assert.ok(!mismatch.stdout.includes('upload-intent')&&!mismatch.stdout.includes('deploy-intent'));
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
