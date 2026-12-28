@@ -15,5 +15,5 @@ jobs:
         with:
           persist-credentials: false
       - name: Fetch pinned commits as test data
-        run: git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 1bb9f5793abf1bf705294c4b0992036e150280bd 2d6a9c7ebef89eb368ae9bfa77521f56941058f2
+        run: git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 9d9cede65ab6722f9709d63a0494a098323bb835 2d6a9c7ebef89eb368ae9bfa77521f56941058f2
       - run: node --test scripts/lhs-navigation-staging.test.mjs
