@@ -27,6 +27,8 @@ jobs:
         run: node --test living-book-engine/tests/engine.test.mjs living-book-engine/tests/drive-auth.test.mjs living-book-engine/tests/drive-assets.test.mjs living-book-engine/tests/chapter-document.test.mjs living-book-engine/tests/voices-prologue.test.mjs living-book-engine/tests/audiobook.test.mjs living-book-engine/tests/season2-book.test.mjs living-book-engine/tests/season2-registry.test.mjs
       - name: Run Season I registry and reading-mode regressions
         run: node --test tests/season1-registry.test.mjs tests/r6-reading-mode.test.mjs tests/season1-presentation.test.mjs tests/epub-download-manager.test.mjs tests/epub-foreground.test.mjs
+      - name: Verify service worker privacy and offline shell in Chromium
+        run: node tests/sw-pwa-browser.mjs
       - name: Serve the standalone reader
         run: |
           python3 -m http.server 4173 --bind 127.0.0.1 --directory living-book-engine >/tmp/living-book-http.log 2>&1 &
