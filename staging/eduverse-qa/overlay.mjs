@@ -12,6 +12,16 @@ export const pins=Object.freeze({
 });
 const check=(ok,code)=>{if(!ok)throw Error(code);};
 const once=(s,a,b)=>{check(s.split(a).length===2,'OVERLAY_MARKER');return s.replace(a,b);};
+export const uiHashes=Object.freeze({
+  'index.html':'42b236bb919e20271d68b7c7f0883aea1c36519737a28693f524d8cb94a7ee6c',
+  'app.mjs':'824e3b629d6f552cef7903b187c19cab634dcd135be36a1fd5766a933a8387c6',
+  'dashboard.css':'08a91449751e94be0af22b61ab1a7d898e63327c70fe7b8c4bd0fd54a5fcab8b'
+});
+export function verifyUi(ui){
+  check(ui&&Object.keys(ui).sort().join()===Object.keys(uiHashes).sort().join(),'UI_PATHS');
+  for(const [p,hash] of Object.entries(uiHashes))check(Buffer.isBuffer(ui[p])&&sha(ui[p])===hash,'UI_HASH');
+  return Object.fromEntries(Object.entries(ui).map(([p,b])=>[p,b.toString('utf8')]));
+}
 export function prepareOverlay(predecessorSource,oldFiles,newFiles,namespace){
   const corrected=buildOverlay(predecessorSource,oldFiles,newFiles,pins.predecessorSource,namespace);
   const entries=assetEntries(corrected.source,sha(newFiles.get('living-book-engine/epub-reader.mjs')));
@@ -45,13 +55,15 @@ export function verifyCurrentSnapshot({active,latest,deployment,source,bindings}
 // Package only the isolated QA entry and the unchanged shared dashboard handler.
 // No upload is performed here. A future reviewed workflow must validate these
 // modules and the separately verified isolated D1 binding before deployment.
-export function packageModules(source,wrapper,dashboard){
+export function packageModules(source,wrapper,dashboard,ui){
   check(Buffer.isBuffer(source)&&typeof wrapper==='string'&&typeof dashboard==='string','MODULE_INPUT');
   const qa=once(wrapper,"import dashboard from '../../member-session/eduverse-dashboard-worker.mjs';",
     "import dashboard from './eduverse-dashboard.js';");
   check(!/^\s*import\s/m.test(dashboard)&&/export default/.test(dashboard),'DASHBOARD_MODULE');
+  const verifiedUi=verifyUi(ui);
   const modules=new Map([
-    ['qa-entry.js',Buffer.from("import legacy from './stage-s1-entry.js';\nimport {createStagingEduverse} from './qa-eduverse.js';\nexport default createStagingEduverse(legacy);\n")],
+    ['qa-entry.js',Buffer.from("import legacy from './stage-s1-entry.js';\nimport {createStagingEduverse} from './qa-eduverse.js';\nimport ui from './qa-ui.js';\nexport default createStagingEduverse(legacy,{ui});\n")],
+    ['qa-ui.js',Buffer.from('export default '+JSON.stringify(verifiedUi)+';\n')],
     ['stage-s1-entry.js',source],['qa-eduverse.js',Buffer.from(qa)],['eduverse-dashboard.js',Buffer.from(dashboard)]
   ]);
   return {modules,hashes:Object.fromEntries([...modules].map(([name,bytes])=>[name,sha(bytes)]))};
