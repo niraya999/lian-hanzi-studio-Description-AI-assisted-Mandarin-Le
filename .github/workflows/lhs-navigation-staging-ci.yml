@@ -25,7 +25,9 @@ jobs:
         run: |
           npm install --global pnpm@11.25.0 --ignore-scripts
           pnpm --dir staging/eduverse-qa install --frozen-lockfile --ignore-scripts
+          npm ci --prefix member-session --ignore-scripts
       - name: Local D1 and browser regression
         run: |
           node --test staging/eduverse-qa/*.test.mjs
+          node --test member-session/worker.test.mjs staging/eduverse-qa/sw-regression.mjs
           CHROME_PATH="$(command -v google-chrome)" node staging/eduverse-qa/browser-smoke.mjs
