@@ -198,6 +198,19 @@ async function findArtwork(id,depth=0,visited=new Set()){
  for(const sub of (visual.length?visual:folders.filter(f=>!assets.roleOfFolder(f.name))).slice(0,8)){try{const found=await findArtwork(sub.id,depth+1,visited);if(found)return found}catch{}}
  return null;
 }
+// Session-local thumbnails avoid persistent private Drive bytes.
+const thumbnails=new Map();
+let thumbnailEpoch=0,thumbnailScopePromise=null;
+function clearPrivateThumbnails(){
+  ++thumbnailEpoch;thumbnailScopePromise=null;thumbnails.clear();clearUrls();
+}
+async function thumbnailScope(){
+  if(!drive.identity)return '';
+  const epoch=thumbnailEpoch;
+  thumbnailScopePromise ||= Promise.resolve().then(()=>drive.identity()).catch(()=> '');
+  const scope=await thumbnailScopePromise;
+  return epoch===thumbnailEpoch?scope:'';
+}
 async function shrink(blob){
   if(!blob.type.startsWith('image/')||blob.type==='image/svg+xml')return blob;
   try{
@@ -211,10 +224,21 @@ async function shrink(blob){
 async function fileThumbnail(first,container,seq){
  try{
   if(!first||seq!==generation||!container.isConnected)return;
-  // Keep private thumbnails in this view's memory only.
-  let blob=await drive.blob(first.id);
-  if(!blob.type.startsWith('image'))throw Error('Not an image');
-  blob=await shrink(blob);
+  const epoch=thumbnailEpoch,scope=await thumbnailScope();
+  if(seq!==generation||!container.isConnected||epoch!==thumbnailEpoch)return;
+  const key=scope?JSON.stringify([scope,first.id,first.modifiedTime||'']):'';
+  const cached=key?thumbnails.get(key):null;
+  let blob=cached&&Date.now()-cached.time<300000?cached.blob:null;
+  if(!blob){
+    blob=await drive.blob(first.id);
+    if(!blob.type.startsWith('image'))throw Error('Not an image');
+    blob=await shrink(blob);
+    if(key&&epoch===thumbnailEpoch&&seq===generation){
+      thumbnails.delete(key);thumbnails.set(key,{blob,time:Date.now()});
+      while(thumbnails.size>150)thumbnails.delete(thumbnails.keys().next().value);
+    }
+  }
+  if(epoch!==thumbnailEpoch)return;
   if(seq!==generation||!container.isConnected)return;
   const url=URL.createObjectURL(blob),img=el('img');img.alt=first.name||'Deity artwork';
   img.onload=()=>{if(seq===generation&&container.isConnected){urls.push(url);container.replaceChildren(img)}else URL.revokeObjectURL(url)};
@@ -400,8 +424,9 @@ document.addEventListener('lhs:view-change',()=>{
  if(document.documentElement.dataset.lhsView==='public')window.lhsPublicDeitySelection='';
  else queueMicrotask(openPublicSelection);
 });
-window.addEventListener('lhs-drive-connected',()=>{if(openPublicSelection())return;if(mode!=='editor')showGallery(requestedRecord)});
-for(const event of ['lhs-drive-disconnected','lhs-drive-session-required'])window.addEventListener(event,()=>{files=[];if(mode!=='editor')showGallery(requestedRecord)});
+window.addEventListener('lhs-drive-connected',()=>{clearPrivateThumbnails();if(openPublicSelection())return;if(mode!=='editor')showGallery(requestedRecord)});
+for(const event of ['lhs-drive-disconnected','lhs-drive-session-required'])window.addEventListener(event,()=>{clearPrivateThumbnails();files=[];if(mode!=='editor')showGallery(requestedRecord)});
+document.addEventListener('lhs:member-signout',()=>{clearPrivateThumbnails();files=[];if(mode!=='editor')showGallery(requestedRecord)});
 window.lhsBcsGallery={refresh:()=>showGallery(requestedRecord)};
 if(pendingId){
  window.showTab?.('bcs');
