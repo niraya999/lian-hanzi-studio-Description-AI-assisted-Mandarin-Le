@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/lhs-navigation-staging*.yml'
       - 'scripts/lhs-navigation-staging*.mjs'
+      - 'staging/eduverse-qa/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,3 +18,20 @@ jobs:
       - name: Fetch pinned commits as test data
         run: git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 9d9cede65ab6722f9709d63a0494a098323bb835 2d6a9c7ebef89eb368ae9bfa77521f56941058f2
       - run: node --test scripts/lhs-navigation-staging.test.mjs
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Install isolated QA dependencies
+        run: |
+          npm install --global pnpm@11.25.0 --ignore-scripts
+          pnpm --dir staging/eduverse-qa install --frozen-lockfile --ignore-scripts
+          npm ci --prefix member-session --ignore-scripts
+      - name: Local D1 and browser regression
+        run: |
+          node --test staging/eduverse-qa/*.test.mjs
+          node --test member-session/worker.test.mjs staging/eduverse-qa/sw-regression.mjs
+          CHROME_PATH="$(command -v google-chrome)" node staging/eduverse-qa/browser-smoke.mjs
+      - name: Local PWA browser regression
+        env:
+          LHS_TEST_PWA: '1'
+        run: CHROME_PATH="$(command -v google-chrome)" node staging/eduverse-qa/browser-smoke.mjs

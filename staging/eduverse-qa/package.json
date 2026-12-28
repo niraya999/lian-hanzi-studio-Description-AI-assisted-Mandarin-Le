@@ -1,0 +1,13 @@
+{
+  "name": "lhs-eduverse-staging-qa",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.mjs"
+  },
+  "devDependencies": {
+    "jszip": "3.10.1",
+    "miniflare": "4.20260730.0",
+    "playwright-core": "1.66.1"
+  }
+}
