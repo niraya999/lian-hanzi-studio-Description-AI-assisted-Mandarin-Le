@@ -2,7 +2,8 @@
 
 This is a local candidate, not a deployment. Run `pnpm install --frozen-lockfile`,
 `pnpm test`, and `node browser-smoke.mjs` from this directory. The browser smoke
-requires Chromium or Chrome (`LHS_CHROME_PATH` may be set). It runs the candidate
+requires Chromium or Chrome (`CHROME_PATH` may be set). Set `LHS_TEST_PWA=1`
+to exercise the candidate's service worker in the local browser as well. It runs the candidate
 Home → Eduverse 360 → Home path in desktop and mobile emulation against a local
 Miniflare D1 and the repository's shared dashboard handler. Drive transfers and
 member sign-in are synthetic. The local member adapter verifies the synthetic
