@@ -17,7 +17,7 @@ function fixture(real=false){
       :p==='living-book-engine/index.html'?'<html><a href="../">Back</a></html>':'new '+p));
   }
   for(const p of qaSupportPaths)next.set(p,real?git(candidate,p):Buffer.from('support '+p));
-  const aliases={'index.html':'/fixture.html','living-book-engine/epub-reader.mjs':'/living-book-engine/fixture/epub-reader.mjs',
+  const aliases={'index.html':'/fixture-shell.html','living-book-engine/epub-reader.mjs':'/living-book-engine/fixture/epub-reader.mjs',
     'living-book-engine/index.html':'/living-book-engine/fixture/index.html'};
   for(const [p,k] of Object.entries(aliases))map[k]=old.get(p).toString('base64');
   for(let i=0;Object.keys(map).length<47;i++)map['/fixture/asset'+i]=Buffer.from('asset '+i).toString('base64');
@@ -32,7 +32,7 @@ test('isolated aliases replace only reviewed QA entries and add isolated scripts
   const changed=new Set(Object.values(f.aliases));
   for(const [p,v] of Object.entries(f.map))if(!changed.has(p))assert.equal(entries.get(p),v);
   assert.equal(entries.get('/living-book-engine/fixture/epub-reader.mjs'),f.next.get('living-book-engine/epub-reader.mjs').toString('base64'));
-  const shell=Buffer.from(entries.get('/fixture.html'),'base64').toString();
+  const shell=Buffer.from(entries.get('/fixture-shell.html'),'base64').toString();
   assert.ok(shell.includes('./living-book-engine/fixture/?embedded=1'));
   for(const p of ['member-session-ui.js','lhs-eduverse-workspace.js','sw.js','bcs/deity-gallery.js'])
     assert.equal(entries.get('/fixture/'+p),f.next.get(p).toString('base64'));
@@ -41,7 +41,7 @@ test('isolated aliases replace only reviewed QA entries and add isolated scripts
   assert.ok(shell.includes(ns+'/living-book-engine/fixture/epub-download-bootstrap.mjs'));
   for(const p of qaSupportPaths)
     assert.equal(entries.get('/living-book-engine/fixture/'+p.split('/').at(-1)),f.next.get(p).toString('base64'));
-  assert.ok(Buffer.from(entries.get('/living-book-engine/fixture/index.html'),'base64').toString().includes('href="/fixture.html?'));
+  assert.ok(Buffer.from(entries.get('/living-book-engine/fixture/index.html'),'base64').toString().includes('href="'+ns+'/fixture-shell.html?'));
 });
 test('audit reports hashes for the actual aliases without exposing namespace or source',()=>{
   const f=fixture(),files=assetParity(f.source,f.old,sha(f.source),ns,f.hashes);
@@ -49,23 +49,31 @@ test('audit reports hashes for the actual aliases without exposing namespace or 
   for(const x of files.slice(0,1))assert.equal(x.actualSha256,x.expectedSha256);
   assert.equal(files.find(x=>x.path==='member-session-ui.js').actualSha256,null);
   assert.ok(!JSON.stringify(files).includes(ns));
-  f.map['/fixture.html']=Buffer.from('changed').toString('base64');
+  f.map['/fixture-shell.html']=Buffer.from('changed').toString('base64');
   const changed=sourceFor(f.map);
-  assert.notEqual(assetParity(changed,f.old,sha(changed),ns,f.hashes)[0].actualSha256,f.hashes['index.html']);
-  assert.throws(()=>buildOverlay(changed,f.old,f.next,sha(changed),ns,f.hashes),/OLD_ASSET_MISMATCH/);
+  assert.throws(()=>assetParity(changed,f.old,sha(changed),ns,f.hashes),/QA_SHELL_LAYOUT/);
+  assert.throws(()=>buildOverlay(changed,f.old,f.next,sha(changed),ns,f.hashes),/QA_SHELL_LAYOUT/);
 });
 test('rejects wrong namespace, root-only layouts, collisions and source drift',()=>{
   let f=fixture();
   assert.throws(()=>qaLayout(f.source,f.old,sha(f.source),'/wrong'),/QA_NAMESPACE/);
   assert.throws(()=>qaLayout(f.source,f.old,sha(f.source),'/__edlqa_'+'1'.repeat(32)),/QA_NAMESPACE_BINDING/);
   assert.throws(()=>qaLayout(f.source,f.old,'0'.repeat(64),ns),/BASELINE_HASH/);
-  delete f.map['/fixture.html'];f.map['/index.html']=f.old.get('index.html').toString('base64');
+  delete f.map['/fixture-shell.html'];f.map['/index.html']=f.old.get('index.html').toString('base64');
   let src=sourceFor(f.map);
-  assert.throws(()=>buildOverlay(src,f.old,f.next,sha(src),ns,f.hashes),/QA_LAYOUT/);
+  // A root index can match the hash, but cannot stand in for the historical alias.
+  assert.throws(()=>buildOverlay(src,f.old,f.next,sha(src),ns,f.hashes),/QA_(SHELL_LAYOUT|LAYOUT)/);
   f=fixture();delete f.map['/fixture/asset0'];f.map['/fixture/member-session-ui.js']='YWJj';
   src=sourceFor(f.map);
   assert.throws(()=>buildOverlay(src,f.old,f.next,sha(src),ns,f.hashes),/QA_NEW_PATH_COLLISION/);
   assert.throws(()=>validateChanges([...runtimePaths,'unexpected.js']),/CANDIDATE_DIFF/);
+});
+test('rejects ambiguous historical shell aliases even when their bytes match',()=>{
+  const f=fixture();
+  delete f.map['/fixture/asset0'];
+  f.map['/another-shell.html']=f.map['/fixture-shell.html'];
+  const src=sourceFor(f.map);
+  assert.throws(()=>buildOverlay(src,f.old,f.next,sha(src),ns,f.hashes),/QA_SHELL_LAYOUT/);
 });
 test('reuses only exact pinned support assets and rejects conflicting copies',()=>{
   const f=fixture(),key='/living-book-engine/fixture/epub-download-manager.mjs';
@@ -81,6 +89,32 @@ test('pinned candidate transforms against a faithful QA alias fixture',()=>{
   assert.equal(result.paths.length,55);
   assert.ok(result.source.length>0);
   validateChanges(execFileSync('git',['diff','--name-only',base,candidate],{encoding:'utf8'}).trim().split(/\r?\n/));
+});
+// Optional owner-local regression against the retained, hash-pinned module.
+// Neither the module nor its private namespace is written to test output.
+test('retained staging bundle preserves all unrelated assets',
+  {skip:!process.env.LHS_RETAINED_WORKER_MODULE},async()=>{
+  const {readFileSync}=await import('node:fs');
+  const expected=process.env.LHS_RETAINED_WORKER_SHA256;
+  assert.ok(/^[a-f0-9]{64}$/.test(expected??''),'expected source hash required');
+  const source=readFileSync(process.env.LHS_RETAINED_WORKER_MODULE);
+  assert.ok(sha(source)===expected,'retained source hash mismatch');
+  const namespace=source.toString('utf8').match(/"\/__edlqa_[a-f0-9]{32}"/)?.[0]?.slice(1,-1);
+  assert.ok(namespace,'namespace binding absent');
+  const show=(ref,p)=>execFileSync('git',['show',ref+':'+p],{maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
+  const old=new Map(runtimePaths.filter(p=>p!=='lhs-eduverse-workspace.js').map(p=>[p,show(predecessor,p)]));
+  const next=new Map([...runtimePaths,...qaSupportPaths].map(p=>[p,show(candidate,p)]));
+  const out=buildOverlay(source,old,next,expected,namespace);
+  const before=new Map(assetEntries(source,sha(old.get('living-book-engine/epub-reader.mjs'))).map(x=>[x.path,x.value]));
+  const after=new Map(assetEntries(out.source,sha(next.get('living-book-engine/epub-reader.mjs'))).map(x=>[x.path,x.value]));
+  const oldHashes=new Set(['index.html','living-book-engine/index.html','living-book-engine/epub-reader.mjs'].map(p=>sha(old.get(p))));
+  const changed=[...before].filter(([p,v])=>after.get(p)!==v);
+  assert.equal(before.size,47);assert.equal(changed.length,3);
+  assert.ok(changed.every(([,v])=>oldHashes.has(sha(Buffer.from(v,'base64')))),'unexpected replacement');
+  assert.equal([...after.keys()].filter(p=>!before.has(p)).length,4);
+  assert.ok(['/index.html','/sw.js','/member-session-ui.js','/living-book-engine/epub-reader.mjs','/living-book-engine/index.html']
+    .every(p=>before.get(p)===after.get(p)),'root assets changed');
+  assert.throws(()=>buildOverlay(source,old,next,'0'.repeat(64),namespace),/BASELINE_HASH/);
 });
 test('missing credentials and disabled deploy fail before network',()=>{
   const script=fileURLToPath(new URL('./lhs-navigation-staging.mjs',import.meta.url));
@@ -127,8 +161,10 @@ test('audit performs GET only and emits sanitized alias hashes',async()=>{
       {env:{...env,STAGING_DEPLOY_ENABLED:'true'},encoding:'utf8'});
     assert.equal(denied.status,1);assert.equal(JSON.parse(denied.stderr).reason,'AUDIT_DEPLOY_ENABLED');
     // Deploy mode must complete the same strict asset preflight before any POST.
+    f.map['/living-book-engine/fixture/index.html']=Buffer.from('changed reader page').toString('base64');
+    const corrupted=sourceFor(f.map);writeFileSync(sourcePath,corrupted);
     const mismatch=spawnSync(process.execPath,['--import',pathToFileURL(preload).href,script],
-      {env:{...env,RELEASE_MODE:'deploy',STAGING_DEPLOY_ENABLED:'true'},encoding:'utf8'});
+      {env:{...env,RELEASE_MODE:'deploy',STAGING_DEPLOY_ENABLED:'true',STAGING_BASELINE_SHA256:sha(corrupted)},encoding:'utf8'});
     assert.equal(mismatch.status,1);
     assert.equal(JSON.parse(mismatch.stderr).reason,'OLD_ASSET_MISMATCH');
     assert.ok(!mismatch.stdout.includes('upload-intent')&&!mismatch.stdout.includes('deploy-intent'));

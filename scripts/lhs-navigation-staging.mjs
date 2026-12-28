@@ -29,7 +29,7 @@ export function validateChanges(changed){
 }
 // The retained QA bundle serves an isolated copy, not the root application.
 // Derive the copy's layout from the uniquely pinned reader; never fall back to root.
-export function qaLayout(source,oldFiles,expectedSourceHash,namespace){
+export function qaLayout(source,oldFiles,expectedSourceHash,namespace,pageHashes=qaPageHashes){
   check(sha(source)===expectedSourceHash,'BASELINE_HASH');
   check(/^\/__edlqa_[a-f0-9]{32}$/.test(namespace??''),'QA_NAMESPACE');
   const literal='"'+namespace+'"';
@@ -44,8 +44,13 @@ export function qaLayout(source,oldFiles,expectedSourceHash,namespace){
   const match=/^\/living-book-engine\/([A-Za-z0-9_-]+)\/epub-reader\.mjs$/.exec(anchors[0].path);
   check(match,'QA_LAYOUT');
   const label=match[1],dir='/living-book-engine/'+label;
+  // The historical shell and reader use independent aliases. Bind the shell
+  // to its pinned bytes instead of assuming its basename equals the reader's.
+  const shells=entries.filter(x=>sha(Buffer.from(x.value,'base64'))===pageHashes['index.html']);
+  check(shells.length===1&&shells[0].path!=='/index.html'&&/^\/[A-Za-z0-9_-]+\.html$/.test(shells[0].path),'QA_SHELL_LAYOUT');
+  const shellKey=shells[0].path;
   const targets=new Map([
-    ['index.html','/'+label+'.html'],
+    ['index.html',shellKey],
     ['living-book-engine/epub-reader.mjs',dir+'/epub-reader.mjs'],
     ['living-book-engine/index.html',dir+'/index.html']
   ]);
@@ -58,13 +63,13 @@ export function qaLayout(source,oldFiles,expectedSourceHash,namespace){
     check(!map.has(key)&&(p==='bcs/deity-gallery.js'||!map.has('/'+p)),'QA_NEW_PATH_COLLISION');
     targets.set(p,key);
   }
-  return {entries,targets,label};
+  return {entries,targets,label,shellKey};
 }
 // These are the source hashes of the retained, previously verified QA shell
 // and reader page. A changed active copy must be investigated and re-pinned.
 const qaPageHashes={
-  'index.html':'50140358906c7a4ac88820fb7193abec8191cb33f0658488b08cb236c914c367',
-  'living-book-engine/index.html':'edd806dd63735cdeaf4f7a88ea51b31bc1f9c1051b222beba1be588c7e1d8fcb'
+  'index.html':'d29be22e30150ea58f06667c4c7d556a0ab59fabb26e94b742c19012bc6a60a9',
+  'living-book-engine/index.html':'c78a42801c61ca6a0b08f0559f805a5880c7de0af8d31580a2a90a4d7934e62b'
 };
 function qaExpected(path,oldFiles){
   const bytes=oldFiles.get(path);
@@ -75,7 +80,7 @@ function replaceOnce(text,from,to){
   check(text.split(from).length===2,'QA_TRANSFORM');
   return text.replace(from,to);
 }
-function qaCandidate(path,bytes,label,namespace){
+function qaCandidate(path,bytes,label,namespace,shellKey){
   if(path==='index.html'){
     let s=bytes.toString('utf8');
     s=replaceOnce(s,'./living-book-engine/?embedded=1','./living-book-engine/'+label+'/?embedded=1');
@@ -86,11 +91,11 @@ function qaCandidate(path,bytes,label,namespace){
     return Buffer.from(s);
   }
   if(path==='living-book-engine/index.html')
-    return Buffer.from(replaceOnce(bytes.toString('utf8'),'href="../"','href="/'+label+'.html?memberPilot=1#member"'));
+    return Buffer.from(replaceOnce(bytes.toString('utf8'),'href="../"','href="'+namespace+shellKey+'?memberPilot=1#member"'));
   return bytes;
 }
 export function assetParity(source,oldFiles,expectedSourceHash,namespace,pageHashes=qaPageHashes){
-  const {entries,targets}=qaLayout(source,oldFiles,expectedSourceHash,namespace);
+  const {entries,targets}=qaLayout(source,oldFiles,expectedSourceHash,namespace,pageHashes);
   const map=new Map(entries.map(x=>[x.path,x.value]));
   return runtimePaths.map(path=>{
     const actual=map.get(targets.get(path));
@@ -101,7 +106,7 @@ export function assetParity(source,oldFiles,expectedSourceHash,namespace,pageHas
   });
 }
 export function buildOverlay(source,oldFiles,newFiles,expectedSourceHash,namespace,pageHashes=qaPageHashes){
-  const {entries,targets,label}=qaLayout(source,oldFiles,expectedSourceHash,namespace);
+  const {entries,targets,label,shellKey}=qaLayout(source,oldFiles,expectedSourceHash,namespace,pageHashes);
   const reader=oldFiles.get('living-book-engine/epub-reader.mjs');
   const map=Object.fromEntries(entries.map(x=>[x.path,x.value]));
   const original=JSON.stringify(map);
@@ -114,7 +119,7 @@ export function buildOverlay(source,oldFiles,newFiles,expectedSourceHash,namespa
       check(Object.hasOwn(map,key)&&
         sha(Buffer.from(map[key],'base64'))===(pageHashes[path]??qaExpected(path,oldFiles)),'OLD_ASSET_MISMATCH');
     }
-    map[key]=qaCandidate(path,next,label,namespace).toString('base64');
+    map[key]=qaCandidate(path,next,label,namespace,shellKey).toString('base64');
   }
   // The reader imports these relative to its QA directory. Reuse only an
   // exact pinned copy; otherwise add a new isolated copy when the key is absent.
