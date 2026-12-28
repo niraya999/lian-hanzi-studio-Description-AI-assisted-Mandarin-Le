@@ -14,13 +14,16 @@ test('isolated module package retains shared handler and rejects unexpected impo
   const wrapper=readFileSync(new URL('./worker.mjs',import.meta.url),'utf8');
   const dashboard=readFileSync(new URL('../../member-session/eduverse-dashboard-worker.mjs',import.meta.url),'utf8');
   const source=Buffer.from('export default {};');
-  const {modules,hashes}=packageModules(source,wrapper,dashboard);
-  assert.deepEqual([...modules.keys()],['qa-entry.js','stage-s1-entry.js','qa-eduverse.js','eduverse-dashboard.js']);
+  const ui=Object.fromEntries(['index.html','app.mjs','dashboard.css'].map(p=>[p,
+    execFileSync('git',['show',candidate+':eduverse/'+p])]));
+  const {modules,hashes}=packageModules(source,wrapper,dashboard,ui);
+  assert.deepEqual([...modules.keys()],['qa-entry.js','qa-ui.js','stage-s1-entry.js','qa-eduverse.js','eduverse-dashboard.js']);
   assert.equal(hashes['stage-s1-entry.js'],sha(source));
   assert.equal(hashes['eduverse-dashboard.js'],sha(Buffer.from(dashboard)));
   assert.ok(modules.get('qa-eduverse.js').toString().includes("from './eduverse-dashboard.js'"));
-  assert.throws(()=>packageModules(source,wrapper,'import x from \'x\'; export default x;'),/DASHBOARD_MODULE/);
-  assert.throws(()=>packageModules(source,wrapper+'\n'+wrapper,dashboard),/OVERLAY_MARKER/);
+  assert.throws(()=>packageModules(source,wrapper,'import x from \'x\'; export default x;',ui),/DASHBOARD_MODULE/);
+  assert.throws(()=>packageModules(source,wrapper+'\n'+wrapper,dashboard,ui),/OVERLAY_MARKER/);
+  assert.throws(()=>packageModules(source,wrapper,dashboard,{...ui,'app.mjs':Buffer.from('wrong')}),/UI_HASH/);
 });
 test('reconstruct exact previous deployment and correct only its shell',
   {skip:!process.env.LHS_RETAINED_WORKER_MODULE},()=>{
