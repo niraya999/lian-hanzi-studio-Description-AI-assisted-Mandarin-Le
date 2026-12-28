@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {resolve,dirname} from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {verifyUi} from './overlay.mjs';
 
 const here=dirname(fileURLToPath(import.meta.url)),root=resolve(here,'../..');
 export const candidate='9d9cede65ab6722f9709d63a0494a098323bb835';
@@ -18,8 +19,8 @@ export async function startHarness(){
     try{
       const u=new URL(req.url,origin);
       if(u.origin!==origin)throw Error('origin');
-      if(u.pathname.startsWith('/api/')){
-        if(!['/api/member-session','/api/eduverse-d1/teacher'].includes(u.pathname)){
+      if(u.pathname.startsWith('/api/')||u.pathname==='/eduverse'||u.pathname.startsWith('/eduverse/')){
+        if(u.pathname.startsWith('/api/')&&!['/api/member-session','/api/eduverse-d1/teacher'].includes(u.pathname)){
           res.writeHead(404).end();return;
         }
         const chunks=[];for await(const chunk of req)chunks.push(chunk);
@@ -51,9 +52,10 @@ export async function startHarness(){
   await new Promise((ok,err)=>server.once('error',err).listen(0,'127.0.0.1',ok));
   origin='http://localhost:'+server.address().port;
   try{
+    const ui=verifyUi(Object.fromEntries(['index.html','app.mjs','dashboard.css'].map(p=>[p,show('eduverse/'+p)])));
     mf=new Miniflare({workers:[
       {name:'qa',modules:true,scriptPath:resolve(here,'local-entry.mjs'),modulesRoot:root,
-        bindings:{STAGING_ONLY:'1',QA_LOCAL_TEST:'1',MEMBER_ORIGIN:origin,PILOT_EMAIL:owner},
+        bindings:{STAGING_ONLY:'1',QA_LOCAL_TEST:'1',MEMBER_ORIGIN:origin,PILOT_EMAIL:owner,QA_UI:JSON.stringify(ui)},
         d1Databases:{EDUVERSE_DB:'local-eduverse'},serviceBindings:{MEMBER_WORKER:'member'}},
       {name:'member',modules:true,script:readFileSync(resolve(root,'member-session/worker.bundle.txt'),'utf8'),
         bindings:{MEMBER_ORIGIN:origin,PILOT_ENABLED:'1',PILOT_EMAIL:owner,
