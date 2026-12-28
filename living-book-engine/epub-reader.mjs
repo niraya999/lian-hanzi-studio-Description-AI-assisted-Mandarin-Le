@@ -366,7 +366,7 @@ let epubToc = [];
 let epubTocIndex = 0;
 const EPUB_FONT_KEY = 'lhs.epub.fontSize.v1';
 let epubFontBaseSize = (() => { try { const value = Number(localStorage.getItem(EPUB_FONT_KEY)); return value >= 14 && value <= 30 ? value : 18; } catch { return 18; } })();
-const epubOriginalFontSizes = new WeakMap();
+const epubFontOverrides = new WeakMap();
 let isLoading = false;
 let openGeneration = 0;
 const auth = createDriveAuthorization();
@@ -503,26 +503,169 @@ function setEpubFontSize(size) {
   applyEpubFontSize();
 }
 function changeEpubFontSize(delta) { setEpubFontSize(epubFontBaseSize + delta); }
-function applyEpubFontSize() {
+// Capture original typography before applying any changes. Walk text nodes instead
+// of repeatedly reading textContent on every ancestor of a large single spine.
+async function prepareEpubFontScale(doc, saved) {
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  const seen = new Set(), entries = [], sizes = new Map();
+  let node, work = 0, deadline = performance.now() + 12;
+  while ((node = walker.nextNode())) {
+    const element = node.parentElement;
+    if (element?.style && !seen.has(element) && /\S/.test(node.data) &&
+        !element.closest('script,style,noscript')) {
+      seen.add(element);
+      const size = Number.parseFloat(doc.defaultView.getComputedStyle(element).fontSize);
+      if (Number.isFinite(size) && size > 0) {
+        if (!sizes.has(size)) sizes.set(size, String(sizes.size));
+        entries.push({element, size, group:sizes.get(size),
+          inline:element.style.getPropertyValue('font-size'),
+          priority:element.style.getPropertyPriority('font-size')});
+      }
+    }
+    if (++work % 400 === 0 && performance.now() > deadline) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (epubFrame?.contentDocument !== doc) return false;
+      deadline = performance.now() + 12;
+    }
+  }
+  // No style writes occur until all original computed sizes have been read.
+  for (let i = 0; i < entries.length; i++) {
+    const item = entries[i];
+    item.element.setAttribute('data-lhs-reader-font-base', item.group);
+    if (i && i % 500 === 0 && performance.now() > deadline) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (epubFrame?.contentDocument !== doc) return false;
+      deadline = performance.now() + 12;
+    }
+  }
+  const style = doc.createElement('style');
+  style.textContent = Array.from(sizes, ([size, group]) =>
+    '[data-lhs-reader-font-base="' + group + '"]{font-size:calc(var(--lhs-reader-font-scale, 1) * ' + size + 'px)!important}'
+  ).join('\n');
+  doc.head.append(style);
+  style.disabled = true;
+  Object.assign(saved, {important:entries.filter(item => item.priority === 'important'), style, ready:true, applied:false});
+  return true;
+}
+// Font reflow is transient. Keep a live DOM anchor rather than a fraction of a
+// potentially very large multilingual group. Never persist these node references.
+let fontViewportReflow = null;
+function captureFontViewport(doc, win) {
+  const current = doc.getElementById(epubToc[epubTocIndex]?.id || '');
+  const currentRect = current?.getBoundingClientRect();
+  // A TOC jump lands on the heading. Preserve its offset even when whitespace
+  // above it belongs to the previous chapter.
+  if (currentRect?.height > 0 && currentRect.top >= -2 && currentRect.top <= 64)
+    return {node:current, y:currentRect.top, kind:'element'};
+  const x = Math.max(1, Math.min(win.innerWidth - 2, Math.round(win.innerWidth * 0.25)));
+  for (const y of [8, 24, 48, 80, 120]) {
+    // A caret over an illustration may resolve to a distant heading. Anchor
+    // the visible image itself instead, at the same point within the image.
+    const hit = doc.elementFromPoint?.(x, y)?.closest('img,svg');
+    const imageRect = hit?.getBoundingClientRect();
+    if (imageRect?.height > 0 && imageRect.top <= y && imageRect.bottom > y)
+      return {node:hit, fraction:(y - imageRect.top) / imageRect.height, y, kind:'image'};
+    const caret = doc.caretRangeFromPoint?.(x, y);
+    const node = caret?.startContainer;
+    if (node?.nodeType !== 3 || !node.length || !node.parentElement?.getClientRects().length) continue;
+    const offset = Math.min(caret.startOffset, node.length - 1);
+    const range = doc.createRange();
+    range.setStart(node, offset); range.setEnd(node, offset + 1);
+    const rect = range.getBoundingClientRect();
+    if (rect.height > 0 && rect.bottom > 0 && rect.top < win.innerHeight &&
+        y >= rect.top - 12 && y <= rect.bottom + 12)
+      return {node, offset, y:rect.top, kind:'text'};
+  }
+  return {top:win.scrollY, kind:'scroll'};
+}
+function restoreFontViewport(doc, win, anchor) {
+  if (!anchor) return;
+  if (anchor.kind === 'scroll' || !anchor.node?.isConnected || anchor.node.ownerDocument !== doc) {
+    if (Number.isFinite(anchor.top)) win.scrollTo({top:anchor.top, behavior:'instant'});
+    return;
+  }
+  let rect;
+  if (anchor.kind === 'text') {
+    if (anchor.offset >= anchor.node.length) return;
+    const range = doc.createRange();
+    range.setStart(anchor.node, anchor.offset); range.setEnd(anchor.node, anchor.offset + 1);
+    rect = range.getBoundingClientRect();
+  } else rect = anchor.node.getBoundingClientRect();
+  const point = rect.top + (anchor.kind === 'image' ? anchor.fraction * rect.height : 0);
+  if (rect.height > 0 && Math.abs(point - anchor.y) > 1)
+    win.scrollTo({top:Math.max(0, win.scrollY + point - anchor.y), behavior:'instant'});
+}
+let epubFontRequest = 0;
+async function applyEpubFontSize() {
+  const request = ++epubFontRequest;
   const doc = epubFrame?.contentDocument;
   if (!doc?.documentElement || !doc.body) return;
-  const isReaderFullscreen = document.fullscreenElement === $('#epubReader');
-  const actualSize = epubFontBaseSize + (isReaderFullscreen ? 2 : 0);
-  const scale = actualSize / 18;
-  const elements = [doc.body, ...doc.body.querySelectorAll('*')].filter(element => element.textContent?.trim());
-  for (const element of elements) {
-    if (epubOriginalFontSizes.has(element)) continue;
-    const originalSize = Number.parseFloat(doc.defaultView.getComputedStyle(element).fontSize) || 18;
-    epubOriginalFontSizes.set(element, originalSize);
-  }
-  for (const element of elements) {
-    element.style.setProperty('font-size', (epubOriginalFontSizes.get(element) * scale) + 'px', 'important');
-  }
+  const actualSize = epubFontBaseSize + (document.fullscreenElement === $('#epubReader') ? 2 : 0);
   const value = $('#epubReader [data-epub-font-reset]');
   if (value) {
     value.textContent = epubFontBaseSize + ' px';
     value.setAttribute('aria-label', 'Kembalikan ukuran huruf ke 18 piksel; ukuran saat ini ' + epubFontBaseSize + ' piksel');
   }
+  let saved = epubFontOverrides.get(doc);
+  if (actualSize === 18 && !saved?.applied) {
+    // A reset can supersede an in-flight first preparation.
+    if (fontViewportReflow?.doc === doc) fontViewportReflow = null;
+    return;
+  }
+  const win = epubFrame.contentWindow;
+  if (!win) return;
+  // Capture before preparation yields. Attribute insertion and image/layout
+  // updates can move the viewport while the first font change is preparing.
+  const pending = fontViewportReflow?.doc === doc ? fontViewportReflow : {
+    doc, anchor:captureFontViewport(doc, win)
+  };
+  pending.request = request;
+  fontViewportReflow = pending;
+  if (!saved) {
+    saved = {};
+    epubFontOverrides.set(doc, saved);
+    saved.preparing = prepareEpubFontScale(doc, saved).catch(() => {
+      epubFontOverrides.delete(doc);
+      return false;
+    });
+  }
+  if (!saved.ready && !await saved.preparing) {
+    if (fontViewportReflow === pending && pending.request === request) fontViewportReflow = null;
+    return;
+  }
+  if (request !== epubFontRequest || epubFrame?.contentDocument !== doc || !saved.ready) return;
+  // Explicit scrolling or navigation cancels the old anchor. Capture the
+  // current viewport instead of pulling the reader back to the old location.
+  const anchor = fontViewportReflow?.doc === doc ? fontViewportReflow.anchor : captureFontViewport(doc, win);
+  const reflow = {doc, anchor, request};
+  fontViewportReflow = reflow;
+  if (actualSize === 18) {
+    saved.style.disabled = true;
+    doc.documentElement.style.removeProperty('--lhs-reader-font-scale');
+    for (const item of saved.important) {
+      item.element.style.setProperty('font-size', item.inline, item.priority);
+    }
+    saved.applied = false;
+  } else {
+    // Stylesheet rules cannot override inline !important. Preserve and restore
+    // those declarations; ordinary inline styles remain untouched.
+    if (!saved.applied) for (const item of saved.important)
+      item.element.style.setProperty('font-size', 'calc(var(--lhs-reader-font-scale, 1) * ' + item.size + 'px)', 'important');
+    doc.documentElement.style.setProperty('--lhs-reader-font-scale', String(actualSize / 18));
+    saved.style.disabled = false;
+    saved.applied = true;
+  }
+  // Ignore intermediate scroll events so they cannot overwrite the saved chapter.
+  restoreFontViewport(doc, win, anchor);
+  requestAnimationFrame(() => {
+    if (fontViewportReflow !== reflow || epubFrame?.contentDocument !== doc) return;
+    restoreFontViewport(doc, win, anchor);
+    requestAnimationFrame(() => {
+      if (fontViewportReflow !== reflow) return;
+      restoreFontViewport(doc, win, anchor);
+      fontViewportReflow = null;
+    });
+  });
 }
 
 function syncEpubFullscreen() {
@@ -581,6 +724,7 @@ function syncSeason2Bookmarks() {
 }
 
 function closeReader() {
+  fontViewportReflow = null;
   stopPositionVisibilityTracking();
   stopPositionVisibilityTracking = () => {};
   downloads.cancelForeground();
@@ -886,6 +1030,7 @@ async function loadEpubHtml(bytes, onProgress, { privateEdition = false, persona
     for (const node of assets) {
       const attribute = node.hasAttribute('src') ? 'src' : (node.localName === 'link' ? 'href' : null);
       if (!attribute) continue;
+      if (node.localName === 'img') { node.setAttribute('loading', 'lazy'); node.setAttribute('decoding', 'async'); }
       const ref = node.getAttribute(attribute);
       if (!ref || /^(data:|blob:|https?:|#)/i.test(ref)) continue;
       const assetPath = zipPath(page.path, ref);
@@ -895,10 +1040,7 @@ async function loadEpubHtml(bytes, onProgress, { privateEdition = false, persona
       const url = URL.createObjectURL(new Blob([blob], { type: epubMime(assetPath) }));
       objectUrls.push(url);
       node.setAttribute(attribute, url);
-      if (node.localName === 'img') {
-        node.setAttribute('loading', 'lazy');
-        node.setAttribute('decoding', 'async');
-      }
+
     }
     doc.querySelectorAll('link[rel~="stylesheet"]').forEach(node => node.remove());
     onProgress?.({
@@ -1642,6 +1784,7 @@ function restoreEpubAnchor(saved, target) {
 }
 
 function navigateEpub(target, { persist = true } = {}) {
+  fontViewportReflow = null;
   if (!epubFrame?.contentDocument || !epubFrame.contentWindow) return;
   const doc = epubFrame.contentDocument;
   const requested = typeof target === 'string' ? target : '';
@@ -1681,6 +1824,30 @@ function navigateEpubStep(delta) {
   }
   epubTocIndex = Math.max(0, Math.min(epubToc.length - 1, epubTocIndex + delta));
   navigateEpub(epubToc[epubTocIndex].id);
+}
+
+// srcdoc's load event can wait for image resources. The parsed document is
+// sufficient to bind navigation; keep images lazy and do not block on them.
+function mountEpubFrame(frame, html, isCurrent) {
+  const previous = frame.contentDocument;
+  return new Promise((resolve, reject) => {
+    let poll, timeout;
+    function finish(error) {
+      clearInterval(poll); clearTimeout(timeout);
+      frame.removeEventListener('load', check);
+      if (error) reject(error); else resolve();
+    }
+    function check() {
+      if (!isCurrent()) { finish(new Error('EPUB_OPEN_CANCELLED')); return; }
+      const doc = frame.contentDocument;
+      if (doc && doc !== previous && doc.readyState !== 'loading' && doc.getElementById('epub-scroll-surface')) finish();
+    }
+    frame.addEventListener('load', check);
+    poll = setInterval(check, 50);
+    timeout = setTimeout(() => finish(new Error('The EPUB content took too long to appear. Tap Try again to reload it.')), 60000);
+    frame.srcdoc = html;
+    check();
+  });
 }
 
 async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
@@ -1795,13 +1962,10 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
       toc.append(option);
     }
     if (!epubToc.length) toc.add(new Option('Contents', ''));
-    await new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('The EPUB content took too long to appear. Tap Try again to reload it.')), 20000);
-      epubFrame.onload = () => { clearTimeout(timeout); resolve(); };
-      epubFrame.srcdoc = rendered.html;
-    });
+    setStatus('Preparing ' + activeBook.title + '…', {progress:{percent:null,detail:'Rendering the book layout…'}});
+    await mountEpubFrame(epubFrame, rendered.html, () => generation === openGeneration && !view.hidden);
     toc.disabled = !epubToc.length;
-    const textLength = (epubFrame.contentDocument?.body?.innerText || '').trim().length;
+    const textLength = (epubFrame.contentDocument?.body?.textContent || '').trim().length;
     if (!textLength) throw new Error('The EPUB loaded, but its text did not render. Please tap Try again.');
     const themeButton=view.querySelector('[data-epub-theme-toggle]');
     themeButton.hidden=!restricted;
@@ -1919,8 +2083,12 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
       }
     }
     const openedDocument = openedFrame.contentDocument;
+    // An explicit reader interaction takes precedence over a pending reflow.
+    const cancelFontReflow = () => { if (fontViewportReflow?.doc === openedDocument) fontViewportReflow = null; };
+    for (const type of ['wheel','touchstart','pointerdown','keydown'])
+      openedDocument.addEventListener(type, cancelFontReflow, {passive:true});
     openedFrame.contentWindow.addEventListener('scroll', () => {
-      if (openedFrame !== epubFrame || openedFrame.contentDocument !== openedDocument || positionSuspended || !readerSurfaceVisible(view)) return;
+      if (openedFrame !== epubFrame || openedFrame.contentDocument !== openedDocument || fontViewportReflow?.doc === openedDocument || positionSuspended || !readerSurfaceVisible(view)) return;
       updateVodChapterProgressFromScroll();
       writeReadingState(position, captureEpubPosition(epubToc[epubTocIndex]?.id || 'epub-contents', openedFrame.contentWindow.scrollY));
     }, { passive: true });
