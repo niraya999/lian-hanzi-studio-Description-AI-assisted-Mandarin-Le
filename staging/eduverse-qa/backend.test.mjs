@@ -16,6 +16,12 @@ test('real local D1 and member session gate the read-only teacher route',async()
       h.db.prepare('SELECT * FROM checkpoints ORDER BY student_id,checkpoint_id'),
       h.db.prepare('SELECT * FROM eduverse_reference ORDER BY key')]).then(rows=>rows.map(r=>r.results)));
     const before=await snapshot();
+    for(const path of ['/eduverse/','/eduverse/app.mjs?v=7','/eduverse/dashboard.css?v=4']){
+      const denied=await fetch(h.origin+path);assert.equal(denied.status,401);
+      const authorized=await fetch(h.origin+path,{headers:{Cookie:'__Host-lhs-member='+testCookie}});
+      assert.equal(authorized.status,200);assert.match(authorized.headers.get('cache-control'),/no-store/);
+    }
+    assert.equal((await fetch(h.origin+'/eduverse/exam/')).status,404);
     assert.equal((await call({op:'list'},{cookie:''})).status,401);
     assert.equal((await call({op:'list'},{cookie:'b'.repeat(64)})).status,401);
     assert.equal((await call({op:'list'},{origin:'https://other.example'})).status,403);
