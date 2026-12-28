@@ -13,11 +13,14 @@ physical Android performance.
 `001-synthetic.sql` contains only QA records and a store identity marker.
 `worker.mjs` requires the staging origin, verified owner session, the QA store
 marker and exclusively synthetic student IDs. It allows read operations only.
-The local-only origin exception is not enabled in the packaged entry point.
+The dashboard HTML, script and stylesheet are served behind the same verified
+session gate. Their hashes are pinned to the candidate. The local-only origin
+exception is not enabled in the packaged entry point.
 
 `overlay.mjs` reconstructs the prior protected shell from the hash-pinned
 predecessor and trusted build, checks the recorded upload hash and packages
-only the isolated QA entry and unchanged shared dashboard handler. The prior
+only the isolated QA entry, pinned dashboard UI and unchanged shared dashboard
+handler. The prior
 successful run verified uploaded source; no fresh Cloudflare source or D1
 inventory was fetched by this candidate. The recorded rollback is the prior
 staging version. No production binding is permitted.
@@ -28,7 +31,7 @@ No authorized isolated Eduverse D1 has been established here. If none exists,
 obtain separate approval to create and seed a staging-only database. A future
 reviewed trusted workflow must verify the active/latest version, source hashes,
 all existing bindings and asset retention, then add only that exact D1 binding
-to the four-module package with strict binding inheritance and `keep_assets`.
+to the five-module package with strict binding inheritance and `keep_assets`.
 Reject drift before upload and retain the prior deployment as rollback. Verify
 authenticated dashboard and anonymous guards without writing student data.
 No workflow dispatch, credential creation, database binding or deployment is
