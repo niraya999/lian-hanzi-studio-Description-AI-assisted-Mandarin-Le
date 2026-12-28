@@ -23,6 +23,20 @@ const show=(ref,path)=>git('show',ref+':'+path);
 export function validateChanges(changed){
   check(ordered([...changed].sort())===ordered([...runtimePaths,...nonRuntime].sort()),'CANDIDATE_DIFF');
 }
+export function assetParity(source,oldFiles,expectedSourceHash){
+  check(sha(source)===expectedSourceHash,'BASELINE_HASH');
+  const reader=oldFiles.get('living-book-engine/epub-reader.mjs');
+  check(reader,'OLD_READER');
+  const entries=assetEntries(source,sha(reader));
+  check(entries.length===47&&new Set(entries.map(x=>x.path)).size===47,'ASSET_PATHS');
+  const map=new Map(entries.map(x=>[x.path,x.value]));
+  return runtimePaths.filter(p=>p!=='lhs-eduverse-workspace.js').map(path=>{
+    const expected=oldFiles.get(path),actual=map.get('/'+path);
+    check(expected,'OLD_FILE');
+    return {path,expectedSha256:sha(expected),
+      actualSha256:actual===undefined?null:sha(Buffer.from(actual,'base64'))};
+  });
+}
 export function buildOverlay(source,oldFiles,newFiles,expectedSourceHash){
   check(sha(source)===expectedSourceHash,'BASELINE_HASH');
   const reader=oldFiles.get('living-book-engine/epub-reader.mjs');
@@ -72,7 +86,8 @@ const list=x=>Array.isArray(x)?x:x?.deployments??x?.versions??[];
 async function main(){
   const e=process.env, mode=e.RELEASE_MODE??'preflight', previous=e.STAGING_PREVIOUS_VERSION;
   const deployment=e.STAGING_PREVIOUS_DEPLOYMENT, ns=e.STAGING_QA_NAMESPACE, owner=e.STAGING_OWNER_EMAIL;
-  check(['preflight','deploy'].includes(mode),'MODE');
+  check(['preflight','deploy','audit-assets'].includes(mode),'MODE');
+  check(mode!=='audit-assets'||e.STAGING_DEPLOY_ENABLED==='false','AUDIT_DEPLOY_ENABLED');
   check(mode!=='deploy'||e.STAGING_DEPLOY_ENABLED==='true','DEPLOY_DISABLED');
   check(/^cfat_/.test(e.CLOUDFLARE_API_TOKEN??'')&&/^[a-f0-9]{32}$/.test(e.CF_ACCOUNT_ID??''),'AUTH_CONFIG');
   check(/^\/__edlqa_[a-f0-9]{32}$/.test(ns??'')&&typeof owner==='string'&&owner.includes('@'),'STAGING_CONFIG');
@@ -103,6 +118,11 @@ async function main(){
   const v=await version(previous);
   check(v.id===previous&&v.modules?.length===1,'VERSION_SHAPE');
   const source=Buffer.from(v.modules[0].content_base64,'base64');
+  if(mode==='audit-assets'){
+    const files=assetParity(source,oldFiles,e.STAGING_BASELINE_SHA256);
+    console.log(JSON.stringify({files}));
+    return;
+  }
   const bundle=buildOverlay(source,oldFiles,newFiles,e.STAGING_BASELINE_SHA256);
   const bs=binding(v),cfg=config(v),rt=runtime(v);
   check(Array.isArray(bs)&&ordered(bs.map(x=>x.name+':'+x.type).sort())===ordered(expected),'BINDINGS');
