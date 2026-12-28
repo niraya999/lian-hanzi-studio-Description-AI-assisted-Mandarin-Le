@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync,execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {assetParity,buildOverlay,qaLayout,sha,runtimePaths,validateChanges,candidate,predecessor,base} from './lhs-navigation-staging.mjs';
+import {assetParity,buildOverlay,qaLayout,sha,runtimePaths,qaSupportPaths,validateChanges,candidate,predecessor,base} from './lhs-navigation-staging.mjs';
 import {assetEntries} from './lhs-staging-release.mjs';
 
 const ns='/__edlqa_'+'0'.repeat(32);
@@ -13,9 +13,10 @@ function fixture(real=false){
   for(const p of runtimePaths){
     if(p!=='lhs-eduverse-workspace.js')old.set(p,real?git(predecessor,p):Buffer.from('old '+p));
     next.set(p,real?git(candidate,p):Buffer.from(p==='index.html'
-      ?'<html><iframe src="./living-book-engine/?embedded=1"></iframe><script src="./member-session-ui.js"></script><script src="./lhs-eduverse-workspace.js"></script></html>'
+      ?'<html><iframe src="./living-book-engine/?embedded=1"></iframe><script src="./living-book-engine/epub-download-bootstrap.mjs"></script><script src="./member-session-ui.js"></script><script src="./lhs-eduverse-workspace.js"></script></html>'
       :p==='living-book-engine/index.html'?'<html><a href="../">Back</a></html>':'new '+p));
   }
+  for(const p of qaSupportPaths)next.set(p,real?git(candidate,p):Buffer.from('support '+p));
   const aliases={'index.html':'/fixture.html','living-book-engine/epub-reader.mjs':'/living-book-engine/fixture/epub-reader.mjs',
     'living-book-engine/index.html':'/living-book-engine/fixture/index.html'};
   for(const [p,k] of Object.entries(aliases))map[k]=old.get(p).toString('base64');
@@ -26,7 +27,7 @@ function fixture(real=false){
 }
 test('isolated aliases replace only reviewed QA entries and add isolated scripts',()=>{
   const f=fixture(),result=buildOverlay(f.source,f.old,f.next,sha(f.source),ns,f.hashes);
-  assert.equal(result.paths.length,50);
+  assert.equal(result.paths.length,54);
   const entries=new Map(assetEntries(result.source,sha(f.next.get('living-book-engine/epub-reader.mjs'))).map(x=>[x.path,x.value]));
   const changed=new Set(Object.values(f.aliases));
   for(const [p,v] of Object.entries(f.map))if(!changed.has(p))assert.equal(entries.get(p),v);
@@ -37,6 +38,9 @@ test('isolated aliases replace only reviewed QA entries and add isolated scripts
     assert.equal(entries.get('/fixture/'+p),f.next.get(p).toString('base64'));
   assert.ok(shell.includes(ns+'/fixture/member-session-ui.js'));
   assert.ok(shell.includes(ns+'/fixture/lhs-eduverse-workspace.js'));
+  assert.ok(shell.includes(ns+'/living-book-engine/fixture/epub-download-bootstrap.mjs'));
+  for(const p of qaSupportPaths)
+    assert.equal(entries.get('/living-book-engine/fixture/'+p.split('/').at(-1)),f.next.get(p).toString('base64'));
   assert.ok(Buffer.from(entries.get('/living-book-engine/fixture/index.html'),'base64').toString().includes('href="/fixture.html?'));
 });
 test('audit reports hashes for the actual aliases without exposing namespace or source',()=>{
@@ -63,9 +67,18 @@ test('rejects wrong namespace, root-only layouts, collisions and source drift',(
   assert.throws(()=>buildOverlay(src,f.old,f.next,sha(src),ns,f.hashes),/QA_NEW_PATH_COLLISION/);
   assert.throws(()=>validateChanges([...runtimePaths,'unexpected.js']),/CANDIDATE_DIFF/);
 });
+test('reuses only exact pinned support assets and rejects conflicting copies',()=>{
+  const f=fixture(),key='/living-book-engine/fixture/epub-download-manager.mjs';
+  f.map[key]=f.next.get('living-book-engine/epub-download-manager.mjs').toString('base64');
+  delete f.map['/fixture/asset0'];
+  let src=sourceFor(f.map);
+  assert.equal(buildOverlay(src,f.old,f.next,sha(src),ns,f.hashes).paths.length,53);
+  f.map[key]=Buffer.from('different').toString('base64');src=sourceFor(f.map);
+  assert.throws(()=>buildOverlay(src,f.old,f.next,sha(src),ns,f.hashes),/QA_SUPPORT_MISMATCH/);
+});
 test('pinned candidate transforms against a faithful QA alias fixture',()=>{
   const f=fixture(true),result=buildOverlay(f.source,f.old,f.next,sha(f.source),ns,f.hashes);
-  assert.equal(result.paths.length,50);
+  assert.equal(result.paths.length,54);
   assert.ok(result.source.length>0);
   validateChanges(execFileSync('git',['diff','--name-only',base,candidate],{encoding:'utf8'}).trim().split(/\r?\n/));
 });

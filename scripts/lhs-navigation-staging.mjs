@@ -11,6 +11,9 @@ export const predecessor='2d6a9c7ebef89eb368ae9bfa77521f56941058f2';
 export const base='1f42820a8135fd8319dd1429f537a439c46fb0a5';
 export const runtimePaths=['index.html','lhs-eduverse-workspace.js',
   'living-book-engine/epub-reader.mjs','living-book-engine/index.html','member-session-ui.js','sw.js'];
+export const qaSupportPaths=['living-book-engine/epub-download-bootstrap.mjs',
+  'living-book-engine/epub-download-header.mjs','living-book-engine/epub-download-manager.mjs',
+  'living-book-engine/season1-presentation.mjs'];
 const nonRuntime=['.github/workflows/living-book-engine-preview.yml',
   'living-book-engine/tests/epub-eduverse-navigation-browser.mjs',
   'living-book-engine/tests/epub-toolbar-browser.mjs','scripts/music-tab-browser-smoke.cjs'];
@@ -75,6 +78,8 @@ function qaCandidate(path,bytes,label,namespace){
   if(path==='index.html'){
     let s=bytes.toString('utf8');
     s=replaceOnce(s,'./living-book-engine/?embedded=1','./living-book-engine/'+label+'/?embedded=1');
+    s=replaceOnce(s,'./living-book-engine/epub-download-bootstrap.mjs',
+      namespace+'/living-book-engine/'+label+'/epub-download-bootstrap.mjs');
     for(const p of ['member-session-ui.js','lhs-eduverse-workspace.js'])
       s=replaceOnce(s,'./'+p,namespace+'/'+label+'/'+p);
     return Buffer.from(s);
@@ -110,6 +115,15 @@ export function buildOverlay(source,oldFiles,newFiles,expectedSourceHash,namespa
     }
     map[key]=qaCandidate(path,next,label,namespace).toString('base64');
   }
+  // The reader imports these relative to its QA directory. Reuse only an
+  // exact pinned copy; otherwise add a new isolated copy when the key is absent.
+  let addedSupport=0;
+  for(const path of qaSupportPaths){
+    const key='/living-book-engine/'+label+'/'+path.split('/').at(-1),next=newFiles.get(path);
+    check(Buffer.isBuffer(next),'QA_SUPPORT_FILE');
+    if(Object.hasOwn(map,key))check(sha(Buffer.from(map[key],'base64'))===sha(next),'QA_SUPPORT_MISMATCH');
+    else{map[key]=next.toString('base64');addedSupport++;}
+  }
   const reader64=reader.toString('base64'), text=source.toString('utf8');
   const pos=text.indexOf('"'+reader64+'"');
   check(pos>=0&&pos===text.lastIndexOf('"'+reader64+'"'),'MAP_UNIQUE');
@@ -119,7 +133,7 @@ export function buildOverlay(source,oldFiles,newFiles,expectedSourceHash,namespa
   check(ordered(prior)===ordered(JSON.parse(original)),'MAP_SHAPE');
   const next=Buffer.from(text.slice(0,start)+JSON.stringify(map,null,2)+text.slice(end+1));
   const nextEntries=assetEntries(next,sha(newFiles.get('living-book-engine/epub-reader.mjs')));
-  check(nextEntries.length===50,'NEW_PATH_COUNT');
+  check(nextEntries.length===50+addedSupport,'NEW_PATH_COUNT');
   check(gzipSync(next).length<3*1024*1024,'BUNDLE_SIZE');
   return {source:next,paths:nextEntries.map(x=>x.path),oldPaths:entries.map(x=>x.path)};
 }
@@ -154,6 +168,7 @@ async function main(){
     if(p!=='lhs-eduverse-workspace.js')oldFiles.set(p,show(predecessor,p));
     newFiles.set(p,show(candidate,p));
   }
+  for(const p of qaSupportPaths)newFiles.set(p,show(candidate,p));
   const api=async(path,init={})=>{
     const r=await fetch('https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID+'/workers'+path,
       {...init,headers:{...init.headers,Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN}});
@@ -207,7 +222,7 @@ async function main(){
   }
   const before=await controls();
   if(mode==='preflight'){
-    console.log(JSON.stringify({stage:'preflight-pass',paths:50,rollback:previous,candidate}));return;
+    console.log(JSON.stringify({stage:'preflight-pass',paths:bundle.paths.length,rollback:previous,candidate}));return;
   }
   const meta={main_module:'stage-s1-entry.js',keep_assets:true,compatibility_date:rt.date,
     compatibility_flags:rt.flags,...(rt.placement?{placement:rt.placement}:{}),
@@ -233,7 +248,7 @@ async function main(){
     const current=await active();
     check(current.versions?.length===1&&current.versions[0].version_id===id&&current.versions[0].percentage===100,'DEPLOY_VERIFY');
     check(ordered(before)===ordered(await controls()),'CONTROL_CHANGED');
-    console.log(JSON.stringify({stage:'smoke-pass',version:id,paths:50}));
+    console.log(JSON.stringify({stage:'smoke-pass',version:id,paths:bundle.paths.length}));
   }catch{
     const current=await active();
     if(current.versions?.length===1&&current.versions[0].version_id===id&&current.versions[0].percentage===100){
