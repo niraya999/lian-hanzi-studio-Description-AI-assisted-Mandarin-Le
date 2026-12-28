@@ -6,7 +6,7 @@ import {assetEntries} from './lhs-staging-release.mjs';
 
 const worker='lhs-r6-staging';
 const origin='https://lhs-r6-staging.mrtnhasen.workers.dev';
-export const candidate='8708dc2f6f049fac3bec94210c8c05a7599e9f6d';
+export const candidate='9d9cede65ab6722f9709d63a0494a098323bb835';
 export const predecessor='2d6a9c7ebef89eb368ae9bfa77521f56941058f2';
 export const base='1f42820a8135fd8319dd1429f537a439c46fb0a5';
 export const runtimePaths=['index.html','lhs-eduverse-workspace.js',
@@ -17,7 +17,7 @@ export const qaSupportPaths=['living-book-engine/epub-download-bootstrap.mjs',
 const nonRuntime=['.github/workflows/living-book-engine-preview.yml',
   'living-book-engine/tests/epub-eduverse-navigation-browser.mjs',
   'living-book-engine/tests/epub-toolbar-browser.mjs','scripts/music-tab-browser-smoke.cjs',
-  'member-session/worker.test.mjs','tests/sw-cache-privacy.test.mjs'];
+  'member-session/worker.test.mjs','tests/sw-cache-privacy.test.mjs','tests/sw-pwa-browser.mjs'];
 const check=(ok,code)=>{if(!ok)throw Error(code);};
 export const sha=b=>createHash('sha256').update(b).digest('hex');
 const ordered=x=>JSON.stringify(x,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)
