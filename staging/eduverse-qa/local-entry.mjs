@@ -12,4 +12,6 @@ const legacy={async fetch(req,env){
   const data=await response.json();
   return Response.json({...data,email:data.authenticated===true?env.PILOT_EMAIL:null});
 }};
-export default createStagingEduverse(legacy,{allowLocalTest:true});
+export default {fetch(req,env,ctx){
+  return createStagingEduverse(legacy,{allowLocalTest:true,ui:JSON.parse(env.QA_UI)}).fetch(req,env,ctx);
+}};
