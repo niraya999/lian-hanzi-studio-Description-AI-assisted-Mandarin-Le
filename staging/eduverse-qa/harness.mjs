@@ -12,9 +12,15 @@ export const candidate='9d9cede65ab6722f9709d63a0494a098323bb835';
 export const testCookie='a'.repeat(64);
 const show=p=>execFileSync('git',['show',candidate+':'+p],{cwd:root,maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
 const cache=new Map(),types={html:'text/html',js:'text/javascript',mjs:'text/javascript',css:'text/css',svg:'image/svg+xml'};
+// Permit binary/data assets only when explicitly listed by the pinned public SW.
+const appList=show('sw.js').toString('utf8').match(/const APP_URLS=\[([\s\S]*?)\];/)?.[1];
+if(!appList)throw Error('SW_PUBLIC_LIST');
+const publicPaths=new Set([...appList.matchAll(/'([^']+)'/g)].map(m=>new URL(m[1],'http://localhost/').pathname));
+Object.assign(types,{json:'application/json',webp:'image/webp',png:'image/png',jpg:'image/jpeg',
+  jpeg:'image/jpeg',txt:'text/plain',tsv:'text/tab-separated-values',webmanifest:'application/manifest+json',woff2:'font/woff2'});
 const owner='martin@installindonesia.org';
 export async function startHarness(){
-  let mf,origin;const observations=[];
+  let mf,origin;const observations=[],publicFailures=[];
   const server=createServer(async(req,res)=>{
     try{
       const u=new URL(req.url,origin);
@@ -39,14 +45,15 @@ export async function startHarness(){
             {pageId:'qa-page',illustration:'dusk-path',text:{en:'Synthetic text',id:'Teks sintetis','zh-Hant':'測試'}}]}]}));return;
       }
       let p=u.pathname==='/'?'index.html':u.pathname.endsWith('/')?u.pathname.slice(1)+'index.html':u.pathname.slice(1);
-      if(!/^[A-Za-z0-9_./-]+\.(?:html|js|mjs|css|svg)$/.test(p)||p.split('/').includes('..')){
+      if(!/^[A-Za-z0-9_./-]+\.[A-Za-z0-9]+$/.test(p)||p.split('/').includes('..')||
+        (!publicPaths.has(u.pathname)&&!/\.(?:html|js|mjs|css|svg)$/.test(p))){
         res.writeHead(404).end();return;
       }
       // Serve only tracked candidate UI files, never arbitrary local files or data exports.
       if(!cache.has(p)){try{cache.set(p,show(p));}catch{cache.set(p,null);}}
-      const bytes=cache.get(p);if(!bytes){res.writeHead(404).end();return;}
+      const bytes=cache.get(p);if(!bytes){if(publicPaths.has(u.pathname))publicFailures.push(u.pathname);res.writeHead(404).end();return;}
       res.writeHead(200,{'Content-Type':types[p.split('.').at(-1)]||'application/octet-stream',
-        'Cache-Control':'no-store'});res.end(bytes);
+        'Cache-Control':publicPaths.has(u.pathname)?'public, max-age=60':'no-store'});res.end(bytes);
     }catch{res.writeHead(500).end();}
   });
   await new Promise((ok,err)=>server.once('error',err).listen(0,'127.0.0.1',ok));
@@ -76,6 +83,6 @@ export async function startHarness(){
     await sessions.prepare('INSERT INTO pilot_identities(email,subject) VALUES(?,?)').bind(owner,'1234567890').run();
     await sessions.prepare('INSERT INTO sessions(digest,subject,expires) VALUES(?,?,?)')
       .bind(digest,'1234567890',Math.floor(Date.now()/1000)+3600).run();
-    return {origin,db,observations,close:async()=>{await mf.dispose();await new Promise(ok=>server.close(ok));}};
+    return {origin,db,observations,publicFailures,close:async()=>{await mf.dispose();await new Promise(ok=>server.close(ok));}};
   }catch(e){await mf?.dispose();server.close();throw e;}
 }
