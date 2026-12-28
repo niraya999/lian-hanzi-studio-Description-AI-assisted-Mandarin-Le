@@ -13,7 +13,7 @@ function fixture(real=false){
   for(const p of runtimePaths){
     if(p!=='lhs-eduverse-workspace.js')old.set(p,real?git(predecessor,p):Buffer.from('old '+p));
     next.set(p,real?git(candidate,p):Buffer.from(p==='index.html'
-      ?'<html><iframe src="./living-book-engine/?embedded=1"></iframe><script src="./living-book-engine/epub-download-bootstrap.mjs"></script><script src="./member-session-ui.js"></script><script src="./bcs/deity-gallery.js?v=4"></script><script src="./lhs-eduverse-workspace.js"></script></html>'
+      ?'<html><iframe src="./living-book-engine/?embedded=1"></iframe><script src="./living-book-engine/epub-download-bootstrap.mjs?v=download-3"></script><script src="./member-session-ui.js"></script><script src="./bcs/deity-gallery.js?v=4"></script><script src="./lhs-eduverse-workspace.js"></script></html>'
       :p==='living-book-engine/index.html'?'<html><a href="../">Back</a></html>':'new '+p));
   }
   for(const p of qaSupportPaths)next.set(p,real?git(candidate,p):Buffer.from('support '+p));
@@ -33,12 +33,12 @@ test('isolated aliases replace only reviewed QA entries and add isolated scripts
   for(const [p,v] of Object.entries(f.map))if(!changed.has(p))assert.equal(entries.get(p),v);
   assert.equal(entries.get('/living-book-engine/fixture/epub-reader.mjs'),f.next.get('living-book-engine/epub-reader.mjs').toString('base64'));
   const shell=Buffer.from(entries.get('/fixture-shell.html'),'base64').toString();
-  assert.ok(shell.includes('./living-book-engine/fixture/?embedded=1'));
+  assert.ok(shell.includes('./living-book-engine/?embedded=1'));
   for(const p of ['member-session-ui.js','lhs-eduverse-workspace.js','sw.js','bcs/deity-gallery.js'])
     assert.equal(entries.get('/fixture/'+p),f.next.get(p).toString('base64'));
   assert.ok(shell.includes(ns+'/fixture/member-session-ui.js'));
   assert.ok(shell.includes(ns+'/fixture/lhs-eduverse-workspace.js'));
-  assert.ok(shell.includes(ns+'/living-book-engine/fixture/epub-download-bootstrap.mjs'));
+  assert.ok(shell.includes('./living-book-engine/epub-download-bootstrap.mjs?v=download-3'));
   for(const p of qaSupportPaths)
     assert.equal(entries.get('/living-book-engine/fixture/'+p.split('/').at(-1)),f.next.get(p).toString('base64'));
   assert.ok(Buffer.from(entries.get('/living-book-engine/fixture/index.html'),'base64').toString().includes('href="'+ns+'/fixture-shell.html?'));
@@ -115,6 +115,53 @@ test('retained staging bundle preserves all unrelated assets',
   assert.ok(['/index.html','/sw.js','/member-session-ui.js','/living-book-engine/epub-reader.mjs','/living-book-engine/index.html']
     .every(p=>before.get(p)===after.get(p)),'root assets changed');
   assert.throws(()=>buildOverlay(source,old,next,'0'.repeat(64),namespace),/BASELINE_HASH/);
+});
+
+// Exercise the actual retained Worker, including its shell transform and
+// member-session guard. No network, credentials or private paths are emitted.
+test('retained Worker serves the transformed shell only to the authorized fixture',
+  {skip:!process.env.LHS_RETAINED_WORKER_MODULE},async()=>{
+  const {readFileSync,mkdtempSync,writeFileSync,rmSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {pathToFileURL}=await import('node:url');
+  const source=readFileSync(process.env.LHS_RETAINED_WORKER_MODULE);
+  const expected=process.env.LHS_RETAINED_WORKER_SHA256;
+  assert.ok(/^[a-f0-9]{64}$/.test(expected??'')&&sha(source)===expected,'retained hash');
+  const namespace=source.toString('utf8').match(/"\/(?:__edlqa_[a-f0-9]{32})"/)?.[0]?.slice(1,-1);
+  assert.ok(namespace,'namespace binding absent');
+  const show=(ref,p)=>execFileSync('git',['show',ref+':'+p],{maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
+  const old=new Map(runtimePaths.filter(p=>p!=='lhs-eduverse-workspace.js').map(p=>[p,show(predecessor,p)]));
+  const next=new Map([...runtimePaths,...qaSupportPaths].map(p=>[p,show(candidate,p)]));
+  const out=buildOverlay(source,old,next,expected,namespace);
+  const dir=mkdtempSync(join(tmpdir(),'lhs-shell-guard-'));
+  try{
+    const file=join(dir,'worker.mjs');writeFileSync(file,out.source);
+    const {default:worker}=await import(pathToFileURL(file).href);
+    const origin='https://lhs-r6-staging.mrtnhasen.workers.dev';
+    const owner='martin@installindonesia.org', cookie='__Host-lhs-member='+'a'.repeat(64);
+    const env={STAGING_ONLY:'1',MEMBER_ORIGIN:origin,PILOT_ENABLED:'1',
+      PILOT_HOSTED_DOMAIN:'installindonesia.org',STAGING_TEST_EMAILS:owner,
+      GOOGLE_CLIENT_ID:'fixture.apps.googleusercontent.com',
+      MEMBER_SESSIONS:{prepare(){return {bind(){return {async first(){return {expires:Math.floor(Date.now()/1000)+3600,email:owner};}};}};}}};
+    const request=(headers={},path=namespace+'/download-qa.html')=>new Request(origin+path,{headers});
+    assert.equal((await worker.fetch(request(),env,{})).status,404);
+    const response=await worker.fetch(request({Cookie:cookie}),env,{});
+    assert.equal(response.status,200,'authorized shell');
+    assert.match(response.headers.get('cache-control'),/no-store/);
+    const html=await response.text();
+    assert.ok(html.includes(namespace+'/living-book-engine/s1-qa/?embedded=1'),'reader route');
+    assert.ok(!html.includes("navigator.serviceWorker.register('./sw.js'"),'QA SW disabled');
+    assert.equal((await worker.fetch(request({Cookie:cookie},namespace+'/unknown'),env,{})).status,404);
+    const denied={...env,STAGING_TEST_EMAILS:'other@example.invalid'};
+    assert.equal((await worker.fetch(request({Cookie:cookie}),denied,{})).status,404);
+    // The retained staging module has no Eduverse teacher handler or D1 binding.
+    // Do not mistake a connected Drive UI for an available dashboard backend.
+    const moduleText=source.toString('utf8');
+    assert.ok(!moduleText.includes('/api/eduverse-d1/teacher')&&!moduleText.includes('EDUVERSE_DB'),
+      'unexpected Eduverse backend in pinned staging module');
+    assert.ok(!env.EDUVERSE_DB,'no production database in the fixture');
+  }finally{rmSync(dir,{recursive:true,force:true});}
 });
 test('missing credentials and disabled deploy fail before network',()=>{
   const script=fileURLToPath(new URL('./lhs-navigation-staging.mjs',import.meta.url));
