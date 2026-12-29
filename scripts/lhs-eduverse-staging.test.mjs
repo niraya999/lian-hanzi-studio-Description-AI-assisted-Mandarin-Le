@@ -4,12 +4,13 @@ import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {sha,buildOverlay,runtimePaths,qaSupportPaths} from './lhs-navigation-staging.mjs';
 import {assetEntries} from './lhs-staging-release.mjs';
-import {pins,correctRetainedShell,packageCandidate,runGuarded,validateD1Config} from './lhs-eduverse-staging.mjs';
+import {pins,readyRevision,waitForCandidate,correctRetainedShell,packageCandidate,runGuarded,validateD1Config} from './lhs-eduverse-staging.mjs';
 
 const db='11111111-1111-4111-8111-111111111111',member='22222222-2222-4222-8222-222222222222';
 const uploaded='33333333-3333-4333-8333-333333333333',deployment='44444444-4444-4444-8444-444444444444';
 const activeDeployment='55555555-5555-4555-8555-555555555555',rollbackDeployment='66666666-6666-4666-8666-666666666666';
 const ns='/__edlqa_'+'0'.repeat(32),source=Buffer.from('fixture retained source');
+const baselineUi=execFileSync('git',['show',pins.candidate+':eduverse/index.html']);
 const env={RELEASE_MODE:'preflight',STAGING_DEPLOY_ENABLED:'false',CLOUDFLARE_API_TOKEN:'cfat_fixture',
   STAGING_EDUVERSE_ACTIVE_DEPLOYMENT:activeDeployment,
   CF_ACCOUNT_ID:'a'.repeat(32),STAGING_QA_NAMESPACE:ns,STAGING_OWNER_EMAIL:'martin@installindonesia.org',
@@ -25,7 +26,7 @@ const columns={qa_store_identity:['singleton','identity'],students:['student_id'
   checkpoints:['student_id','checkpoint_id','study_grade','subject','progress_json','saved_at'],
   eduverse_reference:['key','value_json']};
 function fixture(fault={}){
-  let active=pins.version,latest=pins.latest,dep=activeDeployment,parts=null,post=false;
+  let active=pins.version,latest=pins.latest,dep=activeDeployment,parts=null,post=false,stale=fault.stale??0;
   const calls=[],bs=[{name:'ASSETS',type:'assets'},{name:'GOOGLE_CLIENT_ID',type:'plain_text',text:'fixture'},
     {name:'LIMIT_SALT',type:'secret_text'},{name:'MEMBER_ORIGIN',type:'plain_text',text:'https://lhs-r6-staging.mrtnhasen.workers.dev'},
     {name:'MEMBER_SESSIONS',type:'d1',database_id:member},{name:'PILOT_ENABLED',type:'plain_text',text:'1'},
@@ -37,7 +38,12 @@ function fixture(fault={}){
     const u=new URL(url),method=init.method??'GET';calls.push({path:u.pathname,method});
     if(u.hostname!=='api.cloudflare.com'){
       if(u.pathname.startsWith(ns+'/'))return new Response(null,{status:fault.guard?200:404});
-      if(u.pathname.startsWith('/eduverse/'))return new Response(null,{status:fault.public?200:401});
+      if(u.pathname.startsWith('/eduverse/')){
+        if(!post||u.search&&stale-->0)return new Response(baselineUi);
+        if(u.search)return new Response(null,{status:fault.public?200:401,
+          headers:{'X-LHS-QA-Revision':readyRevision}});
+        return new Response(null,{status:fault.public?200:401});
+      }
       if(fault.status&&post&&u.pathname==='/health')return new Response(null,{status:503});
       return new Response(fault.control&&post?'changed':'root');
     }
@@ -70,7 +76,7 @@ function fixture(fault={}){
   };
   return {calls,transport};
 }
-const run=(e,f)=>runGuarded(e,f.transport,{prepare,sourceHash:sha(source)});
+const run=(e,f)=>runGuarded(e,f.transport,{prepare,sourceHash:sha(source),readinessOptions:{sleep:async()=>{}}});
 test('preflight is read-only and exact pins fail closed',async()=>{
   const f=fixture();const r=await run(env,f);assert.equal(r.stage,'preflight-pass');
   assert.ok(f.calls.every(c=>c.method==='GET'&&!c.path.includes('/d1/')));
@@ -109,6 +115,34 @@ test('simulated single upload, strict inheritance, deploy and rollback on failed
   assert.equal(ok.calls.filter(c=>c.path==='upload').length,1);
   const bad=fixture({public:true});await assert.rejects(run(e,bad),/SMOKE_FAILED_RECONCILE/);
   assert.equal(bad.calls.filter(c=>c.path.endsWith('/deployments')&&c.method==='POST').length,2);
+});
+
+test('readiness accepts only exact stale bytes followed by the stamped denial',async t=>{
+  const response=(status,body='',marker)=>new Response(body,{status,
+    headers:marker===undefined?{}:{'X-LHS-QA-Revision':marker}});
+  const runReady=async responses=>{
+    let calls=0,waits=0;
+    const promise=waitForCandidate(async()=>{calls++;return responses.shift()??response(200,baselineUi);},
+      uploaded,sha(baselineUi),{attempts:3,sleep:async()=>{waits++;}});
+    return {promise,counts:()=>({calls,waits})};
+  };
+  const ok=await runReady([response(200,baselineUi),response(200,baselineUi),response(401,'',readyRevision)]);
+  await ok.promise;assert.deepEqual(ok.counts(),{calls:3,waits:2});
+  for(const [responses,reason] of [
+    [[response(200,'unexpected')],'READINESS_UNVERIFIED'],
+    [[response(401,'','wrong')],'READINESS_REVISION'],
+    [[response(200,'',readyRevision)],'ANONYMOUS_DASHBOARD'],
+    [[response(403,'',readyRevision)],'READINESS_DENIAL'],
+    [[response(404,'',readyRevision)],'READINESS_DENIAL'],
+    [[response(401)],'READINESS_UNVERIFIED']
+  ]){
+    const bad=await runReady(responses);await assert.rejects(bad.promise,new RegExp(reason));
+    assert.deepEqual(bad.counts(),{calls:1,waits:0});
+  }
+  const timeout=await runReady([]);await assert.rejects(timeout.promise,/READINESS_TIMEOUT/);
+  assert.deepEqual(timeout.counts(),{calls:3,waits:2});
+  const f=fixture({stale:2});
+  assert.equal((await run({...env,RELEASE_MODE:'deploy',STAGING_DEPLOY_ENABLED:'true'},f)).stage,'smoke-pass');
 });
 test('smoke failures identify the guard without exposing private data and roll back once',async t=>{
   const e={...env,RELEASE_MODE:'deploy',STAGING_DEPLOY_ENABLED:'true'};
