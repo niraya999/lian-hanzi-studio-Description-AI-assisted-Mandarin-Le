@@ -1,0 +1,22 @@
+name: LHS Eduverse staging workflow checks
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/lhs-eduverse-staging*.yml'
+      - 'scripts/lhs-eduverse-staging*.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Fetch pinned test data
+        run: git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 90bf93d3cb1e490b00ad1d284b8dc96bbb25a355 9d9cede65ab6722f9709d63a0494a098323bb835 2d6a9c7ebef89eb368ae9bfa77521f56941058f2
+      - run: node --test scripts/lhs-eduverse-staging.test.mjs scripts/lhs-navigation-staging.test.mjs
