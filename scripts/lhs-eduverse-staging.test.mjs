@@ -143,6 +143,9 @@ test('readiness accepts only exact stale bytes followed by the stamped denial',a
   assert.deepEqual(timeout.counts(),{calls:3,waits:2});
   const f=fixture({stale:2});
   assert.equal((await run({...env,RELEASE_MODE:'deploy',STAGING_DEPLOY_ENABLED:'true'},f)).stage,'smoke-pass');
+  const timedOut=fixture({stale:100});
+  await assert.rejects(run({...env,RELEASE_MODE:'deploy',STAGING_DEPLOY_ENABLED:'true'},timedOut),/SMOKE_FAILED_RECONCILE/);
+  assert.equal(timedOut.calls.filter(c=>c.path.endsWith('/deployments')&&c.method==='POST').length,2);
 });
 test('smoke failures identify the guard without exposing private data and roll back once',async t=>{
   const e={...env,RELEASE_MODE:'deploy',STAGING_DEPLOY_ENABLED:'true'};
