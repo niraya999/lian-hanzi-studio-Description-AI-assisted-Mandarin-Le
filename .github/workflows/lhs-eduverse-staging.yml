@@ -1,0 +1,44 @@
+name: LHS Eduverse isolated staging
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Read-only preflight or one guarded staging deployment
+        type: choice
+        options: [preflight, deploy]
+        default: preflight
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: lhs-r6-staging-deploy
+  cancel-in-progress: false
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    environment: lhs-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Fetch pinned candidate as data only
+        run: |
+          git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 90bf93d3cb1e490b00ad1d284b8dc96bbb25a355 9d9cede65ab6722f9709d63a0494a098323bb835
+      - name: Verify or deploy isolated staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          STAGING_QA_NAMESPACE: ${{ secrets.STAGING_QA_NAMESPACE }}
+          STAGING_OWNER_EMAIL: ${{ vars.STAGING_OWNER_EMAIL }}
+          STAGING_DEPLOY_ENABLED: ${{ vars.STAGING_DEPLOY_ENABLED }}
+          STAGING_EDUVERSE_DB_ID: ${{ vars.STAGING_EDUVERSE_DB_ID }}
+          STAGING_EDUVERSE_DB_NAME: ${{ vars.STAGING_EDUVERSE_DB_NAME }}
+          STAGING_PRODUCTION_D1_ID_SHA256: ${{ vars.STAGING_PRODUCTION_D1_ID_SHA256 }}
+          STAGING_MEMBER_D1_ID_SHA256: ${{ vars.STAGING_MEMBER_D1_ID_SHA256 }}
+          RELEASE_MODE: ${{ inputs.mode }}
+        run: node scripts/lhs-eduverse-staging.mjs

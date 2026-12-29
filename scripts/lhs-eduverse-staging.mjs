@@ -1,0 +1,247 @@
+import {execFileSync} from 'node:child_process';
+import {gzipSync} from 'node:zlib';
+import {pathToFileURL} from 'node:url';
+import {sha} from './lhs-navigation-staging.mjs';
+import {assetEntries} from './lhs-staging-release.mjs';
+
+// Trusted workflow code. Candidate files are read as bytes, never imported or run.
+export const pins=Object.freeze({
+  candidate:'90bf93d3cb1e490b00ad1d284b8dc96bbb25a355',
+  version:'ff587c75-3d5a-4ca0-8635-0ad5a5d7644e',
+  deployment:'06a6b591-8c7c-4d41-a62d-6a1b746f7607',
+  source:'c3b478e5fe8112ce7f067d165d26e3af7f3da130ea0fce341e57f41ad3eb2d68'
+});
+const worker='lhs-r6-staging',origin='https://lhs-r6-staging.mrtnhasen.workers.dev';
+const check=(ok,code)=>{if(!ok)throw Error(code);};
+const once=(s,a,b)=>{check(s.split(a).length===2,'MARKER');return s.replace(a,()=>b);};
+const ordered=x=>JSON.stringify(x,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)
+  ?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
+const git=(...args)=>execFileSync('git',args,{maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
+const show=(r,p)=>git('show',r+':'+p);
+const uiHashes={
+  'index.html':'42b236bb919e20271d68b7c7f0883aea1c36519737a28693f524d8cb94a7ee6c',
+  'app.mjs':'824e3b629d6f552cef7903b187c19cab634dcd135be36a1fd5766a933a8387c6',
+  'dashboard.css':'08a91449751e94be0af22b61ab1a7d898e63327c70fe7b8c4bd0fd54a5fcab8b'};
+const wrapperHash='cd92a8062dd392c68b63bbf4a05e6d05984901081e552636a53690fa078858bc';
+const dashboardHash='23fc6ecfbe96ce4e55c7ce89b0330f196b74140f35c8aed846335e06c410ee4f';
+const expected=['ASSETS:assets','GOOGLE_CLIENT_ID:plain_text','LIMIT_SALT:secret_text',
+  'MEMBER_ORIGIN:plain_text','MEMBER_SESSIONS:d1','PILOT_ENABLED:plain_text',
+  'PILOT_HOSTED_DOMAIN:plain_text','STAGING_ONLY:plain_text','STAGING_TEST_EMAILS:plain_text'].sort();
+const bindings=v=>v.bindings??v.resources?.bindings;
+const config=v=>v.assets?.config??v.resources?.assets?.config;
+const runtime=v=>{const r=v.resources?.script_runtime??v.script_runtime??{};return {
+  date:v.compatibility_date??r.compatibility_date,flags:v.compatibility_flags??r.compatibility_flags??[],
+  usage:r.usage_model??v.usage_model,placement:v.placement??r.placement??v.resources?.placement,
+  cache:v.cache_options??r.cache_options,limits:v.limits??r.limits,
+  containers:v.containers??v.resources?.containers??[],exports:v.exports??r.exports};};
+const view=b=>b.map(x=>({name:x.name,type:x.type,...(x.type==='plain_text'?{text:x.text}:{}),
+  ...(x.type==='d1'?{id:x.database_id??x.id}:{})})).sort((a,b)=>a.name.localeCompare(b.name));
+const list=x=>Array.isArray(x)?x:x?.deployments??x?.versions??[];
+const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
+
+export function packageCandidate(source,ns,read=show){
+  check(sha(source)===pins.source,'CURRENT_SOURCE_HASH');
+  check(/^\/__edlqa_[a-f0-9]{32}$/.test(ns??''),'QA_NAMESPACE');
+  const wrapperBytes=read(pins.candidate,'staging/eduverse-qa/worker.mjs');
+  check(sha(wrapperBytes)===wrapperHash,'WRAPPER_HASH');
+  const dashboard=read(pins.candidate,'member-session/eduverse-dashboard-worker.mjs');
+  check(sha(dashboard)===dashboardHash,'DASHBOARD_HASH');
+  const reader=read('9d9cede65ab6722f9709d63a0494a098323bb835','living-book-engine/epub-reader.mjs');
+  const corrected=correctRetainedShell(source,sha(reader),ns);
+  const ui={};for(const [p,h] of Object.entries(uiHashes)){
+    const b=read(pins.candidate,'eduverse/'+p);check(sha(b)===h,'UI_HASH');ui[p]=b.toString('utf8');
+  }
+  const wrapper=once(wrapperBytes.toString('utf8'),
+    "import dashboard from '../../member-session/eduverse-dashboard-worker.mjs';","import dashboard from './eduverse-dashboard.js';");
+  const modules=new Map([
+    ['qa-entry.js',Buffer.from("import legacy from './stage-s1-entry.js';\nimport {createStagingEduverse} from './qa-eduverse.js';\nimport ui from './qa-ui.js';\nexport default createStagingEduverse(legacy,{ui});\n")],
+    ['qa-ui.js',Buffer.from('export default '+JSON.stringify(ui)+';\n')],
+    ['stage-s1-entry.js',corrected.source],['qa-eduverse.js',Buffer.from(wrapper)],['eduverse-dashboard.js',dashboard]
+  ]);
+  check(gzipSync(Buffer.concat([...modules.values()])).length<3*1024*1024,'BUNDLE_SIZE');
+  return {modules,paths:corrected.paths};
+}
+
+export function correctRetainedShell(source,readerHash,ns){
+  check(sha(source)===pins.source,'CURRENT_SOURCE_HASH');
+  check(/^\/__edlqa_[a-f0-9]{32}$/.test(ns??''),'QA_NAMESPACE');
+  const text=source.toString('utf8');
+  const entries=assetEntries(source,readerHash);
+  const labels=entries.filter(x=>/^\/living-book-engine\/[A-Za-z0-9_-]+\/epub-reader\.mjs$/.test(x.path));
+  check(entries.length===51&&labels.length===1,'CURRENT_LAYOUT');
+  const label=labels[0].path.split('/')[2];
+  const shell=entries.filter(x=>{
+    const h=Buffer.from(x.value,'base64').toString('utf8');
+    return h.includes('./living-book-engine/'+label+'/?embedded=1')&&
+      h.includes(ns+'/living-book-engine/'+label+'/epub-download-bootstrap.mjs');
+  });
+  check(shell.length===1,'CURRENT_SHELL');
+  let html=Buffer.from(shell[0].value,'base64').toString('utf8');
+  html=once(html,'./living-book-engine/'+label+'/?embedded=1','./living-book-engine/?embedded=1');
+  html=once(html,ns+'/living-book-engine/'+label+'/epub-download-bootstrap.mjs','./living-book-engine/epub-download-bootstrap.mjs');
+  check(shell[0].path==='/download-qa.html','CURRENT_SHELL_PATH');
+  const corrected=Buffer.from(once(text,JSON.stringify(shell[0].value),JSON.stringify(Buffer.from(html).toString('base64'))));
+  const after=assetEntries(corrected,readerHash);
+  check(after.length===entries.length&&after.every(x=>x.path===shell[0].path||
+    entries.find(y=>y.path===x.path)?.value===x.value),'ASSET_PARITY');
+  return {source:corrected,paths:after.map(x=>x.path)};
+}
+
+// Only fixed read-only SQL is sent to D1. The production ID fingerprint must
+// be independently verified and pinned in the protected environment beforehand.
+export function validateD1Config(e){
+  const id=e.STAGING_EDUVERSE_DB_ID,name=e.STAGING_EDUVERSE_DB_NAME;
+  check(uuid(id)&&/^[a-f0-9]{64}$/.test(e.STAGING_PRODUCTION_D1_ID_SHA256??'')&&
+    sha(Buffer.from(id))!==e.STAGING_PRODUCTION_D1_ID_SHA256,'D1_ID');
+  check(/^lhs-eduverse-(?:qa|staging)(?:-[a-z0-9-]+)?$/.test(name??''),'D1_NAME');
+  return {id,name};
+}
+const schema={qa_store_identity:['singleton','identity'],students:['student_id','current_grade','display_name'],
+  checkpoints:['student_id','checkpoint_id','study_grade','subject','progress_json','saved_at'],
+  eduverse_reference:['key','value_json']};
+export async function verifyD1(e,api,memberId){
+  const {id,name}=validateD1Config(e);
+  check(id!==memberId,'D1_SESSION_COLLISION');
+  const meta=await api('/d1/database/'+id);
+  check((meta?.uuid??meta?.id)===id&&meta.name===name,'D1_METADATA');
+  const query=async sql=>{
+    const result=await api('/d1/database/'+id+'/query',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({sql})});
+    check(Array.isArray(result)&&result.length===1&&result[0].success===true&&
+      Array.isArray(result[0].results)&&result[0].meta?.rows_written===0&&
+      result[0].meta?.changed_db!==true,'D1_READ');
+    return result[0].results;
+  };
+  const marker=await query('SELECT identity FROM qa_store_identity WHERE singleton=1');
+  check(marker.length===1&&marker[0].identity==='lhs-eduverse-qa-v1','D1_MARKER');
+  for(const [table,columns] of Object.entries(schema)){
+    const info=await query('PRAGMA table_info('+table+')');
+    check(columns.every(c=>info.some(r=>r.name===c)),'D1_SCHEMA');
+  }
+  // Aggregate only. No student values are returned or logged.
+  const roster=await query("SELECT COUNT(*) AS total, SUM(CASE WHEN student_id IN ('QA-SYNTH-A','QA-SYNTH-B') THEN 1 ELSE 0 END) AS synthetic FROM students");
+  check(roster.length===1&&roster[0].total===2&&roster[0].synthetic===2,'D1_ROSTER');
+  const checkpoints=await query("SELECT COUNT(*) AS total, SUM(CASE WHEN student_id='QA-SYNTH-A' AND checkpoint_id='QA-CHECKPOINT-1' THEN 1 ELSE 0 END) AS synthetic FROM checkpoints");
+  const references=await query("SELECT COUNT(*) AS total, SUM(CASE WHEN key='dashboard-v1' THEN 1 ELSE 0 END) AS synthetic FROM eduverse_reference");
+  check(checkpoints.length===1&&checkpoints[0].total===1&&checkpoints[0].synthetic===1&&
+    references.length===1&&references[0].total===1&&references[0].synthetic===1,'D1_FIXTURES');
+  return id;
+}
+
+export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourceHash=pins.source}={}){
+  const mode=e.RELEASE_MODE??'preflight';
+  check(['preflight','deploy'].includes(mode),'MODE');
+  check(mode==='deploy'?e.STAGING_DEPLOY_ENABLED==='true':e.STAGING_DEPLOY_ENABLED==='false','DEPLOY_FLAG');
+  check(/^cfat_/.test(e.CLOUDFLARE_API_TOKEN??'')&&/^[a-f0-9]{32}$/.test(e.CF_ACCOUNT_ID??''),'AUTH_CONFIG');
+  check(/^\/__edlqa_[a-f0-9]{32}$/.test(e.STAGING_QA_NAMESPACE??'')&&
+    e.STAGING_OWNER_EMAIL==='martin@installindonesia.org','STAGING_CONFIG');
+  validateD1Config(e);
+  const api=async(path,init={})=>{
+    const res=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID+path,
+      {...init,headers:{...init.headers,Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN}});
+    const body=await res.json().catch(()=>null);
+    check(res.ok&&body?.success,'API_'+res.status);return body.result;
+  };
+  const wp='/workers',sp=wp+'/scripts/'+worker;
+  // The version API and deployment API use different legacy path prefixes.
+  const active=async()=>list(await api(sp+'/deployments'))[0];
+  const latest=async()=>list(await api(wp+'/workers/'+worker+'/versions'))[0];
+  const version=async id=>api(wp+'/workers/'+worker+'/versions/'+id+'?include=modules');
+  const deploy=async id=>api(sp+'/deployments',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({strategy:'percentage',versions:[{version_id:id,percentage:100}]})});
+  const assertActive=(d,id,versionId)=>check(d?.id===id&&d.versions?.length===1&&
+    d.versions[0].version_id===versionId&&d.versions[0].percentage===100,'ACTIVE_DRIFT');
+  const initial=await active();assertActive(initial,pins.deployment,pins.version);
+  check((await latest())?.id===pins.version,'LATEST_DRIFT');
+  const v=await version(pins.version);
+  check(v.id===pins.version&&v.modules?.length===1,'VERSION_SHAPE');
+  const source=Buffer.from(v.modules[0].content_base64,'base64');
+  check(sha(source)===sourceHash,'CURRENT_SOURCE_HASH');
+  const bs=bindings(v),cfg=config(v),rt=runtime(v);
+  check(Array.isArray(bs)&&ordered(bs.map(b=>b.name+':'+b.type).sort())===ordered(expected),'BINDINGS');
+  const val=n=>bs.find(b=>b.name===n)?.text;
+  check(val('STAGING_ONLY')==='1'&&val('PILOT_ENABLED')==='1'&&val('MEMBER_ORIGIN')===origin&&
+    String(val('STAGING_TEST_EMAILS')).toLowerCase().split(/[\s,;]+/).includes(e.STAGING_OWNER_EMAIL),'STAGING_ONLY');
+  check(cfg?.base_path==='/'&&cfg?.html_handling==='auto-trailing-slash'&&cfg?.not_found_handling==='none'&&
+    cfg?.run_worker_first===true,'ASSETS_CONFIG');
+  check(/^\d{4}-\d{2}-\d{2}$/.test(rt.date??'')&&(!rt.usage||rt.usage==='standard')&&
+    (!rt.limits||Object.keys(rt.limits).length===0)&&rt.containers.length===0&&
+    (!rt.exports||Object.keys(rt.exports).every(k=>k==='default')),'RUNTIME');
+  const member=bs.find(b=>b.name==='MEMBER_SESSIONS');
+  const memberId=member?.database_id??member?.id;
+  check(uuid(memberId)&&/^[a-f0-9]{64}$/.test(e.STAGING_MEMBER_D1_ID_SHA256??'')&&
+    sha(Buffer.from(memberId))===e.STAGING_MEMBER_D1_ID_SHA256,'MEMBER_D1');
+  const db=await verifyD1(e,api,member.database_id??member.id);
+  const bundle=prepare(source,e.STAGING_QA_NAMESPACE);
+  check(bundle.modules instanceof Map&&ordered([...bundle.modules.keys()].sort())===ordered(
+    ['qa-entry.js','qa-ui.js','stage-s1-entry.js','qa-eduverse.js','eduverse-dashboard.js'].sort()),'MODULES');
+  check(bundle.paths.length>=51&&bundle.paths.length<=55&&new Set(bundle.paths).size===bundle.paths.length&&
+    bundle.paths.every(p=>/^\/[A-Za-z0-9_./-]+$/.test(p)&&!p.includes('..')&&!p.includes('//')),'ASSET_PATHS');
+  async function controls(post=false){
+    const hashes={};
+    for(const p of ['/','/health','/writing/writing.css','/icon.svg','/sw.js']){
+      const r=await fetcher(origin+p,{redirect:'manual',cache:'no-store'});
+      check(r.status===200,'CONTROL');hashes[p]=sha(Buffer.from(await r.arrayBuffer()));
+    }
+    for(const p of bundle.paths){
+      const r=await fetcher(origin+e.STAGING_QA_NAMESPACE+p,{redirect:'manual',cache:'no-store'});
+      check(r.status===404,'ANONYMOUS_GATE');
+    }
+    if(post)for(const p of ['/eduverse/','/eduverse/app.mjs','/eduverse/dashboard.css']){
+      const r=await fetcher(origin+p,{redirect:'manual',cache:'no-store'});
+      check([401,403,404].includes(r.status),'ANONYMOUS_DASHBOARD');
+    }
+    return hashes;
+  }
+  const before=await controls();
+  const summary={stage:'preflight-pass',candidate:pins.candidate,rollback:pins.version,paths:bundle.paths.length,
+    modules:bundle.modules.size,d1:'verified-synthetic'};
+  if(mode==='preflight')return summary;
+  const meta={main_module:'qa-entry.js',keep_assets:true,compatibility_date:rt.date,compatibility_flags:rt.flags,
+    ...(rt.placement?{placement:rt.placement}:{}),...(rt.usage?{usage_model:rt.usage}:{}),
+    ...(rt.cache?{cache_options:rt.cache}:{}),
+    bindings:[...bs.map(b=>b.type==='assets'?{type:'assets',name:b.name}:{type:'inherit',name:b.name}),
+      {type:'d1',name:'EDUVERSE_DB',database_id:db}],
+    annotations:{'workers/message':'Isolated Eduverse QA','workers/commit_sha':pins.candidate}};
+  const form=new FormData();form.set('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}));
+  for(const [name,bytes] of bundle.modules)form.set(name,new Blob([bytes],{type:'application/javascript+module'}),name);
+  assertActive(await active(),pins.deployment,pins.version);
+  check((await latest())?.id===pins.version,'CONCURRENT_CHANGE');
+  // An ambiguous write must be reconciled manually. Never retry a POST.
+  console.log(JSON.stringify({stage:'upload-intent',rollback:pins.version}));
+  const upload=await api(sp+'/versions?bindings_inherit=strict',{method:'POST',body:form});
+  const id=upload?.id;check(uuid(id)&&id!==pins.version,'UPLOAD_ID');
+  const next=await version(id);
+  check(next.modules?.length===bundle.modules.size&&new Set(next.modules.map(m=>m.name)).size===bundle.modules.size&&
+    next.modules.every(m=>bundle.modules.has(m.name)&&typeof m.content_base64==='string'&&
+    sha(Buffer.from(m.content_base64,'base64'))===sha(bundle.modules.get(m.name))),'UPLOAD_SOURCE');
+  const newBindings=bindings(next);
+  check(Array.isArray(newBindings)&&ordered(view(newBindings.filter(b=>b.name!=='EDUVERSE_DB')))===ordered(view(bs))&&
+    newBindings.filter(b=>b.name==='EDUVERSE_DB').length===1&&
+    newBindings.find(b=>b.name==='EDUVERSE_DB').type==='d1'&&
+    (newBindings.find(b=>b.name==='EDUVERSE_DB').database_id??newBindings.find(b=>b.name==='EDUVERSE_DB').id)===db,'UPLOAD_BINDINGS');
+  check(ordered(config(next))===ordered(cfg)&&ordered(runtime(next))===ordered(rt),'UPLOAD_CONFIG');
+  assertActive(await active(),pins.deployment,pins.version);
+  check((await latest())?.id===id,'CONCURRENT_CHANGE');
+  console.log(JSON.stringify({stage:'deploy-intent',version:id,rollback:pins.version}));
+  const result=await deploy(id);
+  try{
+    const current=await active();assertActive(current,result?.id,id);
+    check(ordered(before)===ordered(await controls(true)),'CONTROL_CHANGED');
+    return {stage:'smoke-pass',version:id,deployment:result.id,rollback:pins.version,paths:bundle.paths.length};
+  }catch{
+    const current=await active();
+    if(current.versions?.length===1&&current.versions[0].version_id===id&&current.versions[0].percentage===100){
+      await deploy(pins.version);
+      const back=await active();check(back.versions?.length===1&&back.versions[0].version_id===pins.version&&
+        back.versions[0].percentage===100,'ROLLBACK_UNVERIFIED');
+      console.log(JSON.stringify({stage:'rolled-back',version:pins.version}));
+    }
+    throw Error('SMOKE_FAILED_RECONCILE');
+  }
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)
+  runGuarded(process.env).then(r=>console.log(JSON.stringify(r))).catch(e=>{
+    console.error(JSON.stringify({stage:'blocked',reason:/^[A-Z0-9_]+$/.test(e.message)?e.message:'RECONCILIATION_REQUIRED'}));
+    process.exitCode=1;
+  });

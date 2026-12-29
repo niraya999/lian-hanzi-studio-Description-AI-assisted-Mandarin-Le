@@ -1,0 +1,122 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {sha,buildOverlay,runtimePaths,qaSupportPaths} from './lhs-navigation-staging.mjs';
+import {assetEntries} from './lhs-staging-release.mjs';
+import {pins,correctRetainedShell,packageCandidate,runGuarded,validateD1Config} from './lhs-eduverse-staging.mjs';
+
+const db='11111111-1111-4111-8111-111111111111',member='22222222-2222-4222-8222-222222222222';
+const uploaded='33333333-3333-4333-8333-333333333333',deployment='44444444-4444-4444-8444-444444444444';
+const ns='/__edlqa_'+'0'.repeat(32),source=Buffer.from('fixture retained source');
+const env={RELEASE_MODE:'preflight',STAGING_DEPLOY_ENABLED:'false',CLOUDFLARE_API_TOKEN:'cfat_fixture',
+  CF_ACCOUNT_ID:'a'.repeat(32),STAGING_QA_NAMESPACE:ns,STAGING_OWNER_EMAIL:'martin@installindonesia.org',
+  STAGING_EDUVERSE_DB_ID:db,STAGING_EDUVERSE_DB_NAME:'lhs-eduverse-qa',STAGING_PRODUCTION_D1_ID_SHA256:'b'.repeat(64),
+  STAGING_MEMBER_D1_ID_SHA256:sha(Buffer.from(member))};
+const moduleNames=['qa-entry.js','qa-ui.js','stage-s1-entry.js','qa-eduverse.js','eduverse-dashboard.js'];
+const prepare=()=>({modules:new Map(moduleNames.map(n=>[n,Buffer.from('fixture '+n)])),
+  paths:Array.from({length:51},(_,i)=>'/fixture/'+i+'.js')});
+const columns={qa_store_identity:['singleton','identity'],students:['student_id','current_grade','display_name'],
+  checkpoints:['student_id','checkpoint_id','study_grade','subject','progress_json','saved_at'],
+  eduverse_reference:['key','value_json']};
+function fixture(fault={}){
+  let active=pins.version,latest=pins.version,dep=pins.deployment,parts=null,post=false;
+  const calls=[],bs=[{name:'ASSETS',type:'assets'},{name:'GOOGLE_CLIENT_ID',type:'plain_text',text:'fixture'},
+    {name:'LIMIT_SALT',type:'secret_text'},{name:'MEMBER_ORIGIN',type:'plain_text',text:'https://lhs-r6-staging.mrtnhasen.workers.dev'},
+    {name:'MEMBER_SESSIONS',type:'d1',database_id:member},{name:'PILOT_ENABLED',type:'plain_text',text:'1'},
+    {name:'PILOT_HOSTED_DOMAIN',type:'plain_text',text:'installindonesia.org'},{name:'STAGING_ONLY',type:'plain_text',text:'1'},
+    {name:'STAGING_TEST_EMAILS',type:'plain_text',text:'martin@installindonesia.org'}];
+  const cfg={base_path:'/',html_handling:'auto-trailing-slash',not_found_handling:'none',run_worker_first:true};
+  const reply=result=>Response.json({success:true,result});
+  const fetcher=async(url,init={})=>{
+    const u=new URL(url),method=init.method??'GET';calls.push({path:u.pathname,method});
+    if(u.hostname!=='api.cloudflare.com'){
+      if(u.pathname.startsWith(ns+'/'))return new Response(null,{status:fault.guard?200:404});
+      if(u.pathname.startsWith('/eduverse/'))return new Response(null,{status:fault.public?200:401});
+      return new Response(fault.control&&post?'changed':'root');
+    }
+    const p=u.pathname;
+    if(p.includes('/d1/database/')){
+      if(!p.endsWith('/query'))return reply({uuid:db,name:fault.name?'production':'lhs-eduverse-qa'});
+      const {sql}=JSON.parse(init.body);assert.ok(/^(SELECT |PRAGMA table_info\()/.test(sql));
+      let results;if(sql.includes('SELECT identity'))results=[{identity:fault.marker?'wrong':'lhs-eduverse-qa-v1'}];
+      else if(sql.startsWith('PRAGMA')){const table=sql.match(/\((\w+)\)/)[1];results=columns[table].map(name=>({name}));
+        if(fault.schema)results=[];}
+      else if(sql.includes('FROM checkpoints')||sql.includes('FROM eduverse_reference'))results=[{total:1,synthetic:fault.fixtures?0:1}];
+      else results=[{total:2,synthetic:fault.roster?1:2}];
+      return reply([{success:true,meta:{rows_written:fault.write?1:0,changed_db:false},results}]);
+    }
+    if(p.endsWith('/deployments')){
+      if(method==='POST'){const id=JSON.parse(init.body).versions[0].version_id;active=id;dep=id===pins.version?pins.deployment:deployment;post=id!==pins.version;return reply({id:dep});}
+      return reply([{id:dep,versions:[{version_id:active,percentage:100}]}]);
+    }
+    if(p.endsWith('/versions'))return reply([{id:latest}]);
+    if(p.endsWith('/versions/'+pins.version))return reply({id:pins.version,modules:[{content_base64:source.toString('base64')}],
+      bindings:fault.binding?[...bs,{name:'EXTRA',type:'plain_text'}]:bs,assets:{config:cfg},compatibility_date:'2026-01-01'});
+    if(p.endsWith('/versions')&&method==='POST')throw Error('unexpected');
+    if(p.endsWith('/versions')===false&&p.includes('/versions/'+uploaded))return reply({id:uploaded,
+      modules:parts.map(([name,bytes])=>({name,content_base64:bytes.toString('base64')})),
+      bindings:[...bs,{name:'EDUVERSE_DB',type:'d1',database_id:db}],assets:{config:cfg},compatibility_date:'2026-01-01'});
+    throw Error('unexpected fixture request');
+  };
+  // Upload endpoint is distinguished from the read-only version listing.
+  const transport=async(url,init={})=>{
+    if(url.includes('/scripts/lhs-r6-staging/versions?')&&init.method==='POST'){
+      calls.push({path:'upload',method:'POST'});parts=[];
+      for(const [name,blob] of init.body.entries())if(name!=='metadata')parts.push([name,Buffer.from(await blob.arrayBuffer())]);
+      const meta=JSON.parse(await init.body.get('metadata').text());
+      assert.equal(meta.keep_assets,true);assert.equal(meta.main_module,'qa-entry.js');
+      assert.equal(meta.bindings.find(b=>b.name==='EDUVERSE_DB').database_id,db);
+      assert.ok(url.endsWith('bindings_inherit=strict'));latest=uploaded;return reply({id:uploaded});
+    }
+    return fetcher(url,init);
+  };
+  return {calls,transport};
+}
+const run=(e,f)=>runGuarded(e,f.transport,{prepare,sourceHash:sha(source)});
+test('preflight is read-only and exact pins fail closed',async()=>{
+  const f=fixture();const r=await run(env,f);assert.equal(r.stage,'preflight-pass');
+  assert.ok(f.calls.every(c=>c.method==='GET'||c.path.includes('/d1/database/')));
+  assert.throws(()=>validateD1Config({...env,STAGING_PRODUCTION_D1_ID_SHA256:sha(Buffer.from(db))}),/D1_ID/);
+  await assert.rejects(run({...env,STAGING_MEMBER_D1_ID_SHA256:'c'.repeat(64)},fixture()),/MEMBER_D1/);
+  for(const [fault,reason] of [[{name:true},'D1_METADATA'],[{marker:true},'D1_MARKER'],[{schema:true},'D1_SCHEMA'],
+    [{roster:true},'D1_ROSTER'],[{fixtures:true},'D1_FIXTURES'],[{write:true},'D1_READ'],[{binding:true},'BINDINGS'],[{guard:true},'ANONYMOUS_GATE']]){
+    const bad=fixture(fault);await assert.rejects(run(env,bad),new RegExp(reason));
+    assert.ok(!bad.calls.some(c=>c.path==='upload'));
+  }
+  await assert.rejects(run({...env,RELEASE_MODE:'deploy'},fixture()),/DEPLOY_FLAG/);
+});
+test('simulated single upload, strict inheritance, deploy and rollback on failed smoke',async()=>{
+  const e={...env,RELEASE_MODE:'deploy',STAGING_DEPLOY_ENABLED:'true'};
+  const ok=fixture();assert.equal((await run(e,ok)).stage,'smoke-pass');
+  assert.equal(ok.calls.filter(c=>c.path==='upload').length,1);
+  const bad=fixture({public:true});await assert.rejects(run(e,bad),/SMOKE_FAILED_RECONCILE/);
+  assert.equal(bad.calls.filter(c=>c.path.endsWith('/deployments')&&c.method==='POST').length,2);
+});
+test('candidate package uses pinned bytes, not candidate execution',()=>{
+  const read=(r,p)=>execFileSync('git',['show',r+':'+p],{maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
+  assert.throws(()=>packageCandidate(source,ns,read),/CURRENT_SOURCE_HASH/);
+  assert.throws(()=>correctRetainedShell(source,sha(source),ns),/CURRENT_SOURCE_HASH/);
+  assert.throws(()=>packageCandidate(source,'bad',read),/CURRENT_SOURCE_HASH/);
+});
+test('reconstruct retained source and verify shell-only correction',
+  {skip:!process.env.LHS_RETAINED_WORKER_MODULE},()=>{
+    const original=readFileSync(process.env.LHS_RETAINED_WORKER_MODULE);
+    assert.equal(sha(original),'e7cba4719acd001f1219bac70c8f9e94170208fe3ee3377bfaaf6993d0317687');
+    const match=original.toString().match(/"(\/__edlqa_[a-f0-9]{32})"/);assert.ok(match);
+    const namespace=match[1],read=(r,p)=>execFileSync('git',['show',r+':'+p],{maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
+    const old=new Map(),next=new Map();
+    for(const p of runtimePaths){if(p!=='lhs-eduverse-workspace.js')old.set(p,read('2d6a9c7ebef89eb368ae9bfa77521f56941058f2',p));
+      next.set(p,read('9d9cede65ab6722f9709d63a0494a098323bb835',p));}
+    for(const p of qaSupportPaths)next.set(p,read('9d9cede65ab6722f9709d63a0494a098323bb835',p));
+    // Trusted main reproduces the previously uploaded, pre-rewritten shell.
+    const retained=buildOverlay(original,old,next,sha(original),namespace).source;
+    const readerHash=sha(next.get('living-book-engine/epub-reader.mjs'));
+    assert.equal(sha(retained),pins.source);
+    const corrected=correctRetainedShell(retained,readerHash,namespace);
+    const shell=assetEntries(corrected.source,readerHash).find(x=>x.path==='/download-qa.html');
+    assert.ok(Buffer.from(shell.value,'base64').toString().includes('./living-book-engine/?embedded=1'));
+    const pkg=packageCandidate(retained,namespace,read);assert.equal(pkg.modules.size,5);
+    assert.equal(sha(pkg.modules.get('stage-s1-entry.js')),sha(corrected.source));
+    assert.throws(()=>correctRetainedShell(retained,readerHash,'/__edlqa_'+'1'.repeat(32)),/CURRENT_SHELL/);
+  });
