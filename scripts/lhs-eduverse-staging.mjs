@@ -8,7 +8,7 @@ import {assetEntries} from './lhs-staging-release.mjs';
 export const pins=Object.freeze({
   candidate:'90bf93d3cb1e490b00ad1d284b8dc96bbb25a355',
   version:'ff587c75-3d5a-4ca0-8635-0ad5a5d7644e',
-  deployment:'06a6b591-8c7c-4d41-a62d-6a1b746f7607',
+  latest:'cdb00628-f222-490f-b9fc-009e1fdbc500',
   source:'c3b478e5fe8112ce7f067d165d26e3af7f3da130ea0fce341e57f41ad3eb2d68'
 });
 const worker='lhs-r6-staging',origin='https://lhs-r6-staging.mrtnhasen.workers.dev';
@@ -48,6 +48,29 @@ export function guardRuntimeWrapper(bytes){
   const newRoster="      const counts=await db.prepare(\"SELECT COUNT(*) AS total, SUM(CASE WHEN (student_id='QA-SYNTH-A' AND current_grade=4 AND display_name='Synthetic learner A') OR (student_id='QA-SYNTH-B' AND current_grade=5 AND display_name='Synthetic learner B') THEN 1 ELSE 0 END) AS synthetic FROM students\").first();\n      if(counts?.total!==2||counts.synthetic!==2)return fail(503,'QA_ROSTER');\n      const fixtures=await db.prepare(\"SELECT COUNT(*) AS total, SUM(CASE WHEN student_id='QA-SYNTH-A' AND checkpoint_id='QA-CHECKPOINT-1' AND study_grade=4 AND subject='IPAS' AND saved_at='2026-12-01T00:00:00Z' AND progress_json='{\\\"sessionId\\\":\\\"QA-SESSION-1\\\",\\\"lessonTitle\\\":\\\"Synthetic chapter\\\",\\\"status\\\":\\\"PAUSED\\\",\\\"teacher\\\":\\\"Synthetic teacher\\\",\\\"summary\\\":\\\"Synthetic practice\\\"}' THEN 1 ELSE 0 END) AS synthetic FROM checkpoints\").first();\n      const refs=await db.prepare(\"SELECT COUNT(*) AS total, SUM(CASE WHEN key='dashboard-v1' AND value_json='{\\\"schema\\\":1,\\\"curriculum\\\":[{\\\"grade\\\":4,\\\"subject\\\":\\\"IPAS\\\",\\\"chapters\\\":[{\\\"title\\\":\\\"Synthetic chapter\\\",\\\"entries\\\":[]}]}],\\\"audit\\\":{},\\\"mappings\\\":{}}' THEN 1 ELSE 0 END) AS synthetic FROM eduverse_reference\").first();\n      if(fixtures?.total!==1||fixtures.synthetic!==1||refs?.total!==1||refs.synthetic!==1)return fail(503,'QA_FIXTURES');\n      if(data.op!=='list'&&!['QA-SYNTH-A','QA-SYNTH-B'].includes(data.studentId))return fail(503,'QA_ROSTER');";
   guardedWrapper=once(guardedWrapper,oldRoster,newRoster);
   guardedWrapper=once(guardedWrapper,"EDUVERSE_D1_GENERAL:'1',","EDUVERSE_D1_PILOT:'1',EDUVERSE_D1_GENERAL:'1',");
+  // The standard member status response does not include an email. Resolve the
+  // owner against the same bound session store used by the member Worker.
+  const ownerProof=`async function verifiedOwner(req,env,identity){
+  if(identity?.authenticated!==true||!Number.isSafeInteger(identity.expires)||
+    identity.expires<=Date.now()/1000||(identity.email!==undefined&&identity.email!==owner))return false;
+  const cookies=(req.headers.get('Cookie')||'').split(';').map(x=>x.trim())
+    .filter(x=>x.startsWith('__Host-lhs-member='));
+  if(cookies.length!==1||!/^__Host-lhs-member=[a-f0-9]{64}$/.test(cookies[0])||
+    !env.MEMBER_SESSIONS?.prepare)return false;
+  try{
+    const raw=cookies[0].slice('__Host-lhs-member='.length);
+    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw));
+    const digest=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+    const row=await env.MEMBER_SESSIONS.prepare('SELECT sessions.expires FROM sessions JOIN pilot_identities ON sessions.subject=pilot_identities.subject WHERE sessions.digest=? AND pilot_identities.email=? AND sessions.expires>?')
+      .bind(digest,owner,Math.floor(Date.now()/1000)).first();
+    return row?.expires===identity.expires;
+  }catch{return false;}
+}
+`;
+  guardedWrapper=once(guardedWrapper,'const syntheticId=',ownerProof+'const syntheticId=');
+  guardedWrapper=once(guardedWrapper,`if(identity?.authenticated!==true||identity.email!==owner||
+      !Number.isSafeInteger(identity.expires)||identity.expires<=Date.now()/1000)return fail(401,'SIGN_IN');`,
+    "if(!await verifiedOwner(req,env,identity))return fail(401,'SIGN_IN');");
   return guardedWrapper;
 }
 
@@ -130,6 +153,8 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
   check(/^cfat_/.test(e.CLOUDFLARE_API_TOKEN??'')&&/^[a-f0-9]{32}$/.test(e.CF_ACCOUNT_ID??''),'AUTH_CONFIG');
   check(/^\/__edlqa_[a-f0-9]{32}$/.test(e.STAGING_QA_NAMESPACE??'')&&
     e.STAGING_OWNER_EMAIL==='martin@installindonesia.org','STAGING_CONFIG');
+  const activeDeployment=e.STAGING_EDUVERSE_ACTIVE_DEPLOYMENT;
+  check(uuid(activeDeployment),'ACTIVE_DEPLOYMENT_PIN');
   validateD1Config(e);
   const api=async(path,init={})=>{
     const res=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID+path,
@@ -146,8 +171,8 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
     body:JSON.stringify({strategy:'percentage',versions:[{version_id:id,percentage:100}]})});
   const assertActive=(d,id,versionId)=>check(d?.id===id&&d.versions?.length===1&&
     d.versions[0].version_id===versionId&&d.versions[0].percentage===100,'ACTIVE_DRIFT');
-  const initial=await active();assertActive(initial,pins.deployment,pins.version);
-  check((await latest())?.id===pins.version,'LATEST_DRIFT');
+  const initial=await active();assertActive(initial,activeDeployment,pins.version);
+  check((await latest())?.id===pins.latest,'LATEST_DRIFT');
   const v=await version(pins.version);
   check(v.id===pins.version&&v.modules?.length===1,'VERSION_SHAPE');
   const source=Buffer.from(v.modules[0].content_base64,'base64');
@@ -176,14 +201,16 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
     const hashes={};
     for(const p of ['/','/health','/writing/writing.css','/icon.svg','/sw.js']){
       const r=await fetcher(origin+p,{redirect:'manual',cache:'no-store'});
+      if(post&&r.status!==200)console.error(JSON.stringify({stage:'smoke-check',check:'public-status',control:Object.keys(hashes).length,status:r.status}));
       check(r.status===200,'CONTROL');hashes[p]=sha(Buffer.from(await r.arrayBuffer()));
     }
     for(const p of bundle.paths){
       const r=await fetcher(origin+e.STAGING_QA_NAMESPACE+p,{redirect:'manual',cache:'no-store'});
       check(r.status===404,'ANONYMOUS_GATE');
     }
-    if(post)for(const p of ['/eduverse/','/eduverse/app.mjs','/eduverse/dashboard.css']){
+    if(post)for(const [index,p] of ['/eduverse/','/eduverse/app.mjs','/eduverse/dashboard.css'].entries()){
       const r=await fetcher(origin+p,{redirect:'manual',cache:'no-store'});
+      if(![401,403,404].includes(r.status))console.error(JSON.stringify({stage:'smoke-check',check:'dashboard-denial',control:index,status:r.status}));
       check([401,403,404].includes(r.status),'ANONYMOUS_DASHBOARD');
     }
     return hashes;
@@ -200,8 +227,8 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
     annotations:{'workers/message':'Isolated Eduverse QA','workers/commit_sha':pins.candidate}};
   const form=new FormData();form.set('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}));
   for(const [name,bytes] of bundle.modules)form.set(name,new Blob([bytes],{type:'application/javascript+module'}),name);
-  assertActive(await active(),pins.deployment,pins.version);
-  check((await latest())?.id===pins.version,'CONCURRENT_CHANGE');
+  assertActive(await active(),activeDeployment,pins.version);
+  check((await latest())?.id===pins.latest,'CONCURRENT_CHANGE');
   // An ambiguous write must be reconciled manually. Never retry a POST.
   console.log(JSON.stringify({stage:'upload-intent',rollback:pins.version}));
   const upload=await api(sp+'/versions?bindings_inherit=strict',{method:'POST',body:form});
@@ -216,21 +243,28 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
     newBindings.find(b=>b.name==='EDUVERSE_DB').type==='d1'&&
     (newBindings.find(b=>b.name==='EDUVERSE_DB').database_id??newBindings.find(b=>b.name==='EDUVERSE_DB').id)===db,'UPLOAD_BINDINGS');
   check(ordered(config(next))===ordered(cfg)&&ordered(runtime(next))===ordered(rt),'UPLOAD_CONFIG');
-  assertActive(await active(),pins.deployment,pins.version);
+  assertActive(await active(),activeDeployment,pins.version);
   check((await latest())?.id===id,'CONCURRENT_CHANGE');
   console.log(JSON.stringify({stage:'deploy-intent',version:id,rollback:pins.version}));
   const result=await deploy(id);
   try{
     const current=await active();assertActive(current,result?.id,id);
-    check(ordered(before)===ordered(await controls(true)),'CONTROL_CHANGED');
+    const after=await controls(true);
+    const changed=Object.keys(before).findIndex(p=>before[p]!==after[p]);
+    if(changed!==-1)console.error(JSON.stringify({stage:'smoke-check',check:'public-hash',control:changed}));
+    check(ordered(before)===ordered(after),'CONTROL_CHANGED');
     return {stage:'smoke-pass',version:id,deployment:result.id,rollback:pins.version,paths:bundle.paths.length};
-  }catch{
+  }catch(error){
+    // Preserve the failing guard's code without exposing API bodies, paths or secrets.
+    const allowed=new Set(['ACTIVE_DRIFT','CONTROL','ANONYMOUS_GATE','ANONYMOUS_DASHBOARD','CONTROL_CHANGED']);
+    console.error(JSON.stringify({stage:'smoke-failed',reason:allowed.has(error?.message)?error.message:'SMOKE_TRANSPORT'}));
     const current=await active();
     if(current.versions?.length===1&&current.versions[0].version_id===id&&current.versions[0].percentage===100){
-      await deploy(pins.version);
-      const back=await active();check(back.versions?.length===1&&back.versions[0].version_id===pins.version&&
+      const rollback=await deploy(pins.version);
+      const back=await active();check(uuid(rollback?.id)&&back.id===rollback.id&&
+        back.versions?.length===1&&back.versions[0].version_id===pins.version&&
         back.versions[0].percentage===100,'ROLLBACK_UNVERIFIED');
-      console.log(JSON.stringify({stage:'rolled-back',version:pins.version}));
+      console.log(JSON.stringify({stage:'rolled-back',version:pins.version,deployment:back.id}));
     }
     throw Error('SMOKE_FAILED_RECONCILE');
   }
