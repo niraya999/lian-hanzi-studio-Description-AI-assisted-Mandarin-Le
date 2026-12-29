@@ -12,7 +12,10 @@ const ns='/__edlqa_'+'0'.repeat(32),source=Buffer.from('fixture retained source'
 const env={RELEASE_MODE:'preflight',STAGING_DEPLOY_ENABLED:'false',CLOUDFLARE_API_TOKEN:'cfat_fixture',
   CF_ACCOUNT_ID:'a'.repeat(32),STAGING_QA_NAMESPACE:ns,STAGING_OWNER_EMAIL:'martin@installindonesia.org',
   STAGING_EDUVERSE_DB_ID:db,STAGING_EDUVERSE_DB_NAME:'lhs-eduverse-qa',STAGING_PRODUCTION_D1_ID_SHA256:'b'.repeat(64),
-  STAGING_MEMBER_D1_ID_SHA256:sha(Buffer.from(member))};
+  STAGING_MEMBER_D1_ID_SHA256:sha(Buffer.from(member)),
+  STAGING_QA_SEED_SHA256:'d702c5d21874ce7f1287459c98a12a7909d31c264ee8db407a63de9ef2b0852d',
+  STAGING_QA_ATTESTATION_ID:db,STAGING_QA_ATTESTATION_NAME:'lhs-eduverse-qa',
+  STAGING_QA_ATTESTATION_MARKER:'lhs-eduverse-qa-v1'};
 const moduleNames=['qa-entry.js','qa-ui.js','stage-s1-entry.js','qa-eduverse.js','eduverse-dashboard.js'];
 const prepare=()=>({modules:new Map(moduleNames.map(n=>[n,Buffer.from('fixture '+n)])),
   paths:Array.from({length:51},(_,i)=>'/fixture/'+i+'.js')});
@@ -36,16 +39,7 @@ function fixture(fault={}){
       return new Response(fault.control&&post?'changed':'root');
     }
     const p=u.pathname;
-    if(p.includes('/d1/database/')){
-      if(!p.endsWith('/query'))return reply({uuid:db,name:fault.name?'production':'lhs-eduverse-qa'});
-      const {sql}=JSON.parse(init.body);assert.ok(/^(SELECT |PRAGMA table_info\()/.test(sql));
-      let results;if(sql.includes('SELECT identity'))results=[{identity:fault.marker?'wrong':'lhs-eduverse-qa-v1'}];
-      else if(sql.startsWith('PRAGMA')){const table=sql.match(/\((\w+)\)/)[1];results=columns[table].map(name=>({name}));
-        if(fault.schema)results=[];}
-      else if(sql.includes('FROM checkpoints')||sql.includes('FROM eduverse_reference'))results=[{total:1,synthetic:fault.fixtures?0:1}];
-      else results=[{total:2,synthetic:fault.roster?1:2}];
-      return reply([{success:true,meta:{rows_written:fault.write?1:0,changed_db:false},results}]);
-    }
+    if(p.includes('/d1/'))throw Error('DIRECT_D1_FORBIDDEN');
     if(p.endsWith('/deployments')){
       if(method==='POST'){const id=JSON.parse(init.body).versions[0].version_id;active=id;dep=id===pins.version?pins.deployment:deployment;post=id!==pins.version;return reply({id:dep});}
       return reply([{id:dep,versions:[{version_id:active,percentage:100}]}]);
@@ -76,11 +70,16 @@ function fixture(fault={}){
 const run=(e,f)=>runGuarded(e,f.transport,{prepare,sourceHash:sha(source)});
 test('preflight is read-only and exact pins fail closed',async()=>{
   const f=fixture();const r=await run(env,f);assert.equal(r.stage,'preflight-pass');
-  assert.ok(f.calls.every(c=>c.method==='GET'||c.path.includes('/d1/database/')));
+  assert.ok(f.calls.every(c=>c.method==='GET'&&!c.path.includes('/d1/')));
   assert.throws(()=>validateD1Config({...env,STAGING_PRODUCTION_D1_ID_SHA256:sha(Buffer.from(db))}),/D1_ID/);
   await assert.rejects(run({...env,STAGING_MEMBER_D1_ID_SHA256:'c'.repeat(64)},fixture()),/MEMBER_D1/);
-  for(const [fault,reason] of [[{name:true},'D1_METADATA'],[{marker:true},'D1_MARKER'],[{schema:true},'D1_SCHEMA'],
-    [{roster:true},'D1_ROSTER'],[{fixtures:true},'D1_FIXTURES'],[{write:true},'D1_READ'],[{binding:true},'BINDINGS'],[{guard:true},'ANONYMOUS_GATE']]){
+  for(const [changes,reason] of [[{STAGING_QA_ATTESTATION_ID:member},'D1_ATTESTATION'],
+    [{STAGING_QA_ATTESTATION_NAME:'wrong'},'D1_ATTESTATION'],[{STAGING_QA_SEED_SHA256:'0'.repeat(64)},'D1_ATTESTATION'],
+    [{STAGING_QA_ATTESTATION_MARKER:'wrong'},'D1_ATTESTATION']]){
+    const bad=fixture();await assert.rejects(run({...env,...changes},bad),new RegExp(reason));
+    assert.ok(!bad.calls.some(c=>c.path==='upload'));
+  }
+  for(const [fault,reason] of [[{binding:true},'BINDINGS'],[{guard:true},'ANONYMOUS_GATE']]){
     const bad=fixture(fault);await assert.rejects(run(env,bad),new RegExp(reason));
     assert.ok(!bad.calls.some(c=>c.path==='upload'));
   }

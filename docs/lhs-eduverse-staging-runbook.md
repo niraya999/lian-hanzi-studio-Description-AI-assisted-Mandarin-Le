@@ -1,58 +1,62 @@
 # Isolated Eduverse staging
 
-This is a draft deployment mechanism. No workflow is dispatched by a push.
-The protected `lhs-staging` environment must allow only main and require
-owner review. Never execute candidate code with the deployment secret.
+The protected lhs-staging workflow runs on trusted main only. Candidate files
+are read as bytes and never executed with the deployment credential. Use an
+Individual Workers Editor account token restricted to lhs-r6-staging. No D1
+API token or account-wide D1 access is required. Do not grant either.
 
-## Prerequisites
+## Independent dashboard gate
 
-* Verify the existing Worker, active deployment, latest version, source hash
-  and bindings against the pins in `scripts/lhs-eduverse-staging.mjs`.
-  Drift blocks the run. Preserve the pinned predecessor for rollback.
-* Establish an isolated D1 database containing only the checked-in
-  `staging/eduverse-qa/001-synthetic.sql` fixtures. Inventory names alone do
-  not establish its contents. Do not use production, member-session, or a
-  restored production database. No database is created or seeded by this workflow.
-* Independently verify the production and member-session database IDs and
-  store their SHA-256 fingerprints in the protected environment variables
-  `STAGING_PRODUCTION_D1_ID_SHA256` and `STAGING_MEMBER_D1_ID_SHA256`.
-  Set `STAGING_EDUVERSE_DB_ID`, `STAGING_EDUVERSE_DB_NAME`,
-  `STAGING_OWNER_EMAIL`, `CF_ACCOUNT_ID`, and the protected
-  `STAGING_QA_NAMESPACE` secret. Keep the namespace private.
-* Require a narrowly scoped credential for `lhs-r6-staging` Editor and
-  read-only D1 metadata/query access to the isolated database. If the provider
-  cannot restrict these permissions to the named resources, stop for review.
-  Do not grant production, account-wide Worker editing, D1 writes, DNS or billing.
-* Keep `STAGING_DEPLOY_ENABLED=false` except for the one approved deploy.
-  Set the scoped token as `CLOUDFLARE_API_TOKEN` in the protected environment.
-  These configuration changes and any DB creation/seed require owner approval.
+Before creating anything, verify the actual account subscription and costs in
+Cloudflare Billing; stop if the plan or remaining capacity cannot be verified.
+In the Cloudflare D1 dashboard create or identify exactly one *new isolated QA*
+database, never a restore of production. Confirm its ID differs from production
+and the member-session database. Apply only the pinned candidate's
+staging/eduverse-qa/001-synthetic.sql to that verified ID. Inspect the marker,
+schema and exact synthetic counts in the dashboard; no student records.
+The SQL SHA-256 is d702c5d21874ce7f1287459c98a12a7909d31c264ee8db407a63de9ef2b0852d.
+Do not claim this dashboard check was performed by CI.
 
-## Run and recover
+Set protected environment variables CF_ACCOUNT_ID, STAGING_OWNER_EMAIL,
+STAGING_EDUVERSE_DB_ID, STAGING_EDUVERSE_DB_NAME,
+STAGING_PRODUCTION_D1_ID_SHA256 and STAGING_MEMBER_D1_ID_SHA256. After the
+independent check, set STAGING_QA_ATTESTATION_ID and
+STAGING_QA_ATTESTATION_NAME to the verified QA database ID and name,
+STAGING_QA_ATTESTATION_MARKER to lhs-eduverse-qa-v1, and
+STAGING_QA_SEED_SHA256 to the pinned SQL hash above. Retain the existing
+private namespace secret. This attestation is an owner assertion, not remote
+proof of the database contents. Require protected main-only owner review.
 
-Dispatch the trusted main workflow manually with `preflight` and flag false
-for read-only verification, or use one explicitly approved `deploy` dispatch
-with flag true. Deploy repeats the same strict checks before upload. Reviewers
-must approve the protected environment normally. The script checks source,
-asset layout, binding identity, isolated schema/marker and synthetic counts,
-then uploads five pinned modules with strict inheritance and `keep_assets`.
-It checks the uploaded bytes and configuration before shifting staging traffic.
-Anonymous QA paths must deny access. Production is never a target.
+## One guarded attempt
 
-On any ambiguous upload or deployment, inspect the actual version and
-deployment before taking another action. Do not retry automatically. The
-pinned prior version is the rollback target; the script rolls staging traffic
-back on failed post-deploy smoke if the new version is still active. Reset the
-flag to false after the attempt. Revoke the exact temporary credential and
-remove its environment secret when owner-authorized.
+Keep STAGING_DEPLOY_ENABLED=false for preflight. For one approved deployment
+set it true and manually dispatch deploy on trusted main. The script checks
+exact active/latest version, source and asset pins, runtime settings, staging
+and member binding identity, and QA attestation before upload. It uses strict
+binding inheritance and keep_assets. It verifies exact uploaded module bytes,
+configuration and the QA binding before shifting staging traffic. It does not
+query D1 directly. The authenticated runtime checks the marker and exact
+synthetic roster and fixture counts before invoking the read-only dashboard.
 
-## Actual authenticated acceptance
+Verify actual owner-authenticated dashboard and real authorized S1/S2 EPUB
+→ Eduverse → Home, multiple downloads, mobile/PWA and logout privacy. Browser
+emulation is not physical Android or suspended-app proof. If the runtime gate
+fails or QA fails, restore the pinned predecessor in the Cloudflare staging Worker
++Deployments UI using the authorized Worker-only editor. Verify the active
++version and unchanged bindings; reconcile ambiguous writes before any retry.
+Reset the flag to false and clean only the approved temporary credential after
+the attempt. No production deployment or binding changes are authorized here.
 
-Use the protected QA entry supplied through the authorized private handoff.
-Sign in as the designated owner and confirm the server-backed Eduverse
-dashboard shows only synthetic fixtures. Open the real authorized S1 and S2
-Reader entries, start an eligible EPUB download with Music off, open Eduverse
-360 and return Home via visible controls. Verify the same transfer and Ready
-state, multiple downloads, reopen, and existing positions. Check toolbar,
-auto-scroll, font anchor, responsive layout and logout. Check anonymous denial
-and unchanged root/PWA behavior separately. Browser emulation does not
-establish physical Android or suspended-app behavior.
+## Evidence boundaries
+
+The mandatory CI bundle fixture uses a synthetic namespace and 51 synthetic
+asset entries with the pinned public reader. It exercises layout, parity,
+wrong-namespace, duplicate-shell and reader-drift guards without publishing
+private Worker source. The two optional owner-local retained-bundle tests remain
+separate and are skipped unless the authorized local module is supplied.
+
+The protected preflight and deploy both fetch the actual active Worker module
+and require the exact pinned source hash before packaging. They verify the
+actual 51-entry layout, shell-only change and all unrelated asset bytes before
+any upload. A mismatch blocks upload. The synthetic fixture is not evidence
+that the live retained bundle was inspected in pull-request CI.
