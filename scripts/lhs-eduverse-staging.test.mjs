@@ -36,13 +36,14 @@ function fixture(fault={}){
     if(u.hostname!=='api.cloudflare.com'){
       if(u.pathname.startsWith(ns+'/'))return new Response(null,{status:fault.guard?200:404});
       if(u.pathname.startsWith('/eduverse/'))return new Response(null,{status:fault.public?200:401});
+      if(fault.status&&post&&u.pathname==='/health')return new Response(null,{status:503});
       return new Response(fault.control&&post?'changed':'root');
     }
     const p=u.pathname;
     if(p.includes('/d1/'))throw Error('DIRECT_D1_FORBIDDEN');
     if(p.endsWith('/deployments')){
       if(method==='POST'){const id=JSON.parse(init.body).versions[0].version_id;active=id;dep=id===pins.version?pins.deployment:deployment;post=id!==pins.version;return reply({id:dep});}
-      return reply([{id:dep,versions:[{version_id:active,percentage:100}]}]);
+      return reply([{id:fault.active&&post?'unexpected-deployment':dep,versions:[{version_id:active,percentage:100}]}]);
     }
     if(p.endsWith('/versions'))return reply([{id:latest}]);
     if(p.endsWith('/versions/'+pins.version))return reply({id:pins.version,modules:[{content_base64:source.toString('base64')}],
@@ -91,6 +92,19 @@ test('simulated single upload, strict inheritance, deploy and rollback on failed
   assert.equal(ok.calls.filter(c=>c.path==='upload').length,1);
   const bad=fixture({public:true});await assert.rejects(run(e,bad),/SMOKE_FAILED_RECONCILE/);
   assert.equal(bad.calls.filter(c=>c.path.endsWith('/deployments')&&c.method==='POST').length,2);
+});
+test('smoke failures identify the guard without exposing private data and roll back once',async t=>{
+  const e={...env,RELEASE_MODE:'deploy',STAGING_DEPLOY_ENABLED:'true'};
+  const messages=[];t.mock.method(console,'error',s=>messages.push(JSON.parse(s)));
+  for(const [fault,reason,detail] of [[{active:true},'ACTIVE_DRIFT'],[{control:true},'CONTROL_CHANGED', 'public-hash'],
+    [{status:true},'CONTROL','public-status'],[{public:true},'ANONYMOUS_DASHBOARD','dashboard-denial']]){
+    messages.length=0;const f=fixture(fault);
+    await assert.rejects(run(e,f),/SMOKE_FAILED_RECONCILE/);
+    assert.ok(messages.some(m=>m.stage==='smoke-failed'&&m.reason===reason));
+    if(detail)assert.ok(messages.some(m=>m.stage==='smoke-check'&&m.check===detail));
+    assert.ok(!JSON.stringify(messages).includes(ns));
+    assert.equal(f.calls.filter(c=>c.path.endsWith('/deployments')&&c.method==='POST').length,2);
+  }
 });
 test('candidate package uses pinned bytes, not candidate execution',()=>{
   const read=(r,p)=>execFileSync('git',['show',r+':'+p],{maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});

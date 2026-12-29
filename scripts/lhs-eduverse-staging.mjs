@@ -176,14 +176,16 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
     const hashes={};
     for(const p of ['/','/health','/writing/writing.css','/icon.svg','/sw.js']){
       const r=await fetcher(origin+p,{redirect:'manual',cache:'no-store'});
+      if(post&&r.status!==200)console.error(JSON.stringify({stage:'smoke-check',check:'public-status',control:Object.keys(hashes).length,status:r.status}));
       check(r.status===200,'CONTROL');hashes[p]=sha(Buffer.from(await r.arrayBuffer()));
     }
     for(const p of bundle.paths){
       const r=await fetcher(origin+e.STAGING_QA_NAMESPACE+p,{redirect:'manual',cache:'no-store'});
       check(r.status===404,'ANONYMOUS_GATE');
     }
-    if(post)for(const p of ['/eduverse/','/eduverse/app.mjs','/eduverse/dashboard.css']){
+    if(post)for(const [index,p] of ['/eduverse/','/eduverse/app.mjs','/eduverse/dashboard.css'].entries()){
       const r=await fetcher(origin+p,{redirect:'manual',cache:'no-store'});
+      if(![401,403,404].includes(r.status))console.error(JSON.stringify({stage:'smoke-check',check:'dashboard-denial',control:index,status:r.status}));
       check([401,403,404].includes(r.status),'ANONYMOUS_DASHBOARD');
     }
     return hashes;
@@ -222,9 +224,15 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
   const result=await deploy(id);
   try{
     const current=await active();assertActive(current,result?.id,id);
-    check(ordered(before)===ordered(await controls(true)),'CONTROL_CHANGED');
+    const after=await controls(true);
+    const changed=Object.keys(before).findIndex(p=>before[p]!==after[p]);
+    if(changed!==-1)console.error(JSON.stringify({stage:'smoke-check',check:'public-hash',control:changed}));
+    check(ordered(before)===ordered(after),'CONTROL_CHANGED');
     return {stage:'smoke-pass',version:id,deployment:result.id,rollback:pins.version,paths:bundle.paths.length};
-  }catch{
+  }catch(error){
+    // Preserve the failing guard's code without exposing API bodies, paths or secrets.
+    const allowed=new Set(['ACTIVE_DRIFT','CONTROL','ANONYMOUS_GATE','ANONYMOUS_DASHBOARD','CONTROL_CHANGED']);
+    console.error(JSON.stringify({stage:'smoke-failed',reason:allowed.has(error?.message)?error.message:'SMOKE_TRANSPORT'}));
     const current=await active();
     if(current.versions?.length===1&&current.versions[0].version_id===id&&current.versions[0].percentage===100){
       await deploy(pins.version);
