@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {pins,oldClient,rewriteHtml,rewriteBackend,entrySourceOAuth,verifyModuleSet,run} from './lhs-oauth-staging.mjs';
 import {entrySource} from './lhs-eduverse-staging.mjs';
+import {compiledBridgeFixture,bridgeFromCompiled} from './lhs-oauth-compiled-fixture.mjs';
 
 const html='<script>initTokenClient({client_id:\''+oldClient+'\',scope:\'https://www.googleapis.com/auth/drive.readonly\'+(!readOnly&&(syncAuth||getPref(uploadPref)===\'1\')?\' \'+syncScope:\'\'),include_granted_scopes:true})</script>';
 test('frontend pins the staging client and read-only scope exactly once',()=>{
@@ -14,16 +15,21 @@ test('frontend pins the staging client and read-only scope exactly once',()=>{
   assert.throws(()=>rewriteHtml(html+html));
   assert.throws(()=>rewriteHtml(html.replace('initTokenClient','other')));
 });
-test('actual member worker contract preserves subject and narrows scope',()=>{
-  const src=readFileSync(new URL('../member-session/worker.mjs',import.meta.url),'utf8');
+test('compiled retained-shape bridge preserves subject and narrows scope',()=>{
+  const src=compiledBridgeFixture(oldClient);
   const out=rewriteBackend(src);
-  assert.ok(out.includes("const LHS_DRIVE_CLIENT='"+pins.client+"';"));
-  assert.match(out,/info\.aud!==LHS_DRIVE_CLIENT\|\|info\.azp!==LHS_DRIVE_CLIENT\|\|info\.sub!==bound\.subject/);
-  assert.match(out,/info\.email!==env\.PILOT_EMAIL/);
-  assert.match(out,/identity\.nonce!==pending\.nonce/);
+  assert.ok(out.includes('var LHS_DRIVE_CLIENT = "'+pins.client+'";'));
+  assert.match(out,/info\.aud !== LHS_DRIVE_CLIENT \|\| info\.azp !== LHS_DRIVE_CLIENT/);
+  assert.match(out,/bound\?\.subject !== info\.sub/);
+  assert.match(out,/!scopes\.includes/);
+  const bridge=bridgeFromCompiled(out);
+  assert.ok(bridge.indexOf('bound?.subject !== info.sub')<bridge.indexOf('const existing ='));
   const check=spawnSync(process.execPath,['--check','--input-type=module'],{input:out,encoding:'utf8'});
   assert.equal(check.status,0,check.stderr);
-  assert.throws(()=>rewriteBackend(src.replace('LHS_DRIVE_CLIENT','OTHER_CLIENT')));
+  for(const marker of ['LHS_DRIVE_CLIENT','info.aud !==','bound?.subject !== info.sub','const existing =','drive/v3/about'])
+    assert.throws(()=>rewriteBackend(src.replace(marker,'BROKEN')));
+  assert.throws(()=>rewriteBackend(src+src));
+  assert.throws(()=>rewriteBackend(readFileSync(new URL('../member-session/worker.mjs',import.meta.url),'utf8')),/BACKEND_CONTRACT/);
 });
 test('generated entry parses and preserves denied routes',async()=>{
   const source=entrySourceOAuth();
@@ -50,7 +56,7 @@ test('disabled flags and absent credentials stop before any network call',async(
 });
 test('all five baseline modules must match before the staging overlay is built',()=>{
   const revision='eduverse-owner-gate-v1-11111111-1111-4111-8111-111111111111';
-  const source=readFileSync(new URL('../member-session/worker.mjs',import.meta.url));
+  const source=Buffer.from(compiledBridgeFixture(oldClient));
   const expected={modules:new Map([
     ['qa-entry.js',Buffer.from('unused')],['qa-ui.js',Buffer.from('ui')],
     ['stage-s1-entry.js',source],['qa-eduverse.js',Buffer.from('wrapper')],

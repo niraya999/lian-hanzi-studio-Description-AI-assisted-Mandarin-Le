@@ -19,25 +19,32 @@ const ordered=x=>JSON.stringify(x,(_,v)=>v&&typeof v==='object'&&!Array.isArray(
 function once(s,a,b){check(s.split(a).length===2,'SOURCE_CONTRACT');return s.replace(a,()=>b);}
 const oldScope="scope:'https://www.googleapis.com/auth/drive.readonly'+(!readOnly&&(syncAuth||getPref(uploadPref)==='1')?' '+syncScope:''),include_granted_scopes:true";
 const newScope="scope:'https://www.googleapis.com/auth/drive.readonly',include_granted_scopes:false";
-const oldBridge="!scopes.some(scope=>scope==='https://www.googleapis.com/auth/drive.readonly'||scope==='https://www.googleapis.com/auth/drive')";
-const newBridge="!scopes.includes('https://www.googleapis.com/auth/drive.readonly')||scopes.some(scope=>!['https://www.googleapis.com/auth/drive.readonly','https://www.googleapis.com/auth/userinfo.email','openid','email'].includes(scope))";
 
 export function rewriteHtml(html){
   check(html.includes('initTokenClient'),'FRONTEND_CONTRACT');
   return once(once(html,oldClient,pins.client),oldScope,newScope);
 }
 export function rewriteBackend(source){
-  const a="const LHS_DRIVE_CLIENT='"+oldClient+"';";
-  const b="const LHS_DRIVE_CLIENT='"+pins.client+"';";
-  check(source.includes('info.aud!==LHS_DRIVE_CLIENT')&&source.includes('info.azp!==LHS_DRIVE_CLIENT')&&
-    source.includes('info.sub!==bound.subject'),'BACKEND_CONTRACT');
-  let out=once(once(source,a,b),oldBridge,newBridge);
-  const early=/  \/\/ Retain the existing valid member session \(including its remembered expiry\)\.\r?\n  const existing=cookie\(req,SID\);\r?\n  if\(existing\)\{[\s\S]*?\r?\n  \}\r?\n  const token=match\[1\];/g;
-  const hits=[...out.matchAll(early)];check(hits.length===1,'SESSION_CONTRACT');
-  const retained=hits[0][0], lookup=retained.slice(retained.indexOf('  if(existing)'),retained.lastIndexOf('  const token='));
-  out=out.replace(early,'  const existing=cookie(req,SID);\n  const token=match[1];');
-  return once(out,'  const ttl=Math.min(3600,Number(info.exp)-s-10);',
-    lookup+'  const ttl=Math.min(3600,Number(info.exp)-s-10);');
+  // The retained Worker is compiled JavaScript, not member-session/worker.mjs.
+  // Only accept the pinned compiled bridge shape. The enclosing module is
+  // independently hash-verified before this transformation in verifyModuleSet.
+  const start='async function bridgeDriveSession(',end='\n}\n__name(bridgeDriveSession,';
+  check(source.split(start).length===2&&source.split(end).length===2,'BACKEND_CONTRACT');
+  const a=source.indexOf(start),z=source.indexOf(end,a);
+  check(z>a,'BACKEND_CONTRACT');
+  const bridge=source.slice(a,z+2);
+  const orderedChecks=['tokeninfo','info.aud !== LHS_DRIVE_CLIENT','info.azp !== LHS_DRIVE_CLIENT',
+    'info.email &&','drive/v3/about','allowedEmail(env, about','const bound =',
+    'if (bound?.subject !== info.sub)','const existing = cookie(req, SID)',
+    'if (old) return','const ttl = Math.min'];
+  let pos=-1;
+  for(const marker of orderedChecks){const n=bridge.indexOf(marker);check(n>pos,'BACKEND_CONTRACT');pos=n;}
+  const broad='!scopes.some((scope) => scope === "https://www.googleapis.com/auth/drive.readonly" || scope === "https://www.googleapis.com/auth/drive")';
+  const narrow='(!scopes.includes("https://www.googleapis.com/auth/drive.readonly") || scopes.some((scope) => !["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/userinfo.email", "openid", "email"].includes(scope)))';
+  const updated=once(bridge,broad,narrow);
+  const declaration='var LHS_DRIVE_CLIENT = "'+oldClient+'";';
+  const out=once(source,bridge,updated);
+  return once(out,declaration,'var LHS_DRIVE_CLIENT = "'+pins.client+'";');
 }
 
 // The original application still decides authorization before any QA HTML is rewritten.
