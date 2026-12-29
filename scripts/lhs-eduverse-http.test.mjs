@@ -4,7 +4,8 @@ import {createServer} from 'node:http';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {execFileSync} from 'node:child_process';
-import {entrySource,readyRevision,guardRuntimeWrapper,pins} from './lhs-eduverse-staging.mjs';
+import {entrySource,readinessRevision,guardRuntimeWrapper,pins} from './lhs-eduverse-staging.mjs';
+const readyRevision=readinessRevision('12345678-1234-4234-8234-123456789abc');
 
 // All HTTP traffic stays on loopback. The session and both databases are synthetic.
 const show=p=>execFileSync('git',['show',pins.candidate+':'+p],{maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
@@ -41,7 +42,7 @@ async function harness(){
       return new Response(null,{status:404});
     }};`);
   const ui=moduleUrl('export default '+JSON.stringify({'index.html':'Synthetic dashboard','app.mjs':'export {}','dashboard.css':'body{}'})+';');
-  const entry=entrySource()
+  const entry=entrySource(readyRevision)
     .replace("'./stage-s1-entry.js'",JSON.stringify(legacy))
     .replace("'./qa-eduverse.js'",JSON.stringify(moduleUrl(wrapper)))
     .replace("'./qa-ui.js'",JSON.stringify(ui));

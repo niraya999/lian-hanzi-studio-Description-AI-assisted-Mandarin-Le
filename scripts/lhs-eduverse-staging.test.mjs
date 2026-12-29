@@ -4,11 +4,12 @@ import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {sha,buildOverlay,runtimePaths,qaSupportPaths} from './lhs-navigation-staging.mjs';
 import {assetEntries} from './lhs-staging-release.mjs';
-import {pins,readyRevision,waitForCandidate,correctRetainedShell,packageCandidate,runGuarded,validateD1Config} from './lhs-eduverse-staging.mjs';
+import {pins,readinessRevision,waitForCandidate,correctRetainedShell,packageCandidate,runGuarded,validateD1Config} from './lhs-eduverse-staging.mjs';
 
 const db='11111111-1111-4111-8111-111111111111',member='22222222-2222-4222-8222-222222222222';
 const uploaded='33333333-3333-4333-8333-333333333333',deployment='44444444-4444-4444-8444-444444444444';
-const activeDeployment='55555555-5555-4555-8555-555555555555',rollbackDeployment='66666666-6666-4666-8666-666666666666';
+const activeDeployment=pins.deployment,rollbackDeployment='66666666-6666-4666-8666-666666666666';
+const readyRevision=readinessRevision('77777777-7777-4777-8777-777777777777');
 const ns='/__edlqa_'+'0'.repeat(32),source=Buffer.from('fixture retained source');
 const baselineUi=execFileSync('git',['show',pins.candidate+':eduverse/index.html']);
 const env={RELEASE_MODE:'preflight',STAGING_DEPLOY_ENABLED:'false',CLOUDFLARE_API_TOKEN:'cfat_fixture',
@@ -20,7 +21,7 @@ const env={RELEASE_MODE:'preflight',STAGING_DEPLOY_ENABLED:'false',CLOUDFLARE_AP
   STAGING_QA_ATTESTATION_ID:db,STAGING_QA_ATTESTATION_NAME:'lhs-eduverse-qa',
   STAGING_QA_ATTESTATION_MARKER:'lhs-eduverse-qa-v1'};
 const moduleNames=['qa-entry.js','qa-ui.js','stage-s1-entry.js','qa-eduverse.js','eduverse-dashboard.js'];
-const prepare=()=>({modules:new Map(moduleNames.map(n=>[n,Buffer.from('fixture '+n)])),
+const prepare=()=>({revision:readyRevision,modules:new Map(moduleNames.map(n=>[n,Buffer.from('fixture '+n)])),
   paths:Array.from({length:51},(_,i)=>'/fixture/'+i+'.js')});
 const columns={qa_store_identity:['singleton','identity'],students:['student_id','current_grade','display_name'],
   checkpoints:['student_id','checkpoint_id','study_grade','subject','progress_json','saved_at'],
@@ -96,6 +97,8 @@ test('preflight is read-only and exact pins fail closed',async()=>{
   await assert.rejects(run({...env,STAGING_EDUVERSE_ACTIVE_DEPLOYMENT:''},fixture()),/ACTIVE_DEPLOYMENT_PIN/);
 });
 test('rollback baseline separates active deployment, source version and latest upload',async()=>{
+  assert.equal(pins.latest,'15770977-c664-4b16-95b1-07cb77add2a7');
+  assert.equal(pins.deployment,'115637c9-d420-4951-b683-ee9da825748b');
   assert.notEqual(activeDeployment,pins.version);assert.notEqual(pins.latest,pins.version);
   for(const [fault,reason] of [['deployment','ACTIVE_DRIFT'],['latest','LATEST_DRIFT']]){
     const f=fixture(),transport=async(url,init={})=>{
@@ -118,12 +121,15 @@ test('simulated single upload, strict inheritance, deploy and rollback on failed
 });
 
 test('readiness accepts only exact stale bytes followed by the stamped denial',async t=>{
+  const previous=readinessRevision('88888888-8888-4888-8888-888888888888');
+  assert.notEqual(previous,readyRevision);
+  assert.throws(()=>readinessRevision('not-a-uuid'),/READINESS_CONFIG/);
   const response=(status,body='',marker)=>new Response(body,{status,
     headers:marker===undefined?{}:{'X-LHS-QA-Revision':marker}});
   const runReady=async responses=>{
     let calls=0,waits=0;
     const promise=waitForCandidate(async()=>{calls++;return responses.shift()??response(200,baselineUi);},
-      uploaded,sha(baselineUi),{attempts:3,sleep:async()=>{waits++;}});
+      uploaded,sha(baselineUi),{revision:readyRevision,attempts:3,sleep:async()=>{waits++;}});
     return {promise,counts:()=>({calls,waits})};
   };
   const ok=await runReady([response(200,baselineUi),response(200,baselineUi),response(401,'',readyRevision)]);
@@ -131,6 +137,7 @@ test('readiness accepts only exact stale bytes followed by the stamped denial',a
   for(const [responses,reason] of [
     [[response(200,'unexpected')],'READINESS_UNVERIFIED'],
     [[response(401,'','wrong')],'READINESS_REVISION'],
+    [[response(401,'',previous)],'READINESS_REVISION'],
     [[response(200,'',readyRevision)],'ANONYMOUS_DASHBOARD'],
     [[response(403,'',readyRevision)],'READINESS_DENIAL'],
     [[response(404,'',readyRevision)],'READINESS_DENIAL'],

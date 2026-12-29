@@ -1,5 +1,6 @@
 import {execFileSync} from 'node:child_process';
 import {gzipSync} from 'node:zlib';
+import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {sha} from './lhs-navigation-staging.mjs';
 import {assetEntries} from './lhs-staging-release.mjs';
@@ -8,7 +9,8 @@ import {assetEntries} from './lhs-staging-release.mjs';
 export const pins=Object.freeze({
   candidate:'90bf93d3cb1e490b00ad1d284b8dc96bbb25a355',
   version:'ff587c75-3d5a-4ca0-8635-0ad5a5d7644e',
-  latest:'cdb00628-f222-490f-b9fc-009e1fdbc500',
+  latest:'15770977-c664-4b16-95b1-07cb77add2a7',
+  deployment:'115637c9-d420-4951-b683-ee9da825748b',
   source:'c3b478e5fe8112ce7f067d165d26e3af7f3da130ea0fce341e57f41ad3eb2d68'
 });
 const worker='lhs-r6-staging',origin='https://lhs-r6-staging.mrtnhasen.workers.dev';
@@ -38,11 +40,17 @@ const view=b=>b.map(x=>({name:x.name,type:x.type,...(x.type==='plain_text'?{text
   ...(x.type==='d1'?{id:x.database_id??x.id}:{})})).sort((a,b)=>a.name.localeCompare(b.name));
 const list=x=>Array.isArray(x)?x:x?.deployments??x?.versions??[];
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
-export const readyRevision='eduverse-owner-gate-v1-'+pins.candidate;
+export const readinessRevision=nonce=>{
+  check(uuid(nonce),'READINESS_CONFIG');
+  return 'eduverse-owner-gate-v1-'+nonce;
+};
+const validRevision=r=>typeof r==='string'&&r.startsWith('eduverse-owner-gate-v1-')&&
+  uuid(r.slice('eduverse-owner-gate-v1-'.length));
 
 // Stamp only the readiness response, after the real authorization handler.
 // The marker proves which code ran; it never grants access or changes status.
-export function entrySource(){
+export function entrySource(revision){
+  check(validRevision(revision),'READINESS_CONFIG');
   return `import legacy from './stage-s1-entry.js';
 import {createStagingEduverse} from './qa-eduverse.js';
 import ui from './qa-ui.js';
@@ -53,7 +61,7 @@ export default {async fetch(req,env,ctx){
   if(url.pathname==='/eduverse/'&&url.searchParams.size===1&&
     /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(url.searchParams.get('__lhs_ready')||'')){
     const headers=new Headers(response.headers);
-    headers.set('X-LHS-QA-Revision',${JSON.stringify(readyRevision)});
+    headers.set('X-LHS-QA-Revision',${JSON.stringify(revision)});
     headers.set('Cache-Control','private, no-store');
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   }
@@ -65,14 +73,14 @@ export default {async fetch(req,env,ctx){
 // Only the exact pre-deploy public response can be treated as stale.
 // Every response stamped by the candidate must already deny anonymous access.
 export async function waitForCandidate(fetcher,version,baselineHash,{
-  sleep=ms=>new Promise(r=>setTimeout(r,ms)),attempts=20
+  sleep=ms=>new Promise(r=>setTimeout(r,ms)),attempts=20,revision
 }={}){
-  check(uuid(version)&&/^[a-f0-9]{64}$/.test(baselineHash),'READINESS_CONFIG');
+  check(uuid(version)&&validRevision(revision)&&/^[a-f0-9]{64}$/.test(baselineHash),'READINESS_CONFIG');
   for(let i=0;i<attempts;i++){
     const r=await fetcher(origin+'/eduverse/?__lhs_ready='+version,{redirect:'manual',cache:'no-store'});
     const marker=r.headers.get('X-LHS-QA-Revision');
     if(marker!==null){
-      check(marker===readyRevision,'READINESS_REVISION');
+      check(marker===revision,'READINESS_REVISION');
       if(r.status===200){
         console.error(JSON.stringify({stage:'smoke-check',check:'dashboard-denial',control:0,status:r.status}));
         throw Error('ANONYMOUS_DASHBOARD');
@@ -138,13 +146,14 @@ export function packageCandidate(source,ns,read=show){
   const guardedWrapper=guardRuntimeWrapper(wrapperBytes);
   const wrapper=once(guardedWrapper,
     "import dashboard from '../../member-session/eduverse-dashboard-worker.mjs';","import dashboard from './eduverse-dashboard.js';");
+  const revision=readinessRevision(randomUUID());
   const modules=new Map([
-    ['qa-entry.js',Buffer.from(entrySource())],
+    ['qa-entry.js',Buffer.from(entrySource(revision))],
     ['qa-ui.js',Buffer.from('export default '+JSON.stringify(ui)+';\n')],
     ['stage-s1-entry.js',corrected.source],['qa-eduverse.js',Buffer.from(wrapper)],['eduverse-dashboard.js',dashboard]
   ]);
   check(gzipSync(Buffer.concat([...modules.values()])).length<3*1024*1024,'BUNDLE_SIZE');
-  return {modules,paths:corrected.paths};
+  return {modules,paths:corrected.paths,revision};
 }
 
 export function correctRetainedShell(source,readerHash,ns){
@@ -203,7 +212,7 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
   check(/^\/__edlqa_[a-f0-9]{32}$/.test(e.STAGING_QA_NAMESPACE??'')&&
     e.STAGING_OWNER_EMAIL==='martin@installindonesia.org','STAGING_CONFIG');
   const activeDeployment=e.STAGING_EDUVERSE_ACTIVE_DEPLOYMENT;
-  check(uuid(activeDeployment),'ACTIVE_DEPLOYMENT_PIN');
+  check(activeDeployment===pins.deployment,'ACTIVE_DEPLOYMENT_PIN');
   validateD1Config(e);
   const api=async(path,init={})=>{
     const res=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID+path,
@@ -242,6 +251,7 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
     sha(Buffer.from(memberId))===e.STAGING_MEMBER_D1_ID_SHA256,'MEMBER_D1');
   const db=verifyD1Attestation(e,member.database_id??member.id);
   const bundle=prepare(source,e.STAGING_QA_NAMESPACE);
+  check(validRevision(bundle.revision),'READINESS_CONFIG');
   check(bundle.modules instanceof Map&&ordered([...bundle.modules.keys()].sort())===ordered(
     ['qa-entry.js','qa-ui.js','stage-s1-entry.js','qa-eduverse.js','eduverse-dashboard.js'].sort()),'MODULES');
   check(bundle.paths.length>=51&&bundle.paths.length<=55&&new Set(bundle.paths).size===bundle.paths.length&&
@@ -304,7 +314,7 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
   const result=await deploy(id);
   try{
     const current=await active();assertActive(current,result?.id,id);
-    await waitForCandidate(fetcher,id,oldDashboardHash,readinessOptions);
+    await waitForCandidate(fetcher,id,oldDashboardHash,{...readinessOptions,revision:bundle.revision});
     const after=await controls(true);
     const changed=Object.keys(before).findIndex(p=>before[p]!==after[p]);
     if(changed!==-1)console.error(JSON.stringify({stage:'smoke-check',check:'public-hash',control:changed}));
