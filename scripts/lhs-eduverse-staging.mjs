@@ -8,7 +8,7 @@ import {assetEntries} from './lhs-staging-release.mjs';
 export const pins=Object.freeze({
   candidate:'90bf93d3cb1e490b00ad1d284b8dc96bbb25a355',
   version:'ff587c75-3d5a-4ca0-8635-0ad5a5d7644e',
-  deployment:'06a6b591-8c7c-4d41-a62d-6a1b746f7607',
+  latest:'cdb00628-f222-490f-b9fc-009e1fdbc500',
   source:'c3b478e5fe8112ce7f067d165d26e3af7f3da130ea0fce341e57f41ad3eb2d68'
 });
 const worker='lhs-r6-staging',origin='https://lhs-r6-staging.mrtnhasen.workers.dev';
@@ -153,6 +153,8 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
   check(/^cfat_/.test(e.CLOUDFLARE_API_TOKEN??'')&&/^[a-f0-9]{32}$/.test(e.CF_ACCOUNT_ID??''),'AUTH_CONFIG');
   check(/^\/__edlqa_[a-f0-9]{32}$/.test(e.STAGING_QA_NAMESPACE??'')&&
     e.STAGING_OWNER_EMAIL==='martin@installindonesia.org','STAGING_CONFIG');
+  const activeDeployment=e.STAGING_EDUVERSE_ACTIVE_DEPLOYMENT;
+  check(uuid(activeDeployment),'ACTIVE_DEPLOYMENT_PIN');
   validateD1Config(e);
   const api=async(path,init={})=>{
     const res=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID+path,
@@ -169,8 +171,8 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
     body:JSON.stringify({strategy:'percentage',versions:[{version_id:id,percentage:100}]})});
   const assertActive=(d,id,versionId)=>check(d?.id===id&&d.versions?.length===1&&
     d.versions[0].version_id===versionId&&d.versions[0].percentage===100,'ACTIVE_DRIFT');
-  const initial=await active();assertActive(initial,pins.deployment,pins.version);
-  check((await latest())?.id===pins.version,'LATEST_DRIFT');
+  const initial=await active();assertActive(initial,activeDeployment,pins.version);
+  check((await latest())?.id===pins.latest,'LATEST_DRIFT');
   const v=await version(pins.version);
   check(v.id===pins.version&&v.modules?.length===1,'VERSION_SHAPE');
   const source=Buffer.from(v.modules[0].content_base64,'base64');
@@ -225,8 +227,8 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
     annotations:{'workers/message':'Isolated Eduverse QA','workers/commit_sha':pins.candidate}};
   const form=new FormData();form.set('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}));
   for(const [name,bytes] of bundle.modules)form.set(name,new Blob([bytes],{type:'application/javascript+module'}),name);
-  assertActive(await active(),pins.deployment,pins.version);
-  check((await latest())?.id===pins.version,'CONCURRENT_CHANGE');
+  assertActive(await active(),activeDeployment,pins.version);
+  check((await latest())?.id===pins.latest,'CONCURRENT_CHANGE');
   // An ambiguous write must be reconciled manually. Never retry a POST.
   console.log(JSON.stringify({stage:'upload-intent',rollback:pins.version}));
   const upload=await api(sp+'/versions?bindings_inherit=strict',{method:'POST',body:form});
@@ -241,7 +243,7 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
     newBindings.find(b=>b.name==='EDUVERSE_DB').type==='d1'&&
     (newBindings.find(b=>b.name==='EDUVERSE_DB').database_id??newBindings.find(b=>b.name==='EDUVERSE_DB').id)===db,'UPLOAD_BINDINGS');
   check(ordered(config(next))===ordered(cfg)&&ordered(runtime(next))===ordered(rt),'UPLOAD_CONFIG');
-  assertActive(await active(),pins.deployment,pins.version);
+  assertActive(await active(),activeDeployment,pins.version);
   check((await latest())?.id===id,'CONCURRENT_CHANGE');
   console.log(JSON.stringify({stage:'deploy-intent',version:id,rollback:pins.version}));
   const result=await deploy(id);
@@ -258,10 +260,11 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
     console.error(JSON.stringify({stage:'smoke-failed',reason:allowed.has(error?.message)?error.message:'SMOKE_TRANSPORT'}));
     const current=await active();
     if(current.versions?.length===1&&current.versions[0].version_id===id&&current.versions[0].percentage===100){
-      await deploy(pins.version);
-      const back=await active();check(back.versions?.length===1&&back.versions[0].version_id===pins.version&&
+      const rollback=await deploy(pins.version);
+      const back=await active();check(uuid(rollback?.id)&&back.id===rollback.id&&
+        back.versions?.length===1&&back.versions[0].version_id===pins.version&&
         back.versions[0].percentage===100,'ROLLBACK_UNVERIFIED');
-      console.log(JSON.stringify({stage:'rolled-back',version:pins.version}));
+      console.log(JSON.stringify({stage:'rolled-back',version:pins.version,deployment:back.id}));
     }
     throw Error('SMOKE_FAILED_RECONCILE');
   }

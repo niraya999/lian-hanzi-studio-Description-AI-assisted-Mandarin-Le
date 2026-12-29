@@ -29,6 +29,16 @@ proof of the database contents. Require protected main-only owner review.
 
 ## One guarded attempt
 
+After a rollback, independently read the active deployment ID and its version,
+and the latest uploaded version ID. Cloudflare creates a new deployment on
+rollback without making the rolled-back version the latest upload. Set
+STAGING_EDUVERSE_ACTIVE_DEPLOYMENT to the verified active deployment ID only
+after review. The script pins the rollback source version and latest uploaded
+version separately. Missing or changed metadata blocks before upload.
+The dashboard rollout history shows version IDs but may omit the deployment
+ID. Obtain that ID through an authorized read-only deployment metadata view;
+do not substitute a version ID or guess. No environment variable is set by CI.
+
 Keep STAGING_DEPLOY_ENABLED=false for preflight. For one approved deployment
 set it true and manually dispatch deploy on trusted main. The script checks
 exact active/latest version, source and asset pins, runtime settings, staging

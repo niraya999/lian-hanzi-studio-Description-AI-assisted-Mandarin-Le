@@ -8,8 +8,10 @@ import {pins,correctRetainedShell,packageCandidate,runGuarded,validateD1Config} 
 
 const db='11111111-1111-4111-8111-111111111111',member='22222222-2222-4222-8222-222222222222';
 const uploaded='33333333-3333-4333-8333-333333333333',deployment='44444444-4444-4444-8444-444444444444';
+const activeDeployment='55555555-5555-4555-8555-555555555555',rollbackDeployment='66666666-6666-4666-8666-666666666666';
 const ns='/__edlqa_'+'0'.repeat(32),source=Buffer.from('fixture retained source');
 const env={RELEASE_MODE:'preflight',STAGING_DEPLOY_ENABLED:'false',CLOUDFLARE_API_TOKEN:'cfat_fixture',
+  STAGING_EDUVERSE_ACTIVE_DEPLOYMENT:activeDeployment,
   CF_ACCOUNT_ID:'a'.repeat(32),STAGING_QA_NAMESPACE:ns,STAGING_OWNER_EMAIL:'martin@installindonesia.org',
   STAGING_EDUVERSE_DB_ID:db,STAGING_EDUVERSE_DB_NAME:'lhs-eduverse-qa',STAGING_PRODUCTION_D1_ID_SHA256:'b'.repeat(64),
   STAGING_MEMBER_D1_ID_SHA256:sha(Buffer.from(member)),
@@ -23,7 +25,7 @@ const columns={qa_store_identity:['singleton','identity'],students:['student_id'
   checkpoints:['student_id','checkpoint_id','study_grade','subject','progress_json','saved_at'],
   eduverse_reference:['key','value_json']};
 function fixture(fault={}){
-  let active=pins.version,latest=pins.version,dep=pins.deployment,parts=null,post=false;
+  let active=pins.version,latest=pins.latest,dep=activeDeployment,parts=null,post=false;
   const calls=[],bs=[{name:'ASSETS',type:'assets'},{name:'GOOGLE_CLIENT_ID',type:'plain_text',text:'fixture'},
     {name:'LIMIT_SALT',type:'secret_text'},{name:'MEMBER_ORIGIN',type:'plain_text',text:'https://lhs-r6-staging.mrtnhasen.workers.dev'},
     {name:'MEMBER_SESSIONS',type:'d1',database_id:member},{name:'PILOT_ENABLED',type:'plain_text',text:'1'},
@@ -42,7 +44,7 @@ function fixture(fault={}){
     const p=u.pathname;
     if(p.includes('/d1/'))throw Error('DIRECT_D1_FORBIDDEN');
     if(p.endsWith('/deployments')){
-      if(method==='POST'){const id=JSON.parse(init.body).versions[0].version_id;active=id;dep=id===pins.version?pins.deployment:deployment;post=id!==pins.version;return reply({id:dep});}
+      if(method==='POST'){const id=JSON.parse(init.body).versions[0].version_id;active=id;dep=id===pins.version?rollbackDeployment:deployment;post=id!==pins.version;return reply({id:dep});}
       return reply([{id:fault.active&&post?'unexpected-deployment':dep,versions:[{version_id:active,percentage:100}]}]);
     }
     if(p.endsWith('/versions'))return reply([{id:latest}]);
@@ -85,6 +87,21 @@ test('preflight is read-only and exact pins fail closed',async()=>{
     assert.ok(!bad.calls.some(c=>c.path==='upload'));
   }
   await assert.rejects(run({...env,RELEASE_MODE:'deploy'},fixture()),/DEPLOY_FLAG/);
+  await assert.rejects(run({...env,STAGING_EDUVERSE_ACTIVE_DEPLOYMENT:''},fixture()),/ACTIVE_DEPLOYMENT_PIN/);
+});
+test('rollback baseline separates active deployment, source version and latest upload',async()=>{
+  assert.notEqual(activeDeployment,pins.version);assert.notEqual(pins.latest,pins.version);
+  for(const [fault,reason] of [['deployment','ACTIVE_DRIFT'],['latest','LATEST_DRIFT']]){
+    const f=fixture(),transport=async(url,init={})=>{
+      const p=new URL(url).pathname;
+      if(fault==='deployment'&&p.endsWith('/deployments'))return Response.json({success:true,result:[
+        {id:'77777777-7777-4777-8777-777777777777',versions:[{version_id:pins.version,percentage:100}]}]});
+      if(fault==='latest'&&p.endsWith('/versions'))return Response.json({success:true,result:[{id:pins.version}]});
+      return f.transport(url,init);
+    };
+    await assert.rejects(run(env,{transport}),new RegExp(reason));
+    assert.ok(!f.calls.some(c=>c.path==='upload'));
+  }
 });
 test('simulated single upload, strict inheritance, deploy and rollback on failed smoke',async()=>{
   const e={...env,RELEASE_MODE:'deploy',STAGING_DEPLOY_ENABLED:'true'};
