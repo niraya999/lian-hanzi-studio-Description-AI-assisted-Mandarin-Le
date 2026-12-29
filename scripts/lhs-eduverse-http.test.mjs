@@ -4,7 +4,8 @@ import {createServer} from 'node:http';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {execFileSync} from 'node:child_process';
-import {guardRuntimeWrapper,pins} from './lhs-eduverse-staging.mjs';
+import {entrySource,readinessRevision,guardRuntimeWrapper,pins} from './lhs-eduverse-staging.mjs';
+const readyRevision=readinessRevision('12345678-1234-4234-8234-123456789abc');
 
 // All HTTP traffic stays on loopback. The session and both databases are synthetic.
 const show=p=>execFileSync('git',['show',pins.candidate+':'+p],{maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
@@ -13,7 +14,6 @@ const member=(await import(moduleUrl(show('member-session/worker.bundle.txt'))))
 const dashboard=moduleUrl(show('member-session/eduverse-dashboard-worker.mjs'));
 const wrapper=guardRuntimeWrapper(show('staging/eduverse-qa/worker.mjs'))
   .replace("import dashboard from '../../member-session/eduverse-dashboard-worker.mjs';",'import dashboard from '+JSON.stringify(dashboard)+';');
-const {createStagingEduverse}=await import(moduleUrl(wrapper));
 const origin='https://lhs-r6-staging.mrtnhasen.workers.dev';
 const owner='martin@installindonesia.org', cookie='a'.repeat(64);
 const digest=s=>createHash('sha256').update(s).digest('hex');
@@ -34,13 +34,19 @@ async function harness(){
   const env={STAGING_ONLY:'1',MEMBER_ORIGIN:origin,PILOT_ENABLED:'1',PILOT_EMAIL:owner,
     PILOT_HOSTED_DOMAIN:'installindonesia.org',GOOGLE_CLIENT_ID:'fixture.apps.googleusercontent.com',
     MEMBER_SESSIONS:d1(sessions),EDUVERSE_DB:d1(data)};
-  const legacy={async fetch(req){
-    const path=new URL(req.url).pathname;
-    if(path==='/api/member-session')return member.fetch(req,env);
-    if(path==='/'||path==='/health'||path==='/sw.js')return new Response('unchanged '+path);
-    return new Response(null,{status:404});
-  }};
-  const app=createStagingEduverse(legacy,{ui:{'index.html':'Synthetic dashboard','app.mjs':'export {}','dashboard.css':'body{}'}});
+  const legacy=moduleUrl(`import member from ${JSON.stringify(moduleUrl(show('member-session/worker.bundle.txt')))};
+    export default {async fetch(req,env){
+      const path=new URL(req.url).pathname;
+      if(path==='/api/member-session')return member.fetch(req,env);
+      if(path==='/'||path==='/health'||path==='/sw.js')return new Response('unchanged '+path);
+      return new Response(null,{status:404});
+    }};`);
+  const ui=moduleUrl('export default '+JSON.stringify({'index.html':'Synthetic dashboard','app.mjs':'export {}','dashboard.css':'body{}'})+';');
+  const entry=entrySource(readyRevision)
+    .replace("'./stage-s1-entry.js'",JSON.stringify(legacy))
+    .replace("'./qa-eduverse.js'",JSON.stringify(moduleUrl(wrapper)))
+    .replace("'./qa-ui.js'",JSON.stringify(ui));
+  const app=(await import(moduleUrl(entry))).default;
   const server=createServer(async(req,res)=>{
     try{
       const chunks=[];for await(const c of req)chunks.push(c);
@@ -61,6 +67,17 @@ test('real member Worker contract and anonymous dashboard gate over local HTTP',
     assert.equal(Object.hasOwn(identity,'email'),false);
     for(const path of ['/eduverse/','/eduverse/app.mjs','/eduverse/dashboard.css']){
       const anon=await fetch(f.url+path,{redirect:'manual'});assert.ok([401,403,404].includes(anon.status));
+      assert.equal(anon.headers.has('X-LHS-QA-Revision'),false);
+    }
+    const probe=await fetch(f.url+'/eduverse/?__lhs_ready=12345678-1234-1234-1234-123456789abc',{redirect:'manual'});
+    assert.equal(probe.status,401);assert.equal(probe.headers.get('X-LHS-QA-Revision'),readyRevision);
+    assert.match(probe.headers.get('Cache-Control'),/no-store/);
+    const invalid=await fetch(f.url+'/eduverse/?__lhs_ready=invalid');
+    assert.equal(invalid.status,401);assert.equal(invalid.headers.has('X-LHS-QA-Revision'),false);
+    for(const path of ['/','/health','/sw.js']){
+      const publicControl=await fetch(f.url+path);assert.equal(publicControl.status,200);
+      assert.equal(await publicControl.text(),'unchanged '+path);
+      assert.equal(publicControl.headers.has('X-LHS-QA-Revision'),false);
     }
     const authorized=await fetch(f.url+'/eduverse/',{headers,redirect:'manual'});
     assert.equal(authorized.status,200);
