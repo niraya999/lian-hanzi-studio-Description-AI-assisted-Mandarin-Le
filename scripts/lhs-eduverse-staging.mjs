@@ -77,6 +77,11 @@ export function packageCandidate(source,ns,read=show){
 
 export function correctRetainedShell(source,readerHash,ns){
   check(sha(source)===pins.source,'CURRENT_SOURCE_HASH');
+  return correctShellLayout(source,readerHash,ns);
+}
+
+// Pure layout check also exercised with a public, synthetic CI fixture.
+export function correctShellLayout(source,readerHash,ns){
   check(/^\/__edlqa_[a-f0-9]{32}$/.test(ns??''),'QA_NAMESPACE');
   const text=source.toString('utf8');
   const entries=assetEntries(source,readerHash);

@@ -46,3 +46,17 @@ fails or QA fails, restore the pinned predecessor in the Cloudflare staging Work
 +version and unchanged bindings; reconcile ambiguous writes before any retry.
 Reset the flag to false and clean only the approved temporary credential after
 the attempt. No production deployment or binding changes are authorized here.
+
+## Evidence boundaries
+
+The mandatory CI bundle fixture uses a synthetic namespace and 51 synthetic
+asset entries with the pinned public reader. It exercises layout, parity,
+wrong-namespace, duplicate-shell and reader-drift guards without publishing
+private Worker source. The two optional owner-local retained-bundle tests remain
+separate and are skipped unless the authorized local module is supplied.
+
+The protected preflight and deploy both fetch the actual active Worker module
+and require the exact pinned source hash before packaging. They verify the
+actual 51-entry layout, shell-only change and all unrelated asset bytes before
+any upload. A mismatch blocks upload. The synthetic fixture is not evidence
+that the live retained bundle was inspected in pull-request CI.

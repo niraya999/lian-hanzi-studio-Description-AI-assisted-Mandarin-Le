@@ -3,7 +3,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/lhs-eduverse-staging*.yml'
-      - 'scripts/lhs-eduverse-staging*.mjs'
+      - 'scripts/lhs-eduverse*.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,4 +19,4 @@ jobs:
           node-version: '24'
       - name: Fetch pinned test data
         run: git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 90bf93d3cb1e490b00ad1d284b8dc96bbb25a355 9d9cede65ab6722f9709d63a0494a098323bb835 2d6a9c7ebef89eb368ae9bfa77521f56941058f2
-      - run: node --test scripts/lhs-eduverse-staging.test.mjs scripts/lhs-navigation-staging.test.mjs scripts/lhs-eduverse-runtime.test.mjs
+      - run: node --test scripts/lhs-eduverse-staging.test.mjs scripts/lhs-navigation-staging.test.mjs scripts/lhs-eduverse-runtime.test.mjs scripts/lhs-eduverse-bundle-fixture.test.mjs
