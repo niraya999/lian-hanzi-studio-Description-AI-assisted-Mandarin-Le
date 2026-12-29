@@ -15,13 +15,19 @@ const {createStagingEduverse}=await import('data:text/javascript;base64,'+Buffer
 const origin='https://lhs-r6-staging.mrtnhasen.workers.dev';
 function fixture(){
   const sql=new DatabaseSync(':memory:');sql.exec(read('staging/eduverse-qa/001-synthetic.sql').toString());
+  for(const p of ['member-session/migrations/0001_member_sessions.sql','member-session/migrations/0002_pilot_identity.sql'])
+    sql.exec(read(p).toString());
+  const expires=Math.floor(Date.now()/1000)+300;
+  sql.prepare('INSERT INTO pilot_identities VALUES(?,?)').run('martin@installindonesia.org','123');
+  sql.prepare('INSERT INTO sessions VALUES(?,?,?)').run(sha256('0'.repeat(64)),'123',expires);
+  const sessions={prepare(q){const stmt=sql.prepare(q);return {bind(...args){return {first:async()=>stmt.get(...args)};}};}};
   const queries=[];const db={prepare(q){queries.push(q);assert.match(q,/^SELECT\b/i);
     const stmt=sql.prepare(q);return {first:async()=>stmt.get(),all:async()=>({results:stmt.all()}),
       bind(...args){return {first:async()=>stmt.get(...args),all:async()=>({results:stmt.all(...args)})};}};}};
   let authenticated=true;
-  const legacy={fetch:async()=>Response.json(authenticated?{authenticated:true,email:'martin@installindonesia.org',expires:Math.floor(Date.now()/1000)+300}:{authenticated:false})};
+  const legacy={fetch:async()=>Response.json(authenticated?{authenticated:true,email:'martin@installindonesia.org',expires}:{authenticated:false})};
   const app=createStagingEduverse(legacy,{ui:{'index.html':'fixture'}});
-  const env={STAGING_ONLY:'1',MEMBER_ORIGIN:origin,EDUVERSE_DB:db};
+  const env={STAGING_ONLY:'1',MEMBER_ORIGIN:origin,EDUVERSE_DB:db,MEMBER_SESSIONS:sessions};
   const request=(data={op:'list'})=>app.fetch(new Request(origin+'/api/eduverse-d1/teacher',{
     method:'POST',headers:{Origin:origin,'Content-Type':'application/json',Cookie:'__Host-lhs-member='+'0'.repeat(64)},body:JSON.stringify(data)}),env,{});
   return {sql,queries,request,auth:v=>{authenticated=v;}};

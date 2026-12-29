@@ -48,6 +48,29 @@ export function guardRuntimeWrapper(bytes){
   const newRoster="      const counts=await db.prepare(\"SELECT COUNT(*) AS total, SUM(CASE WHEN (student_id='QA-SYNTH-A' AND current_grade=4 AND display_name='Synthetic learner A') OR (student_id='QA-SYNTH-B' AND current_grade=5 AND display_name='Synthetic learner B') THEN 1 ELSE 0 END) AS synthetic FROM students\").first();\n      if(counts?.total!==2||counts.synthetic!==2)return fail(503,'QA_ROSTER');\n      const fixtures=await db.prepare(\"SELECT COUNT(*) AS total, SUM(CASE WHEN student_id='QA-SYNTH-A' AND checkpoint_id='QA-CHECKPOINT-1' AND study_grade=4 AND subject='IPAS' AND saved_at='2026-12-01T00:00:00Z' AND progress_json='{\\\"sessionId\\\":\\\"QA-SESSION-1\\\",\\\"lessonTitle\\\":\\\"Synthetic chapter\\\",\\\"status\\\":\\\"PAUSED\\\",\\\"teacher\\\":\\\"Synthetic teacher\\\",\\\"summary\\\":\\\"Synthetic practice\\\"}' THEN 1 ELSE 0 END) AS synthetic FROM checkpoints\").first();\n      const refs=await db.prepare(\"SELECT COUNT(*) AS total, SUM(CASE WHEN key='dashboard-v1' AND value_json='{\\\"schema\\\":1,\\\"curriculum\\\":[{\\\"grade\\\":4,\\\"subject\\\":\\\"IPAS\\\",\\\"chapters\\\":[{\\\"title\\\":\\\"Synthetic chapter\\\",\\\"entries\\\":[]}]}],\\\"audit\\\":{},\\\"mappings\\\":{}}' THEN 1 ELSE 0 END) AS synthetic FROM eduverse_reference\").first();\n      if(fixtures?.total!==1||fixtures.synthetic!==1||refs?.total!==1||refs.synthetic!==1)return fail(503,'QA_FIXTURES');\n      if(data.op!=='list'&&!['QA-SYNTH-A','QA-SYNTH-B'].includes(data.studentId))return fail(503,'QA_ROSTER');";
   guardedWrapper=once(guardedWrapper,oldRoster,newRoster);
   guardedWrapper=once(guardedWrapper,"EDUVERSE_D1_GENERAL:'1',","EDUVERSE_D1_PILOT:'1',EDUVERSE_D1_GENERAL:'1',");
+  // The standard member status response does not include an email. Resolve the
+  // owner against the same bound session store used by the member Worker.
+  const ownerProof=`async function verifiedOwner(req,env,identity){
+  if(identity?.authenticated!==true||!Number.isSafeInteger(identity.expires)||
+    identity.expires<=Date.now()/1000||(identity.email!==undefined&&identity.email!==owner))return false;
+  const cookies=(req.headers.get('Cookie')||'').split(';').map(x=>x.trim())
+    .filter(x=>x.startsWith('__Host-lhs-member='));
+  if(cookies.length!==1||!/^__Host-lhs-member=[a-f0-9]{64}$/.test(cookies[0])||
+    !env.MEMBER_SESSIONS?.prepare)return false;
+  try{
+    const raw=cookies[0].slice('__Host-lhs-member='.length);
+    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw));
+    const digest=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+    const row=await env.MEMBER_SESSIONS.prepare('SELECT sessions.expires FROM sessions JOIN pilot_identities ON sessions.subject=pilot_identities.subject WHERE sessions.digest=? AND pilot_identities.email=? AND sessions.expires>?')
+      .bind(digest,owner,Math.floor(Date.now()/1000)).first();
+    return row?.expires===identity.expires;
+  }catch{return false;}
+}
+`;
+  guardedWrapper=once(guardedWrapper,'const syntheticId=',ownerProof+'const syntheticId=');
+  guardedWrapper=once(guardedWrapper,`if(identity?.authenticated!==true||identity.email!==owner||
+      !Number.isSafeInteger(identity.expires)||identity.expires<=Date.now()/1000)return fail(401,'SIGN_IN');`,
+    "if(!await verifiedOwner(req,env,identity))return fail(401,'SIGN_IN');");
   return guardedWrapper;
 }
 
