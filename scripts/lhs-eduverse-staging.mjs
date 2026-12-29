@@ -39,6 +39,18 @@ const view=b=>b.map(x=>({name:x.name,type:x.type,...(x.type==='plain_text'?{text
 const list=x=>Array.isArray(x)?x:x?.deployments??x?.versions??[];
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
 
+export function guardRuntimeWrapper(bytes){
+  check(sha(bytes)===wrapperHash,'WRAPPER_HASH');
+  let guardedWrapper=bytes.toString('utf8');
+  const oldRoster=`      const roster=(await db.prepare('SELECT student_id FROM students LIMIT 11').all()).results||[];
+      if(!roster.length||roster.length>10||!roster.every(r=>syntheticId(r.student_id))||
+        (data.op!=='list'&&!roster.some(r=>r.student_id===data.studentId)))return fail(503,'QA_ROSTER');`;
+  const newRoster="      const counts=await db.prepare(\"SELECT COUNT(*) AS total, SUM(CASE WHEN (student_id='QA-SYNTH-A' AND current_grade=4 AND display_name='Synthetic learner A') OR (student_id='QA-SYNTH-B' AND current_grade=5 AND display_name='Synthetic learner B') THEN 1 ELSE 0 END) AS synthetic FROM students\").first();\n      if(counts?.total!==2||counts.synthetic!==2)return fail(503,'QA_ROSTER');\n      const fixtures=await db.prepare(\"SELECT COUNT(*) AS total, SUM(CASE WHEN student_id='QA-SYNTH-A' AND checkpoint_id='QA-CHECKPOINT-1' AND study_grade=4 AND subject='IPAS' AND saved_at='2026-12-01T00:00:00Z' AND progress_json='{\\\"sessionId\\\":\\\"QA-SESSION-1\\\",\\\"lessonTitle\\\":\\\"Synthetic chapter\\\",\\\"status\\\":\\\"PAUSED\\\",\\\"teacher\\\":\\\"Synthetic teacher\\\",\\\"summary\\\":\\\"Synthetic practice\\\"}' THEN 1 ELSE 0 END) AS synthetic FROM checkpoints\").first();\n      const refs=await db.prepare(\"SELECT COUNT(*) AS total, SUM(CASE WHEN key='dashboard-v1' AND value_json='{\\\"schema\\\":1,\\\"curriculum\\\":[{\\\"grade\\\":4,\\\"subject\\\":\\\"IPAS\\\",\\\"chapters\\\":[{\\\"title\\\":\\\"Synthetic chapter\\\",\\\"entries\\\":[]}]}],\\\"audit\\\":{},\\\"mappings\\\":{}}' THEN 1 ELSE 0 END) AS synthetic FROM eduverse_reference\").first();\n      if(fixtures?.total!==1||fixtures.synthetic!==1||refs?.total!==1||refs.synthetic!==1)return fail(503,'QA_FIXTURES');\n      if(data.op!=='list'&&!['QA-SYNTH-A','QA-SYNTH-B'].includes(data.studentId))return fail(503,'QA_ROSTER');";
+  guardedWrapper=once(guardedWrapper,oldRoster,newRoster);
+  guardedWrapper=once(guardedWrapper,"EDUVERSE_D1_GENERAL:'1',","EDUVERSE_D1_PILOT:'1',EDUVERSE_D1_GENERAL:'1',");
+  return guardedWrapper;
+}
+
 export function packageCandidate(source,ns,read=show){
   check(sha(source)===pins.source,'CURRENT_SOURCE_HASH');
   check(/^\/__edlqa_[a-f0-9]{32}$/.test(ns??''),'QA_NAMESPACE');
@@ -51,7 +63,8 @@ export function packageCandidate(source,ns,read=show){
   const ui={};for(const [p,h] of Object.entries(uiHashes)){
     const b=read(pins.candidate,'eduverse/'+p);check(sha(b)===h,'UI_HASH');ui[p]=b.toString('utf8');
   }
-  const wrapper=once(wrapperBytes.toString('utf8'),
+  const guardedWrapper=guardRuntimeWrapper(wrapperBytes);
+  const wrapper=once(guardedWrapper,
     "import dashboard from '../../member-session/eduverse-dashboard-worker.mjs';","import dashboard from './eduverse-dashboard.js';");
   const modules=new Map([
     ['qa-entry.js',Buffer.from("import legacy from './stage-s1-entry.js';\nimport {createStagingEduverse} from './qa-eduverse.js';\nimport ui from './qa-ui.js';\nexport default createStagingEduverse(legacy,{ui});\n")],
@@ -87,8 +100,8 @@ export function correctRetainedShell(source,readerHash,ns){
   return {source:corrected,paths:after.map(x=>x.path)};
 }
 
-// Only fixed read-only SQL is sent to D1. The production ID fingerprint must
-// be independently verified and pinned in the protected environment beforehand.
+// The protected environment pins independently dashboard-verified QA identity and seed.
+// No direct D1 API access is required or permitted. Runtime checks fail closed.
 export function validateD1Config(e){
   const id=e.STAGING_EDUVERSE_DB_ID,name=e.STAGING_EDUVERSE_DB_NAME;
   check(uuid(id)&&/^[a-f0-9]{64}$/.test(e.STAGING_PRODUCTION_D1_ID_SHA256??'')&&
@@ -96,35 +109,12 @@ export function validateD1Config(e){
   check(/^lhs-eduverse-(?:qa|staging)(?:-[a-z0-9-]+)?$/.test(name??''),'D1_NAME');
   return {id,name};
 }
-const schema={qa_store_identity:['singleton','identity'],students:['student_id','current_grade','display_name'],
-  checkpoints:['student_id','checkpoint_id','study_grade','subject','progress_json','saved_at'],
-  eduverse_reference:['key','value_json']};
-export async function verifyD1(e,api,memberId){
+export function verifyD1Attestation(e,memberId){
   const {id,name}=validateD1Config(e);
   check(id!==memberId,'D1_SESSION_COLLISION');
-  const meta=await api('/d1/database/'+id);
-  check((meta?.uuid??meta?.id)===id&&meta.name===name,'D1_METADATA');
-  const query=async sql=>{
-    const result=await api('/d1/database/'+id+'/query',{method:'POST',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({sql})});
-    check(Array.isArray(result)&&result.length===1&&result[0].success===true&&
-      Array.isArray(result[0].results)&&result[0].meta?.rows_written===0&&
-      result[0].meta?.changed_db!==true,'D1_READ');
-    return result[0].results;
-  };
-  const marker=await query('SELECT identity FROM qa_store_identity WHERE singleton=1');
-  check(marker.length===1&&marker[0].identity==='lhs-eduverse-qa-v1','D1_MARKER');
-  for(const [table,columns] of Object.entries(schema)){
-    const info=await query('PRAGMA table_info('+table+')');
-    check(columns.every(c=>info.some(r=>r.name===c)),'D1_SCHEMA');
-  }
-  // Aggregate only. No student values are returned or logged.
-  const roster=await query("SELECT COUNT(*) AS total, SUM(CASE WHEN student_id IN ('QA-SYNTH-A','QA-SYNTH-B') THEN 1 ELSE 0 END) AS synthetic FROM students");
-  check(roster.length===1&&roster[0].total===2&&roster[0].synthetic===2,'D1_ROSTER');
-  const checkpoints=await query("SELECT COUNT(*) AS total, SUM(CASE WHEN student_id='QA-SYNTH-A' AND checkpoint_id='QA-CHECKPOINT-1' THEN 1 ELSE 0 END) AS synthetic FROM checkpoints");
-  const references=await query("SELECT COUNT(*) AS total, SUM(CASE WHEN key='dashboard-v1' THEN 1 ELSE 0 END) AS synthetic FROM eduverse_reference");
-  check(checkpoints.length===1&&checkpoints[0].total===1&&checkpoints[0].synthetic===1&&
-    references.length===1&&references[0].total===1&&references[0].synthetic===1,'D1_FIXTURES');
+  check(e.STAGING_QA_SEED_SHA256==='d702c5d21874ce7f1287459c98a12a7909d31c264ee8db407a63de9ef2b0852d'&&
+    e.STAGING_QA_ATTESTATION_ID===id&&e.STAGING_QA_ATTESTATION_NAME===name&&
+    e.STAGING_QA_ATTESTATION_MARKER==='lhs-eduverse-qa-v1','D1_ATTESTATION');
   return id;
 }
 
@@ -171,7 +161,7 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
   const memberId=member?.database_id??member?.id;
   check(uuid(memberId)&&/^[a-f0-9]{64}$/.test(e.STAGING_MEMBER_D1_ID_SHA256??'')&&
     sha(Buffer.from(memberId))===e.STAGING_MEMBER_D1_ID_SHA256,'MEMBER_D1');
-  const db=await verifyD1(e,api,member.database_id??member.id);
+  const db=verifyD1Attestation(e,member.database_id??member.id);
   const bundle=prepare(source,e.STAGING_QA_NAMESPACE);
   check(bundle.modules instanceof Map&&ordered([...bundle.modules.keys()].sort())===ordered(
     ['qa-entry.js','qa-ui.js','stage-s1-entry.js','qa-eduverse.js','eduverse-dashboard.js'].sort()),'MODULES');
@@ -195,7 +185,7 @@ export async function runGuarded(e,fetcher=fetch,{prepare=packageCandidate,sourc
   }
   const before=await controls();
   const summary={stage:'preflight-pass',candidate:pins.candidate,rollback:pins.version,paths:bundle.paths.length,
-    modules:bundle.modules.size,d1:'verified-synthetic'};
+    modules:bundle.modules.size,d1:'dashboard-attested-runtime-check-required'};
   if(mode==='preflight')return summary;
   const meta={main_module:'qa-entry.js',keep_assets:true,compatibility_date:rt.date,compatibility_flags:rt.flags,
     ...(rt.placement?{placement:rt.placement}:{}),...(rt.usage?{usage_model:rt.usage}:{}),
