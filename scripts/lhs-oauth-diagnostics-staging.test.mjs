@@ -2,8 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {pins,sessionProvenance,verifyDiagnosticInputs,verifyExactModules,run} from './lhs-oauth-diagnostics-staging.mjs';
+import {pins,sessionProvenance,verifyDiagnosticInputs,verifyExactModules,run,smokeFailureReason} from './lhs-oauth-diagnostics-staging.mjs';
 import {entrySourceOAuth} from './lhs-oauth-staging.mjs';
+
+test('smoke diagnostics expose only fixed guard categories',()=>{
+  for(const code of ['ACTIVE_DRIFT','ROOT_STATUS','ROOT_UNVERIFIED','READINESS_TIMEOUT',
+    'QA_GATE','DASHBOARD_GATE','CONTROL','ROOT_CHANGED','CONTROL_CHANGED'])
+    assert.equal(smokeFailureReason(Error(code)),code);
+  for(const error of [Error('provider response with private data'),Error('API_401'),null,{},'QA_GATE'])
+    assert.equal(smokeFailureReason(error),'UNEXPECTED');
+});
 
 test('pinned session fix provenance and legacy entry are reproducible',()=>{
   verifyDiagnosticInputs();
