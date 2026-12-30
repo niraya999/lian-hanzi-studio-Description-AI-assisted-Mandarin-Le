@@ -222,3 +222,22 @@ test('Drive bridge uses only the pinned subject, expected client, owner address 
  assert.equal((await (await s.request('',{cookies:k})).json()).authenticated,true);
  await s.request('/logout',{cookies:k});assert.equal((await(await s.request('',{cookies:k})).json()).authenticated,false);
 });
+
+test('Drive bridge diagnostics distinguish client and scope without disclosing identity',async()=>{
+ const client='405638478714-hikhdrp7r0ebg35an8asc41guqc014ep.apps.googleusercontent.com';
+ const good={aud:client,azp:client,sub:'1234',scope:'https://www.googleapis.com/auth/drive.readonly',exp:'1797034800'};
+ let info=good;
+ const s=system(async url=>url.includes('tokeninfo')?Response.json(info):Response.json({user:{emailAddress:'owner@example.com'}}));
+ const challenge=await s.challenge(),login=await s.login(challenge.cookies);assert.equal(login.status,200);
+ const request=()=>s.request('/drive-login',{authorization:'Bearer synthetic-token-for-qa-only'});
+ for(const [claims,expected] of [
+   [{...good,aud:'other'}, {error:'NOT_ALLOWED',reason:'CLIENT'}],
+   [{...good,azp:'other'}, {error:'NOT_ALLOWED',reason:'CLIENT'}],
+   [{...good,scope:'openid'}, {error:'NOT_ALLOWED',reason:'SCOPE'}],
+   [{...good,sub:'9999'}, {error:'NOT_ALLOWED'}],
+   [{...good,exp:'1'}, {error:'NOT_ALLOWED'}]
+ ]){
+   info=claims;const response=await request();assert.equal(response.status,403);
+   assert.deepEqual(await response.json(),expected);assert.equal(response.headers.get('set-cookie'),null);
+ }
+});

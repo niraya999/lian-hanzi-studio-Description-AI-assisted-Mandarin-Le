@@ -56,7 +56,11 @@ async function runMusicTabSmoke(browser) {
         return route.fulfill({json:{user:{emailAddress:'music@example.test'}}});
       });
       await page.route('https://suno.com/embed/**',route=>{mediaOpens++;return route.fulfill({contentType:'text/html',body:'Mock song player'});});
-      await context.route('**/api/member-session/drive-login',route=>route.fulfill({json:{authenticated:true,expires:Math.floor(Date.now()/1000)+3600}}));
+      // This music-continuity fixture represents an already verified member.
+      // The navigation guard checks the server status before opening Eduverse.
+      let memberAuthenticated=false;
+      await context.route('**/api/member-session',route=>route.fulfill({json:{ready:true,authenticated:memberAuthenticated,expires:memberAuthenticated?Math.floor(Date.now()/1000)+3600:0}}));
+      await context.route('**/api/member-session/drive-login',route=>{memberAuthenticated=true;return route.fulfill({json:{authenticated:true,expires:Math.floor(Date.now()/1000)+3600}})});
       await context.route('**/eduverse/',route=>route.fulfill({contentType:'text/html',body:'<a id="homeLink" href="../?memberPilot=1#member">LHS Home</a><p>Eduverse sign-in fixture</p>'}));
       await page.goto(process.env.LHS_TEST_BASE_URL||'http://127.0.0.1:8765/',{waitUntil:'domcontentloaded'});
       await page.locator('#lhsOpenMember').click();
