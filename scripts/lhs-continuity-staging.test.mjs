@@ -87,7 +87,7 @@ test('all retained modules must match before the overlay is prepared',()=>{
   ])};
   const actual=new Map(expected.modules);
   actual.set('stage-s1-entry.js',Buffer.from(rewriteBackend(actual.get('stage-s1-entry.js').toString())));
-  actual.set('oauth-entry.js',Buffer.from(entrySourceOAuth()));
+  actual.set('oauth-entry.js',Buffer.from(entrySourceOAuth({legacy:true})));
   const version=()=>({id:pins.version,modules:[...actual].map(([name,b])=>({name,content_base64:b.toString('base64')}))});
   assert.equal(verifyCurrentModules(version(),expected).rev,revision);
   for(const name of actual.keys()){

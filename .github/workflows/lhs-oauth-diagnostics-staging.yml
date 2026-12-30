@@ -1,0 +1,74 @@
+name: LHS staging OAuth bridge diagnostics
+on:
+  pull_request:
+    paths:
+      - 'scripts/lhs-oauth-*.mjs'
+      - 'scripts/lhs-drive-bridge-diagnostics*.mjs'
+      - 'scripts/lhs-continuity-staging*.mjs'
+      - '.github/workflows/lhs-oauth-diagnostics-staging.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Read-only preflight or separately authorized staging deployment
+        type: choice
+        options: [preflight, deploy]
+        default: preflight
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: lhs-r6-staging-deploy
+  cancel-in-progress: false
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Fetch pinned inputs as data
+        run: git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 90bf93d3cb1e490b00ad1d284b8dc96bbb25a355 9d9cede65ab6722f9709d63a0494a098323bb835 2d6a9c7ebef89eb368ae9bfa77521f56941058f2 990e40a6a26a80c2a0310e3f5593b48680232e77 0094f6ffcf107192133ed26197223e231ad32b31 797303f09af2c2a473420dfeae6914afff323564 0d1556e33ce2c34f40fb4d91e5574152789b7d6b
+      - run: npm ci --prefix member-session --ignore-scripts --no-audit --no-fund
+      - run: >-
+          node --test scripts/lhs-drive-bridge-diagnostics.test.mjs scripts/lhs-oauth-diagnostics-staging.test.mjs
+          scripts/lhs-continuity-staging.test.mjs scripts/lhs-oauth-staging.test.mjs
+          scripts/lhs-eduverse-staging.test.mjs scripts/lhs-navigation-staging.test.mjs
+          scripts/lhs-eduverse-runtime.test.mjs scripts/lhs-eduverse-bundle-fixture.test.mjs
+          scripts/lhs-eduverse-http.test.mjs
+      - run: node scripts/lhs-oauth-member-test.mjs
+  stage:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: tests
+    environment: lhs-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Fetch pinned inputs as data
+        run: git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 90bf93d3cb1e490b00ad1d284b8dc96bbb25a355 9d9cede65ab6722f9709d63a0494a098323bb835 2d6a9c7ebef89eb368ae9bfa77521f56941058f2 990e40a6a26a80c2a0310e3f5593b48680232e77 0094f6ffcf107192133ed26197223e231ad32b31 797303f09af2c2a473420dfeae6914afff323564 0d1556e33ce2c34f40fb4d91e5574152789b7d6b
+      - name: Guard isolated staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          STAGING_QA_NAMESPACE: ${{ secrets.STAGING_QA_NAMESPACE }}
+          STAGING_OWNER_EMAIL: ${{ vars.STAGING_OWNER_EMAIL }}
+          STAGING_DEPLOY_ENABLED: ${{ vars.STAGING_DEPLOY_ENABLED }}
+          STAGING_OAUTH_DEPLOY_ENABLED: ${{ vars.STAGING_OAUTH_DEPLOY_ENABLED }}
+          STAGING_EDUVERSE_DB_ID: ${{ vars.STAGING_EDUVERSE_DB_ID }}
+          STAGING_EDUVERSE_DB_NAME: ${{ vars.STAGING_EDUVERSE_DB_NAME }}
+          STAGING_PRODUCTION_D1_ID_SHA256: ${{ vars.STAGING_PRODUCTION_D1_ID_SHA256 }}
+          STAGING_MEMBER_D1_ID_SHA256: ${{ vars.STAGING_MEMBER_D1_ID_SHA256 }}
+          STAGING_QA_SEED_SHA256: ${{ vars.STAGING_QA_SEED_SHA256 }}
+          STAGING_QA_ATTESTATION_ID: ${{ vars.STAGING_QA_ATTESTATION_ID }}
+          STAGING_QA_ATTESTATION_NAME: ${{ vars.STAGING_QA_ATTESTATION_NAME }}
+          STAGING_QA_ATTESTATION_MARKER: ${{ vars.STAGING_QA_ATTESTATION_MARKER }}
+          RELEASE_MODE: ${{ inputs.mode }}
+        run: node scripts/lhs-oauth-diagnostics-staging.mjs

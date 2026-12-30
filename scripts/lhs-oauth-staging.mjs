@@ -31,6 +31,11 @@ export function rewriteHtml(html){
   return once(out,"if(!v||typeof v.token!=='string'",
     "if(!v||v.clientId!=="+client+"||typeof v.token!=='string'");
 }
+// Reconstruct the already-deployed predecessor byte for byte during preflight.
+export function rewriteHtmlLegacy(html){
+  check(html.includes('initTokenClient'),'FRONTEND_CONTRACT');
+  return once(once(html,oldClient,pins.client),oldScope,newScope);
+}
 export function rewriteBackend(source){
   // The retained Worker is compiled JavaScript, not member-session/worker.mjs.
   // Only accept the pinned compiled bridge shape. The enclosing module is
@@ -55,14 +60,14 @@ export function rewriteBackend(source){
 }
 
 // The original application still decides authorization before any QA HTML is rewritten.
-export function entrySourceOAuth(){
+export function entrySourceOAuth({legacy=false}={}){
   return [
     "import base from './qa-entry.js';",
     'const oldClient='+JSON.stringify(oldClient)+',newClient='+JSON.stringify(pins.client)+';',
     'const oldScope='+JSON.stringify(oldScope)+',newScope='+JSON.stringify(newScope)+';',
     'const check='+check.toString()+';',
     'const once='+once.toString()+';',
-    'const rewriteHtml='+rewriteHtml.toString().replace(/pins\.client/g,'newClient')+';',
+    'const rewriteHtml='+(legacy?rewriteHtmlLegacy:rewriteHtml).toString().replace(/pins\.client/g,'newClient').replace('function rewriteHtmlLegacy','function rewriteHtml')+';',
     "export default {async fetch(req,env,ctx){",
     "  if(env.GOOGLE_CLIENT_ID!==newClient)return new Response('Staging configuration unavailable',{status:503,headers:{'Cache-Control':'no-store'}});",
     "  const r=await base.fetch(req,env,ctx), p=new URL(req.url).pathname;",
