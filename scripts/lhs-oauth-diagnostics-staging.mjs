@@ -15,8 +15,8 @@ const previousDiagnostics=Object.freeze({
 });
 export const pins=Object.freeze({
   version:'010eaed3-6d4a-4ffd-a28c-91534cc44fd0',
-  deployment:'e926106d-dadf-4d0b-be24-810adaf4fbe9',
-  latest:'010eaed3-6d4a-4ffd-a28c-91534cc44fd0',
+  deployment:'7229948d-d902-48dd-8642-b5c93281d7b3',
+  latest:'42fb1658-4533-4c9f-b4dc-f6e46442f999',
   servedRoot:'0fe4c0da45d69e61b778773b4a56c751c81cf5d9903ae94c19a472f08b1ba6fe'
 });
 export const sessionProvenance=Object.freeze({
@@ -171,6 +171,11 @@ export function smokeFailureReason(error){
     'QA_GATE','DASHBOARD_GATE','CONTROL','ROOT_CHANGED','CONTROL_CHANGED']);
   return allowed.has(error?.message)?error.message:'UNEXPECTED';
 }
+export function assertDeploymentState(d,id,vid){
+  check(d?.id===id&&d.versions?.length===1&&d.versions[0].version_id===vid&&
+    d.versions[0].percentage===100,'ACTIVE_DRIFT');
+}
+export function assertLatestVersion(v,id){check(v?.id===id,'LATEST_DRIFT');}
 export async function run(e,fetcher=fetch){
   const mode=e.RELEASE_MODE??'preflight';
   check(['preflight','deploy'].includes(mode),'MODE');
@@ -188,10 +193,9 @@ export async function run(e,fetcher=fetch){
   const script='/workers/scripts/lhs-r6-staging',versions='/workers/workers/lhs-r6-staging/versions';
   const active=async()=>list(await api(script+'/deployments'))[0],latest=async()=>list(await api(versions))[0];
   const version=async id=>api(versions+'/'+id+'?include=modules');
-  const assertActive=(d,id,vid)=>check(d?.id===id&&d.versions?.length===1&&
-    d.versions[0].version_id===vid&&d.versions[0].percentage===100,'ACTIVE_DRIFT');
+  const assertActive=assertDeploymentState;
   assertActive(await active(),pins.deployment,pins.version);
-  check((await latest())?.id===pins.latest,'LATEST_DRIFT');
+  assertLatestVersion(await latest(),pins.latest);
   const current=await version(pins.version),diagnostic=await version(previousDiagnostics.version),baseline=await version(prior.version),original=await version(previous.version);
   const bundle=buildBundle(current,diagnostic,baseline,original,e.STAGING_QA_NAMESPACE);
   const bs=bindings(current),cfg=config(current),rt=runtime(current);

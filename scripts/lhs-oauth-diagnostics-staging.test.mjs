@@ -2,8 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {pins,sessionProvenance,verifyDiagnosticInputs,verifyExactModules,run,smokeFailureReason} from './lhs-oauth-diagnostics-staging.mjs';
+import {pins,sessionProvenance,verifyDiagnosticInputs,verifyExactModules,run,smokeFailureReason,assertDeploymentState,assertLatestVersion} from './lhs-oauth-diagnostics-staging.mjs';
 import {entrySourceOAuth} from './lhs-oauth-staging.mjs';
+
+test('rollback pins distinguish active deployment from latest uploaded version',()=>{
+  assert.equal(pins.version,'010eaed3-6d4a-4ffd-a28c-91534cc44fd0');
+  assert.equal(pins.deployment,'7229948d-d902-48dd-8642-b5c93281d7b3');
+  assert.equal(pins.latest,'42fb1658-4533-4c9f-b4dc-f6e46442f999');
+  const d={id:pins.deployment,versions:[{version_id:pins.version,percentage:100}]};
+  assert.doesNotThrow(()=>assertDeploymentState(d,pins.deployment,pins.version));
+  assert.doesNotThrow(()=>assertLatestVersion({id:pins.latest},pins.latest));
+  for(const v of [null,{id:pins.version},{id:'unknown'}])
+    assert.throws(()=>assertLatestVersion(v,pins.latest),/LATEST_DRIFT/);
+  for(const bad of [{...d,id:'e926106d-dadf-4d0b-be24-810adaf4fbe9'},
+    {...d,versions:[{version_id:pins.latest,percentage:100}]},
+    {...d,versions:[{version_id:pins.version,percentage:99}]},
+    {...d,versions:[...d.versions,{version_id:pins.latest,percentage:0}]},null])
+    assert.throws(()=>assertDeploymentState(bad,pins.deployment,pins.version),/ACTIVE_DRIFT/);
+});
 
 test('smoke diagnostics expose only fixed guard categories',()=>{
   for(const code of ['ACTIVE_DRIFT','ROOT_STATUS','ROOT_UNVERIFIED','READINESS_TIMEOUT',
@@ -37,7 +53,7 @@ test('flags and missing credentials stop before any network access',async()=>{
   await assert.rejects(run({RELEASE_MODE:'deploy',STAGING_DEPLOY_ENABLED:'false',STAGING_OAUTH_DEPLOY_ENABLED:'false'},fetcher),/DEPLOY_FLAG/);
   await assert.rejects(run({RELEASE_MODE:'preflight',STAGING_DEPLOY_ENABLED:'false',STAGING_OAUTH_DEPLOY_ENABLED:'false'},fetcher),/AUTH_CONFIG/);
   assert.equal(calls,0);
-  assert.equal(pins.version,pins.latest);
+  assert.notEqual(pins.version,pins.latest);
 });
 
 import {repairInstrumentedBridge,subjectStagingHtml,subjectEntrySource,verifySyntax,verifyRoot} from './lhs-oauth-diagnostics-staging.mjs';
