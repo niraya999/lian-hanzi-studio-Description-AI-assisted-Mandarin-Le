@@ -2,12 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
-import {pins,replaceUiAsset,continuityEntry,bridgeDiagnostics,verifyCurrentModules,run} from './lhs-continuity-staging.mjs';
+import {pins,replaceUiAsset,continuityEntry,bridgeDiagnostics,verifyCurrentModules,verifyGitInputs,run} from './lhs-continuity-staging.mjs';
+import {readFileSync} from 'node:fs';
 import {rewriteBackend,oldClient,entrySourceOAuth} from './lhs-oauth-staging.mjs';
 import {entrySource,readinessRevision} from './lhs-eduverse-staging.mjs';
 import {compiledBridgeFixture} from './lhs-oauth-compiled-fixture.mjs';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const show=(ref,path)=>execFileSync('git',['show',ref+':'+path]);
+test('deployment fetch includes every pinned git input and missing commits fail closed',()=>{
+  const workflow=readFileSync('.github/workflows/lhs-continuity-staging.yml','utf8');
+  const fetchStep=workflow.split('- name: Fetch pinned candidate data')[1]?.split('- name: Guard isolated staging')[0];
+  assert.ok(fetchStep);
+  for(const ref of [pins.base,pins.candidate,'90bf93d3cb1e490b00ad1d284b8dc96bbb25a355'])assert.ok(fetchStep.includes(ref));
+  assert.throws(()=>verifyGitInputs(()=>{throw Error('missing');}),/GIT_INPUT_MISSING/);
+  assert.doesNotThrow(()=>verifyGitInputs());
+});
 const old=show(pins.base,'member-session-ui.js'),ui=show(pins.candidate,'member-session-ui.js');
 test('candidate and old UI are exactly pinned',()=>{
   assert.equal(sha(old),pins.oldUi);assert.equal(sha(ui),pins.newUi);

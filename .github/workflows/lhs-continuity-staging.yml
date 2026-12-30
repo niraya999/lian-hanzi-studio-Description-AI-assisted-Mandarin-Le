@@ -50,7 +50,7 @@ jobs:
         with:
           node-version: '24'
       - name: Fetch pinned candidate data
-        run: git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 90bf93d3cb1e490b00ad1d284b8dc96bbb25a355 9d9cede65ab6722f9709d63a0494a098323bb835
+        run: git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 90bf93d3cb1e490b00ad1d284b8dc96bbb25a355 9d9cede65ab6722f9709d63a0494a098323bb835 0094f6ffcf107192133ed26197223e231ad32b31
       - name: Guard isolated staging
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
