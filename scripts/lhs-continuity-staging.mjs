@@ -45,8 +45,8 @@ export function replaceUiAsset(source,readerHash,ui,oldHash=pins.oldUi){
   return out;
 }
 
-export function continuityEntry(ui){
-  const source=entrySourceOAuth();
+export function continuityEntry(ui,{legacy=false}={}){
+  const source=entrySourceOAuth({legacy});
   const injection=`  if(req.method==='GET'&&p==='/member-session-ui.js'&&r.status===200){
     const bytes=await r.arrayBuffer();
     const h=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
@@ -83,7 +83,7 @@ export function verifyCurrentModules(current,expected){
   const entry=mods.get('qa-entry.js').toString('utf8');
   const rev=entry.match(/headers\.set\('X-LHS-QA-Revision',"(eduverse-owner-gate-v1-[a-f0-9-]{36})"\)/)?.[1];
   check(rev&&entry===entrySource(rev),'CURRENT_ENTRY');
-  check(mods.get('oauth-entry.js').toString('utf8')===entrySourceOAuth(),'CURRENT_OAUTH');
+  check(mods.get('oauth-entry.js').toString('utf8')===entrySourceOAuth({legacy:true}),'CURRENT_OAUTH');
   for(const [name,bytes] of expected.modules){
     if(name==='qa-entry.js')continue;
     const want=name==='stage-s1-entry.js'?Buffer.from(rewriteBackend(bytes.toString('utf8'))):bytes;
@@ -106,7 +106,7 @@ export function verifyRetained(current,original,ns){
   const reader=git('show',pins.base+':living-book-engine/epub-reader.mjs');
   const patched=replaceUiAsset(mods.get('stage-s1-entry.js'),hash(reader),ui);
   mods.set('stage-s1-entry.js',Buffer.from(bridgeDiagnostics(patched.toString('utf8'))));
-  mods.set('oauth-entry.js',Buffer.from(continuityEntry(ui)));
+  mods.set('oauth-entry.js',Buffer.from(continuityEntry(ui,{legacy:true})));
   check(gzipSync(Buffer.concat([...mods.values()])).length<3*1024*1024,'BUNDLE_SIZE');
   return {modules:mods,paths:expected.paths,revision:rev};
 }

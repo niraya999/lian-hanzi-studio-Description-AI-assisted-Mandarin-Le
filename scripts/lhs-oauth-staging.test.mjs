@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
+import {runInNewContext} from 'node:vm';
 import {pins,oldClient,rewriteHtml,rewriteBackend,entrySourceOAuth,verifyModuleSet,run} from './lhs-oauth-staging.mjs';
 import {entrySource} from './lhs-eduverse-staging.mjs';
 import {compiledBridgeFixture,bridgeFromCompiled} from './lhs-oauth-compiled-fixture.mjs';
 
-const html='<script>initTokenClient({client_id:\''+oldClient+'\',scope:\'https://www.googleapis.com/auth/drive.readonly\'+(!readOnly&&(syncAuth||getPref(uploadPref)===\'1\')?\' \'+syncScope:\'\'),include_granted_scopes:true})</script>';
+const sessionFixture="const saveSession=()=>{try{if(el('rememberDrive').checked&&token&&expires>Date.now()+60000)sessionStorage.setItem(SESSION_KEY,JSON.stringify({token,expires,upload:syncWrite}));else clearSession()}catch{}};const restoreSession=()=>{if(!el('rememberDrive').checked)return false;try{const v=JSON.parse(sessionStorage.getItem(SESSION_KEY)||'null');if(!v||typeof v.token!=='string'||!Number.isFinite(v.expires)||v.expires<Date.now()+60000){clearSession();return false}token=v.token;expires=v.expires;syncWrite=v.upload===true;updateUploadStatus();return true}catch{clearSession();return false}};";
+const html='<script>initTokenClient({client_id:\''+oldClient+'\',scope:\'https://www.googleapis.com/auth/drive.readonly\'+(!readOnly&&(syncAuth||getPref(uploadPref)===\'1\')?\' \'+syncScope:\'\'),include_granted_scopes:true})'+sessionFixture+'</script>';
 test('frontend pins the staging client and read-only scope exactly once',()=>{
   const s=rewriteHtml(html);
   assert.ok(s.includes(pins.client)&&!s.includes(oldClient));
@@ -14,6 +16,29 @@ test('frontend pins the staging client and read-only scope exactly once',()=>{
   assert.ok(!s.includes('syncScope'));
   assert.throws(()=>rewriteHtml(html+html));
   assert.throws(()=>rewriteHtml(html.replace('initTokenClient','other')));
+});
+
+test('restored Drive sessions must belong to the current staging client',()=>{
+  const transformed=rewriteHtml(html);
+  const fixture=transformed.slice(transformed.indexOf('const saveSession='),transformed.indexOf('</script>'));
+  const values=new Map();
+  const storage={getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
+  const env={sessionStorage:storage,SESSION_KEY:'test',el:()=>({checked:true}),
+    clearSession:()=>values.delete('test'),updateUploadStatus:()=>{}};
+  const create=()=>runInNewContext("let token='fixture',expires=Date.now()+3600000,syncWrite=false;"+fixture+
+    ";({saveSession,restoreSession})",{...env});
+  const app=create();
+  for(const clientId of [undefined,oldClient,'another-client']){
+    values.set('test',JSON.stringify({token:'fixture',expires:Date.now()+3600000,clientId}));
+    assert.equal(app.restoreSession(),false);assert.equal(values.has('test'),false);
+  }
+  values.set('test',JSON.stringify({token:'fixture',expires:Date.now()-1,clientId:pins.client}));
+  assert.equal(app.restoreSession(),false);
+  app.saveSession();
+  assert.equal(JSON.parse(values.get('test')).clientId,pins.client);
+  assert.equal(create().restoreSession(),true);
+  assert.throws(()=>rewriteHtml(html.replace('JSON.stringify({token,expires,upload:syncWrite})','changed')));
+  assert.throws(()=>rewriteHtml(html.replace("if(!v||typeof v.token!=='string'","changed")));
 });
 test('compiled retained-shape bridge preserves subject and narrows scope',()=>{
   const src=compiledBridgeFixture(oldClient);
