@@ -165,6 +165,12 @@ const list=x=>Array.isArray(x)?x:x?.deployments??x?.versions??[];
 const expectedBindings=['ASSETS:assets','GOOGLE_CLIENT_ID:plain_text','LIMIT_SALT:secret_text','MEMBER_ORIGIN:plain_text',
   'MEMBER_SESSIONS:d1','EDUVERSE_DB:d1','PILOT_ENABLED:plain_text','PILOT_HOSTED_DOMAIN:plain_text',
   'STAGING_ONLY:plain_text','STAGING_TEST_EMAILS:plain_text'].sort();
+// Never emit arbitrary exception messages from fetch, provider or runtime errors.
+export function smokeFailureReason(error){
+  const allowed=new Set(['ACTIVE_DRIFT','ROOT_STATUS','ROOT_UNVERIFIED','READINESS_TIMEOUT',
+    'QA_GATE','DASHBOARD_GATE','CONTROL','ROOT_CHANGED','CONTROL_CHANGED']);
+  return allowed.has(error?.message)?error.message:'UNEXPECTED';
+}
 export async function run(e,fetcher=fetch){
   const mode=e.RELEASE_MODE??'preflight';
   check(['preflight','deploy'].includes(mode),'MODE');
@@ -241,7 +247,8 @@ export async function run(e,fetcher=fetch){
     const after=await controls();check(after['/']===newRootHash,'ROOT_CHANGED');after['/']=before['/'];
     check(ordered(after)===ordered(before),'CONTROL_CHANGED');
     return {stage:'smoke-pass',version:id,deployment:result.id,rollback:pins.version,paths:bundle.paths.length};
-  }catch{
+  }catch(error){
+    console.error(JSON.stringify({stage:'smoke-failed',reason:smokeFailureReason(error)}));
     const d=await active();
     if(d?.versions?.length===1&&d.versions[0].version_id===id&&d.versions[0].percentage===100){
       const back=await deploy(pins.version);assertActive(await active(),back?.id,pins.version);
