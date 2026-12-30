@@ -62,7 +62,9 @@ async function bridgeDriveSession(req,data,env,db,s,googleFetch=fetch) {
     if(!g.ok)return reply(401,{error:'SIGN_IN'});
     info=await g.json();
     const scopes=String(info.scope||'').split(' '), exp=Number(info.exp);
-    if(info.aud!==LHS_DRIVE_CLIENT||info.azp!==LHS_DRIVE_CLIENT||info.sub!==bound.subject||!Number.isSafeInteger(exp)||exp<=s+30||exp>s+3700||!scopes.some(scope=>scope==='https://www.googleapis.com/auth/drive.readonly'||scope==='https://www.googleapis.com/auth/drive'))return reply(403,{error:'NOT_ALLOWED'});
+    if(info.sub!==bound.subject||!Number.isSafeInteger(exp)||exp<=s+30||exp>s+3700)return reply(403,{error:'NOT_ALLOWED'});
+    if(info.aud!==LHS_DRIVE_CLIENT||info.azp!==LHS_DRIVE_CLIENT)return reply(403,{error:'NOT_ALLOWED',reason:'CLIENT'});
+    if(!scopes.some(scope=>scope==='https://www.googleapis.com/auth/drive.readonly'||scope==='https://www.googleapis.com/auth/drive'))return reply(403,{error:'NOT_ALLOWED',reason:'SCOPE'});
     if(info.email&& (info.email!==env.PILOT_EMAIL||![true,'true'].includes(info.email_verified)))return reply(403,{error:'NOT_ALLOWED'});
     const a=await googleFetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)',{method:'GET',headers:{Authorization:'Bearer '+token,'Cache-Control':'no-store'},redirect:'manual',cf:{cacheTtl:0},signal:AbortSignal.timeout(8000)});
     if(!a.ok)return reply(401,{error:'SIGN_IN'});
