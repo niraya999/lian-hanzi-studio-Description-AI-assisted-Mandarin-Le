@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 import {gzipSync} from 'node:zlib';
 import {pathToFileURL} from 'node:url';
 import {packageCandidate,pins as previous,verifyD1Attestation} from './lhs-eduverse-staging.mjs';
@@ -8,10 +8,16 @@ import {rewriteBackend,rewriteHtml,rewriteHtmlLegacy,oldClient,pins as oauth} fr
 import {instrumentDriveBridge} from './lhs-drive-bridge-diagnostics.mjs';
 import {assetEntries} from './lhs-staging-release.mjs';
 
-export const pins=Object.freeze({
+const previousDiagnostics=Object.freeze({
   version:'e51b0e52-8868-46e4-87a8-7c9e9e5a1ece',
   deployment:'b79f64c6-9ab9-4566-b675-8aa3b3e5e1ce',
   latest:'e51b0e52-8868-46e4-87a8-7c9e9e5a1ece'
+});
+export const pins=Object.freeze({
+  version:'010eaed3-6d4a-4ffd-a28c-91534cc44fd0',
+  deployment:'e926106d-dadf-4d0b-be24-810adaf4fbe9',
+  latest:'010eaed3-6d4a-4ffd-a28c-91534cc44fd0',
+  servedRoot:'0fe4c0da45d69e61b778773b4a56c751c81cf5d9903ae94c19a472f08b1ba6fe'
 });
 export const sessionProvenance=Object.freeze({
   base:'797303f09af2c2a473420dfeae6914afff323564',
@@ -42,8 +48,8 @@ export function verifyExactModules(version,expected){
     names.add(m.name);
   }
 }
-export function buildBundle(current,baseline,original,ns){
-  check(current.id===pins.version,'CURRENT_VERSION');
+export function buildDiagnosticBundle(current,baseline,original,ns){
+  check(current.id===previousDiagnostics.version,'CURRENT_VERSION');
   // Reconstruct both predecessors from their immutable source and reviewed
   // commits. The live module must match the complete reconstructed bundle.
   const expected=verifyRetained(baseline,original,ns);
@@ -58,7 +64,7 @@ export function buildBundle(current,baseline,original,ns){
   // contract while the pinned private bundle is available, before upload.
   const shell=assetEntries(source,hash(reader)).filter(x=>x.path==='/download-qa.html');
   check(shell.length===1,'QA_SHELL');
-  rewriteHtml(Buffer.from(shell[0].value,'base64').toString('utf8'));
+  subjectStagingHtml(Buffer.from(shell[0].value,'base64').toString('utf8'));
   const bridge=instrumentDriveBridge(rewriteBackend(source.toString('utf8')));
   const modules=new Map(expected.modules);
   modules.set('stage-s1-entry.js',Buffer.from(bridge));
@@ -67,13 +73,83 @@ export function buildBundle(current,baseline,original,ns){
   return {...expected,modules};
 }
 
+export function subjectHtmlPostprocess(s){
+  const replace=(a,b)=>{
+    if(s.split(a).length!==2)throw Error('SUBJECT_CONTRACT');
+    s=s.replace(a,()=>b);
+  };
+  replace("scope:'https://www.googleapis.com/auth/drive.readonly',include_granted_scopes:false",
+    "scope:'https://www.googleapis.com/auth/drive.readonly openid email',include_granted_scopes:false");
+  // A cached pre-OIDC token must not be restored after this staging change.
+  replace('JSON.stringify({token,expires,upload:syncWrite,clientId:',
+    'JSON.stringify({token,expires,upload:syncWrite,subjectVersion:1,clientId:');
+  replace('if(!v||v.clientId!==','if(!v||v.subjectVersion!==1||v.clientId!==');
+  replace('if(r.error||!r.access_token){failed();return}',
+    `if(r.error||!r.access_token||!['openid','https://www.googleapis.com/auth/drive.readonly'].every(s=>(r.scope||'').split(/\\s+/).includes(s))||!['email','https://www.googleapis.com/auth/userinfo.email'].some(s=>(r.scope||'').split(/\\s+/).includes(s))){failed();return}`);
+  return s;
+}
+export function subjectStagingHtml(html){return subjectHtmlPostprocess(rewriteHtml(html));}
+export function subjectEntrySource(ui){
+  let s=continuityEntry(ui);
+  const once=(a,b,c)=>{check(a.split(b).length===2,'SUBJECT_CONTRACT');return a.replace(b,()=>c);};
+  s=once(s,'export default {async fetch(req,env,ctx){',subjectHtmlPostprocess.toString()+'\nexport default {async fetch(req,env,ctx){');
+  return once(s,'const body=rewriteHtml(new TextDecoder().decode(bytes)),headers=',
+    'const body=subjectHtmlPostprocess(rewriteHtml(new TextDecoder().decode(bytes))),headers=');
+}
+export function repairInstrumentedBridge(source){
+  const start='async function bridgeDriveSession(',end='\n}\n__name(bridgeDriveSession,';
+  check(source.split(start).length===2&&source.split(end).length===2,'SUBJECT_CONTRACT');
+  const a=source.indexOf(start),z=source.indexOf(end,a);check(z>a,'SUBJECT_CONTRACT');
+  const once=(s,x,y)=>{check(s.split(x).length===2,'SUBJECT_CONTRACT');return s.replace(x,()=>y);};
+  let b=source.slice(a,z);
+  b=once(b,'let info, about;','let info, about, identity;');
+  b=once(b,' || !/^[0-9]{1,30}$/.test(info.sub || "")','');
+  b=once(b,' else if (!/^[0-9]{1,30}$/.test(info.sub || "")) console.warn("lhs-staging-drive-bridge:SUBJECT_FORMAT");','');
+  b=once(b,'!scopes.includes("https://www.googleapis.com/auth/drive.readonly")',
+    '!scopes.includes("openid") || !(scopes.includes("email") || scopes.includes("https://www.googleapis.com/auth/userinfo.email")) || !scopes.includes("https://www.googleapis.com/auth/drive.readonly")');
+  b=once(b,'\n  } catch {',[
+'\n    const u = await googleFetch("https://openidconnect.googleapis.com/v1/userinfo", { method: "GET", headers: { Authorization: "Bearer " + token, "Cache-Control": "no-store" }, redirect: "manual", cf: { cacheTtl: 0 }, signal: AbortSignal.timeout(8000) });',
+'    if (!u.ok) return reply(401, { error: "SIGN_IN" });',
+'    identity = await u.json();',
+'    if (typeof identity.sub !== "string" || !/^[0-9]{1,30}$/.test(identity.sub) || ![true, "true"].includes(identity.email_verified) || identity.email !== about.user.emailAddress || (info.sub !== undefined && info.sub !== identity.sub)) { console.warn("lhs-staging-drive-bridge:SUBJECT"); return reply(403, { error: "NOT_ALLOWED" }); }',
+'  } catch {'].join('\n'));
+  b=once(b,'bound?.subject !== info.sub','bound?.subject !== identity.sub');
+  return source.slice(0,a)+b+source.slice(z);
+}
+export function verifySyntax(modules){
+  for(const [name,bytes] of modules){
+    check(/^[a-z0-9-]+[.]js$/.test(name),'MODULE_NAME');
+    const p=spawnSync(process.execPath,['--check','--input-type=module'],{input:bytes,timeout:30000,maxBuffer:1024*1024});
+    check(p.status===0&&!p.error,'MODULE_SYNTAX');
+  }
+}
+export function buildBundle(current,diagnostic,baseline,original,ns){
+  check(current.id===pins.version,'CURRENT_VERSION');
+  const priorBundle=buildDiagnosticBundle(diagnostic,baseline,original,ns);
+  check(priorBundle.paths.length===51&&new Set(priorBundle.paths).size===51,'QA_PATHS');
+  check(ordered([...priorBundle.modules.keys()].sort())===ordered(['qa-entry.js','qa-ui.js','stage-s1-entry.js','qa-eduverse.js','eduverse-dashboard.js','oauth-entry.js'].sort()),'MODULES');
+  verifyExactModules(current,priorBundle.modules);
+  verifySyntax(priorBundle.modules);
+  const modules=new Map(priorBundle.modules);
+  modules.set('stage-s1-entry.js',Buffer.from(repairInstrumentedBridge(modules.get('stage-s1-entry.js').toString('utf8'))));
+  const ui=git('show',prior.candidate+':member-session-ui.js');
+  check(hash(ui)===prior.newUi,'UI_HASH');
+  modules.set('oauth-entry.js',Buffer.from(subjectEntrySource(ui)));
+  verifySyntax(modules);
+  check(gzipSync(Buffer.concat([...modules.values()])).length<3*1024*1024,'BUNDLE_SIZE');
+  return {...priorBundle,modules};
+}
+
 export function verifyRoot(served){
-  const oldScope="scope:'https://www.googleapis.com/auth/drive.readonly'+(!readOnly&&(syncAuth||getPref(uploadPref)==='1')?' '+syncScope:''),include_granted_scopes:true";
-  const newScope="scope:'https://www.googleapis.com/auth/drive.readonly',include_granted_scopes:false";
+  check(hash(served)===pins.servedRoot,'ROOT_HASH');
   const once=(s,a,b)=>{check(s.split(a).length===2,'ROOT_CONTRACT');return s.replace(a,()=>b);};
-  const raw=once(once(served,oauth.client,oldClient),newScope,oldScope);
-  check(hash(raw)===oauth.root&&rewriteHtmlLegacy(raw)===served,'ROOT_HASH');
-  return hash(rewriteHtml(raw));
+  const client=JSON.stringify(oauth.client);
+  let raw=once(served,'JSON.stringify({token,expires,upload:syncWrite,clientId:'+client+'})','JSON.stringify({token,expires,upload:syncWrite})');
+  raw=once(raw,"if(!v||v.clientId!=="+client+"||typeof v.token!=='string'","if(!v||typeof v.token!=='string'");
+  raw=once(once(raw,oauth.client,oldClient),"scope:'https://www.googleapis.com/auth/drive.readonly',include_granted_scopes:false",
+    "scope:'https://www.googleapis.com/auth/drive.readonly'+(!readOnly&&(syncAuth||getPref(uploadPref)==='1')?' '+syncScope:''),include_granted_scopes:true");
+  check(hash(raw)===oauth.root&&rewriteHtml(raw)===served,'ROOT_HASH');
+  return hash(subjectHtmlPostprocess(served));
 }
 
 const bindings=v=>v.bindings??v.resources?.bindings;
@@ -110,8 +186,8 @@ export async function run(e,fetcher=fetch){
     d.versions[0].version_id===vid&&d.versions[0].percentage===100,'ACTIVE_DRIFT');
   assertActive(await active(),pins.deployment,pins.version);
   check((await latest())?.id===pins.latest,'LATEST_DRIFT');
-  const current=await version(pins.version),baseline=await version(prior.version),original=await version(previous.version);
-  const bundle=buildBundle(current,baseline,original,e.STAGING_QA_NAMESPACE);
+  const current=await version(pins.version),diagnostic=await version(previousDiagnostics.version),baseline=await version(prior.version),original=await version(previous.version);
+  const bundle=buildBundle(current,diagnostic,baseline,original,e.STAGING_QA_NAMESPACE);
   const bs=bindings(current),cfg=config(current),rt=runtime(current);
   check(Array.isArray(bs)&&ordered(bs.map(b=>b.name+':'+b.type).sort())===ordered(expectedBindings),'BINDINGS');
   const val=n=>bs.find(b=>b.name===n)?.text;
