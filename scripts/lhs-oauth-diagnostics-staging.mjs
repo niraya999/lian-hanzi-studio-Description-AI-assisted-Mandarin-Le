@@ -6,6 +6,7 @@ import {packageCandidate,pins as previous,verifyD1Attestation} from './lhs-eduve
 import {pins as prior,verifyGitInputs,verifyRetained,replaceUiAsset,continuityEntry} from './lhs-continuity-staging.mjs';
 import {rewriteBackend,rewriteHtml,rewriteHtmlLegacy,oldClient,pins as oauth} from './lhs-oauth-staging.mjs';
 import {instrumentDriveBridge} from './lhs-drive-bridge-diagnostics.mjs';
+import {assetEntries} from './lhs-staging-release.mjs';
 
 export const pins=Object.freeze({
   version:'e51b0e52-8868-46e4-87a8-7c9e9e5a1ece',
@@ -53,6 +54,11 @@ export function buildBundle(current,baseline,original,ns){
   check(hash(ui)===prior.newUi,'UI_HASH');
   const reader=git('show',prior.base+':living-book-engine/epub-reader.mjs');
   const source=replaceUiAsset(base.modules.get('stage-s1-entry.js'),hash(reader),ui);
+  // The same HTML transform runs on the protected QA shell. Verify its
+  // contract while the pinned private bundle is available, before upload.
+  const shell=assetEntries(source,hash(reader)).filter(x=>x.path==='/download-qa.html');
+  check(shell.length===1,'QA_SHELL');
+  rewriteHtml(Buffer.from(shell[0].value,'base64').toString('utf8'));
   const bridge=instrumentDriveBridge(rewriteBackend(source.toString('utf8')));
   const modules=new Map(expected.modules);
   modules.set('stage-s1-entry.js',Buffer.from(bridge));
