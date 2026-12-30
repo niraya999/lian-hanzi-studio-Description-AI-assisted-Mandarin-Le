@@ -41,7 +41,7 @@ public entry remains `/?memberPilot=1#member`.
 
 ## Local checks
 
-Run `node --test member-session/continuity.test.cjs member-session/worker.test.mjs`
+Run `node --test member-session/continuity.test.mjs member-session/worker.test.mjs`
 after installing the locked member-session dependencies. Run
 `node member-session/continuity-browser.mjs` with Playwright and Chromium
 available. The browser fixture uses local synthetic HTTP responses and a
