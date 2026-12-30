@@ -22,7 +22,14 @@ const newScope="scope:'https://www.googleapis.com/auth/drive.readonly',include_g
 
 export function rewriteHtml(html){
   check(html.includes('initTokenClient'),'FRONTEND_CONTRACT');
-  return once(once(html,oldClient,pins.client),oldScope,newScope);
+  let out=once(once(html,oldClient,pins.client),oldScope,newScope);
+  // A tab's sessionStorage survives a Worker update. Never restore a Drive
+  // token issued to the old client under the new staging client.
+  const client=JSON.stringify(pins.client);
+  out=once(out,'JSON.stringify({token,expires,upload:syncWrite})',
+    'JSON.stringify({token,expires,upload:syncWrite,clientId:'+client+'})');
+  return once(out,"if(!v||typeof v.token!=='string'",
+    "if(!v||v.clientId!=="+client+"||typeof v.token!=='string'");
 }
 export function rewriteBackend(source){
   // The retained Worker is compiled JavaScript, not member-session/worker.mjs.
