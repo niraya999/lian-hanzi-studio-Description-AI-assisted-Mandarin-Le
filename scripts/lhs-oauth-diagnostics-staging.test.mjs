@@ -31,3 +31,89 @@ test('flags and missing credentials stop before any network access',async()=>{
   assert.equal(calls,0);
   assert.equal(pins.version,pins.latest);
 });
+
+import {repairInstrumentedBridge,subjectStagingHtml,subjectEntrySource,verifySyntax,verifyRoot} from './lhs-oauth-diagnostics-staging.mjs';
+import {compiledBridgeFixture,bridgeFromCompiled} from './lhs-oauth-compiled-fixture.mjs';
+import {rewriteBackend,oldClient,pins as oauth} from './lhs-oauth-staging.mjs';
+import {instrumentDriveBridge} from './lhs-drive-bridge-diagnostics.mjs';
+
+const subjectFixture=()=>repairInstrumentedBridge(instrumentDriveBridge(rewriteBackend(compiledBridgeFixture(oldClient))));
+const validScope='https://www.googleapis.com/auth/drive.readonly openid email';
+async function subjectExercise(options={}){
+  const writes=[],calls=[],events=[];
+  const bridge=new Function('reply','allowedEmail','cookie','digest','random','setCookie','SID','__name','LHS_DRIVE_CLIENT','console',
+    bridgeFromCompiled(subjectFixture())+';return bridgeDriveSession')(
+    (status,body)=>({status,body}),(_,v)=>v==='owner@example.com',()=>null,async()=> 'digest',()=> 'session',
+    ()=>'','sid',()=>{},oauth.client,{warn:x=>events.push(x)});
+  const db={prepare:sql=>({bind:()=>({first:async()=>options.bound===null?null:{subject:options.bound||'1234'},
+    run:async()=>writes.push(sql)})})};
+  const google=async(url,init)=>{
+    const kind=url.includes('tokeninfo')?'token':url.includes('/about')?'about':'userinfo';
+    calls.push(kind);
+    if(kind!=='token')assert.equal(init.headers.Authorization,'Bearer synthetic-fixture-token');
+    if(options.throwAt===kind)throw Error('synthetic');
+    if(options.failAt===kind)return new Response('',{status:401});
+    return Response.json(kind==='token'?{aud:oauth.client,azp:oauth.client,scope:validScope,exp:1100,...options.info}:
+      kind==='about'?{user:{emailAddress:options.aboutEmail||'owner@example.com'}}:
+      {sub:'1234',email:'owner@example.com',email_verified:true,...options.identity});
+  };
+  const req=new Request('https://example.test',{headers:options.noBearer?{}:{Authorization:'Bearer synthetic-fixture-token'}});
+  const result=await bridge(req,{}, {PILOT_ENABLED:options.disabled?'0':'1',STAGING_TEST_EMAILS:'owner@example.com',
+    PILOT_HOSTED_DOMAIN:'example.com'},db,1000,google);
+  return {result,writes,calls,events};
+}
+
+test('same-token UserInfo supplies the existing enrolled subject',async()=>{
+  const r=await subjectExercise();
+  assert.equal(r.result.status,200);assert.equal(r.writes.length,1);
+  assert.deepEqual(r.calls,['token','about','userinfo']);
+  assert.equal((await subjectExercise({info:{sub:'1234'}})).result.status,200);
+});
+
+test('subject candidate rejects invalid claims, credentials and enrollment without writes',async()=>{
+  const cases=[
+    [{identity:{sub:undefined}},403],[{identity:{sub:'bad'}},403],[{identity:{sub:1234}},403],
+    [{identity:{sub:'9999'}},403],[{info:{sub:'9999'}},403],[{info:{sub:'bad'}},403],
+    [{identity:{email:'other@example.com'}},403],[{identity:{email_verified:false}},403],
+    [{aboutEmail:'other@example.com'},403],[{info:{email:'other@example.com',email_verified:true}},403],
+    [{info:{aud:'wrong'}},403],[{info:{azp:'wrong'}},403],[{info:{exp:1001}},403],[{info:{exp:5000}},403],
+    [{info:{scope:'https://www.googleapis.com/auth/drive openid email'}},403],
+    [{info:{scope:'https://www.googleapis.com/auth/drive.readonly'}},403],
+    [{info:{scope:'https://www.googleapis.com/auth/drive.readonly openid'}},403],
+    [{info:{scope:validScope+' extra'}},403],[{bound:null},403],[{bound:'9999'},403],
+    [{noBearer:true},401],[{disabled:true},403],
+    ...['token','about','userinfo'].flatMap(kind=>[[{failAt:kind},401],[{throwAt:kind},503]])
+  ];
+  for(const [input,status] of cases){
+    const r=await subjectExercise(input);assert.equal(r.result.status,status,JSON.stringify(input));
+    assert.equal(r.writes.length,0);
+    assert.ok(r.events.every(x=>/^lhs-staging-drive-bridge:(CLIENT|EXPIRY|SCOPE|ACCOUNT|SUBJECT)$/.test(x)));
+  }
+});
+
+test('subject wrapper preserves denial, invalidates old cache and parses complete modules',async()=>{
+  const fixture="initTokenClient scope:'https://www.googleapis.com/auth/drive.readonly'+(!readOnly&&(syncAuth||getPref(uploadPref)==='1')?' '+syncScope:''),include_granted_scopes:true "+
+    oldClient+" JSON.stringify({token,expires,upload:syncWrite}) if(!v||typeof v.token!=='string') "+
+    "if(r.error||!r.access_token){failed();return}";
+  const html=subjectStagingHtml(fixture);
+  assert.ok(html.includes('drive.readonly openid email')&&html.includes('subjectVersion:1')&&html.includes('v.subjectVersion!==1'));
+  const source=subjectEntrySource(Buffer.from('synthetic UI'));
+  verifySyntax(new Map([['oauth-entry.js',Buffer.from(source)],['stage-s1-entry.js',Buffer.from(subjectFixture())]]));
+  assert.throws(()=>verifySyntax(new Map([['bad.js',Buffer.from('const =')]])),/MODULE_SYNTAX/);
+  const url='data:text/javascript;base64,'+Buffer.from(source.replace("import base from './qa-entry.js';","const base=globalThis.__subjectTestBase;")).toString('base64');
+  let authorized=false;
+  globalThis.__subjectTestBase={fetch:async()=>authorized?new Response(fixture,{headers:{'Content-Type':'text/html'}}):new Response('',{status:404})};
+  try{
+    const {default:worker}=await import(url);
+    const req=new Request('https://example.test/__edlqa_'+'a'.repeat(32)+'/download-qa.html');
+    assert.equal((await worker.fetch(req,{GOOGLE_CLIENT_ID:oauth.client},{})).status,404);
+    authorized=true;
+    const r=await worker.fetch(req,{GOOGLE_CLIENT_ID:oauth.client},{});
+    assert.equal(r.status,200);assert.ok((await r.text()).includes('drive.readonly openid email'));
+    assert.equal((await worker.fetch(req,{GOOGLE_CLIENT_ID:'wrong'},{})).status,503);
+  }finally{delete globalThis.__subjectTestBase;}
+});
+test('unrecognized source and public root fail closed',()=>{
+  assert.throws(()=>repairInstrumentedBridge('unknown'),/SUBJECT_CONTRACT/);
+  assert.throws(()=>verifyRoot('unknown'),/ROOT_HASH/);
+});
