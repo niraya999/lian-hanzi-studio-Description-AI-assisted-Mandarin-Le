@@ -12,6 +12,12 @@ const hash=x=>createHash('sha256').update(x).digest('hex');
 const ordered=x=>JSON.stringify(x,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)
   ?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
 const git=(...args)=>execFileSync('git',args,{maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
+export function verifyGitInputs(read=git){
+  try{
+    for(const ref of [pins.base,pins.candidate,'90bf93d3cb1e490b00ad1d284b8dc96bbb25a355'])
+      read('cat-file','-e',ref+'^{commit}');
+  }catch{throw Error('GIT_INPUT_MISSING');}
+}
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(x);
 const once=(s,a,b)=>{check(s.split(a).length===2,'SOURCE_CONTRACT');return s.replace(a,()=>b);};
 export const pins=Object.freeze({...oauth,
@@ -127,6 +133,7 @@ export async function run(e,fetcher=fetch){
   check(/^cfat_/.test(e.CLOUDFLARE_API_TOKEN??'')&&/^[a-f0-9]{32}$/.test(e.CF_ACCOUNT_ID??''),'AUTH_CONFIG');
   check(/^\/__edlqa_[a-f0-9]{32}$/.test(e.STAGING_QA_NAMESPACE??'')&&
     e.STAGING_OWNER_EMAIL==='martin@installindonesia.org','STAGING_CONFIG');
+  verifyGitInputs();
   const api=async(path,init={})=>{
     const r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID+path,
       {...init,redirect:'error',headers:{...init.headers,Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN}});
