@@ -16,9 +16,6 @@ on:
         required: true
 permissions:
   contents: read
-concurrency:
-  group: lhs-r6-staging-deploy
-  cancel-in-progress: false
 jobs:
   tests:
     runs-on: ubuntu-latest
@@ -42,6 +39,9 @@ jobs:
   stage:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: tests
+    concurrency:
+      group: lhs-r6-staging-deploy
+      cancel-in-progress: false
     environment: lhs-staging
     runs-on: ubuntu-latest
     timeout-minutes: 20
