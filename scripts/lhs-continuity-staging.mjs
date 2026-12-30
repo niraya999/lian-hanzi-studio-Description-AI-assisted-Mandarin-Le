@@ -61,7 +61,7 @@ export function bridgeDiagnostics(source){
   check(z>a&&bridge.includes('const scopes =')&&bridge.includes('if (bound?.subject !== info.sub)')&&
     bridge.indexOf('const scopes =')<bridge.indexOf(anchor),'BRIDGE_CONTRACT');
   const diagnostic=`const diagnosticOwner = await db.prepare("SELECT subject FROM pilot_identities WHERE email=?").bind(String(env.STAGING_TEST_EMAILS).trim().toLowerCase()).first();
-    if (diagnosticOwner?.subject === info.sub) {
+    if (typeof diagnosticOwner?.subject === "string" && /^[0-9]{1,30}$/.test(info.sub || "") && diagnosticOwner.subject === info.sub && Number.isSafeInteger(exp) && exp > s + 30 && exp <= s + 3700) {
       if (info.aud !== LHS_DRIVE_CLIENT || info.azp !== LHS_DRIVE_CLIENT) return reply(403, { error: "NOT_ALLOWED", reason: "CLIENT" });
       if (!scopes.includes("https://www.googleapis.com/auth/drive.readonly") || scopes.some((scope) => !["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/userinfo.email", "openid", "email"].includes(scope))) return reply(403, { error: "NOT_ALLOWED", reason: "SCOPE" });
     }

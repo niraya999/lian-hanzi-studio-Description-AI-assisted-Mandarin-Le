@@ -62,6 +62,10 @@ test('compiled bridge returns only fixed reasons and still rejects other subject
   assert.equal((await call({...good,scope:'https://www.googleapis.com/auth/drive'})).body.reason,'SCOPE');
   const wrong=await call({...good,sub:'9999',aud:'other'});
   assert.equal(wrong.status,403);assert.equal(wrong.body.reason,undefined);
+  const expired=await call({...good,exp:1001,aud:'other'});
+  assert.equal(expired.status,403);assert.equal(expired.body.reason,undefined);
+  const missing=await call({...good,sub:undefined,aud:'other'});
+  assert.equal(missing.status,403);assert.equal(missing.body.reason,undefined);
 });
 test('all retained modules must match before the overlay is prepared',()=>{
   const revision=readinessRevision('00000000-0000-4000-8000-000000000001');
