@@ -176,11 +176,26 @@ export function assertDeploymentState(d,id,vid){
     d.versions[0].percentage===100,'ACTIVE_DRIFT');
 }
 export function assertLatestVersion(v,id){check(v?.id===id,'LATEST_DRIFT');}
-export async function run(e,fetcher=fetch){
+// The protected lhs-staging job supplies the per-dispatch confirmation. Global
+// flags stay off, including while a run waits for its required reviewer.
+export function verifyReleaseAuthorization(e){
   const mode=e.RELEASE_MODE??'preflight';
   check(['preflight','deploy'].includes(mode),'MODE');
-  check(e.STAGING_DEPLOY_ENABLED==='false'&&(mode==='deploy'?e.STAGING_OAUTH_DEPLOY_ENABLED==='true':
-    (e.STAGING_OAUTH_DEPLOY_ENABLED??'false')==='false'),'DEPLOY_FLAG');
+  check(e.STAGING_DEPLOY_ENABLED==='false'&&e.STAGING_OAUTH_DEPLOY_ENABLED==='false','DEPLOY_FLAG');
+  const confirmation=e.STAGING_OAUTH_RUN_CONFIRMATION??'';
+  if(mode==='preflight'){check(confirmation==='','RUN_CONFIRMATION');return mode;}
+  check(confirmation==='0094f6ffcf107192133ed26197223e231ad32b31','RUN_CONFIRMATION');
+  check(e.GITHUB_ACTIONS==='true'&&e.GITHUB_EVENT_NAME==='workflow_dispatch'&&
+    e.GITHUB_REPOSITORY==='niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le'&&
+    e.GITHUB_REF==='refs/heads/main'&&
+    e.GITHUB_WORKFLOW_REF==='niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le/.github/workflows/lhs-oauth-diagnostics-staging.yml@refs/heads/main'&&
+    /^[1-9][0-9]*$/.test(e.GITHUB_RUN_ID??'')&&e.GITHUB_RUN_ATTEMPT==='1'&&
+    /^[a-f0-9]{40}$/.test(e.GITHUB_SHA??'')&&e.GITHUB_WORKFLOW_SHA===e.GITHUB_SHA,'RUN_CONTEXT');
+  check(e.STAGING_OAUTH_AUTHORIZED_RUN_ID===e.GITHUB_RUN_ID,'RUN_AUTHORIZATION');
+  return mode;
+}
+export async function run(e,fetcher=fetch){
+  const mode=verifyReleaseAuthorization(e);
   check(/^cfat_/.test(e.CLOUDFLARE_API_TOKEN??'')&&/^[a-f0-9]{32}$/.test(e.CF_ACCOUNT_ID??''),'AUTH_CONFIG');
   check(/^\/__edlqa_[a-f0-9]{32}$/.test(e.STAGING_QA_NAMESPACE??'')&&
     e.STAGING_OWNER_EMAIL==='martin@installindonesia.org','STAGING_CONFIG');

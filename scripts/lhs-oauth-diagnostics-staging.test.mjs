@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {pins,sessionProvenance,verifyDiagnosticInputs,verifyExactModules,run,smokeFailureReason,assertDeploymentState,assertLatestVersion} from './lhs-oauth-diagnostics-staging.mjs';
+import {readFileSync} from 'node:fs';
+import {pins,sessionProvenance,verifyDiagnosticInputs,verifyExactModules,run,smokeFailureReason,assertDeploymentState,assertLatestVersion,verifyReleaseAuthorization} from './lhs-oauth-diagnostics-staging.mjs';
 import {entrySourceOAuth} from './lhs-oauth-staging.mjs';
 
 test('rollback pins distinguish active deployment from latest uploaded version',()=>{
@@ -50,10 +51,39 @@ test('complete module parity rejects missing, duplicate and altered modules',()=
 });
 test('flags and missing credentials stop before any network access',async()=>{
   let calls=0;const fetcher=async()=>{calls++;throw Error('network');};
-  await assert.rejects(run({RELEASE_MODE:'deploy',STAGING_DEPLOY_ENABLED:'false',STAGING_OAUTH_DEPLOY_ENABLED:'false'},fetcher),/DEPLOY_FLAG/);
+  await assert.rejects(run({RELEASE_MODE:'deploy',STAGING_DEPLOY_ENABLED:'false',STAGING_OAUTH_DEPLOY_ENABLED:'false'},fetcher),/RUN_CONFIRMATION/);
   await assert.rejects(run({RELEASE_MODE:'preflight',STAGING_DEPLOY_ENABLED:'false',STAGING_OAUTH_DEPLOY_ENABLED:'false'},fetcher),/AUTH_CONFIG/);
   assert.equal(calls,0);
   assert.notEqual(pins.version,pins.latest);
+});
+
+test('per-run authorization requires exact candidate, trusted first dispatch and disabled global flags',()=>{
+  const repo='niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le';
+  const sha='a'.repeat(40);
+  const e={RELEASE_MODE:'deploy',STAGING_DEPLOY_ENABLED:'false',STAGING_OAUTH_DEPLOY_ENABLED:'false',
+    STAGING_OAUTH_RUN_CONFIRMATION:'0094f6ffcf107192133ed26197223e231ad32b31',GITHUB_ACTIONS:'true',
+    GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REPOSITORY:repo,GITHUB_REF:'refs/heads/main',
+    GITHUB_WORKFLOW_REF:repo+'/.github/workflows/lhs-oauth-diagnostics-staging.yml@refs/heads/main',
+    GITHUB_RUN_ID:'123',STAGING_OAUTH_AUTHORIZED_RUN_ID:'123',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:sha,GITHUB_WORKFLOW_SHA:sha};
+  assert.equal(verifyReleaseAuthorization(e),'deploy');
+  assert.equal(verifyReleaseAuthorization({RELEASE_MODE:'preflight',STAGING_DEPLOY_ENABLED:'false',STAGING_OAUTH_DEPLOY_ENABLED:'false'}),'preflight');
+  for(const patch of [{STAGING_DEPLOY_ENABLED:'true'},{STAGING_OAUTH_DEPLOY_ENABLED:'true'},
+    {STAGING_OAUTH_DEPLOY_ENABLED:undefined},{STAGING_OAUTH_RUN_CONFIRMATION:''},
+    {STAGING_OAUTH_RUN_CONFIRMATION:'wrong'},{GITHUB_ACTIONS:'false'}, {GITHUB_EVENT_NAME:'pull_request'},
+    {GITHUB_REPOSITORY:'other/repo'},{GITHUB_REF:'refs/heads/other'},{GITHUB_WORKFLOW_REF:'other'},
+    {GITHUB_RUN_ID:''},{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_SHA:'invalid'},{GITHUB_WORKFLOW_SHA:'b'.repeat(40)},
+    {STAGING_OAUTH_AUTHORIZED_RUN_ID:''},{STAGING_OAUTH_AUTHORIZED_RUN_ID:'124'}])
+    assert.throws(()=>verifyReleaseAuthorization({...e,...patch}),/DEPLOY_FLAG|RUN_CONFIRMATION|RUN_CONTEXT|RUN_AUTHORIZATION/);
+  assert.throws(()=>verifyReleaseAuthorization({...e,RELEASE_MODE:'preflight'}),/RUN_CONFIRMATION/);
+});
+
+test('workflow retains protected main-only staging and forwards confirmation as data',()=>{
+  const y=readFileSync(new URL('../.github/workflows/lhs-oauth-diagnostics-staging.yml',import.meta.url),'utf8');
+  assert.match(y,/if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'/);
+  assert.match(y,/environment: lhs-staging/);
+  assert.match(y,/STAGING_OAUTH_RUN_CONFIRMATION: \$\{\{ inputs\.deploy_confirmation \}\}/);
+  assert.match(y,/STAGING_OAUTH_AUTHORIZED_RUN_ID: \$\{\{ vars\.STAGING_OAUTH_AUTHORIZED_RUN_ID \}\}/);
+  assert.match(y,/default: ''/);
 });
 
 import {repairInstrumentedBridge,subjectStagingHtml,subjectEntrySource,verifySyntax,verifyRoot} from './lhs-oauth-diagnostics-staging.mjs';

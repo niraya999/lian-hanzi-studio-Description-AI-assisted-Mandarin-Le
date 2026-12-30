@@ -14,6 +14,11 @@ on:
         options: [preflight, deploy]
         default: preflight
         required: true
+      deploy_confirmation:
+        description: For deploy only, enter the exact pinned candidate commit SHA
+        type: string
+        default: ''
+        required: false
 permissions:
   contents: read
 jobs:
@@ -62,6 +67,7 @@ jobs:
           STAGING_OWNER_EMAIL: ${{ vars.STAGING_OWNER_EMAIL }}
           STAGING_DEPLOY_ENABLED: ${{ vars.STAGING_DEPLOY_ENABLED }}
           STAGING_OAUTH_DEPLOY_ENABLED: ${{ vars.STAGING_OAUTH_DEPLOY_ENABLED }}
+          STAGING_OAUTH_AUTHORIZED_RUN_ID: ${{ vars.STAGING_OAUTH_AUTHORIZED_RUN_ID }}
           STAGING_EDUVERSE_DB_ID: ${{ vars.STAGING_EDUVERSE_DB_ID }}
           STAGING_EDUVERSE_DB_NAME: ${{ vars.STAGING_EDUVERSE_DB_NAME }}
           STAGING_PRODUCTION_D1_ID_SHA256: ${{ vars.STAGING_PRODUCTION_D1_ID_SHA256 }}
@@ -71,4 +77,5 @@ jobs:
           STAGING_QA_ATTESTATION_NAME: ${{ vars.STAGING_QA_ATTESTATION_NAME }}
           STAGING_QA_ATTESTATION_MARKER: ${{ vars.STAGING_QA_ATTESTATION_MARKER }}
           RELEASE_MODE: ${{ inputs.mode }}
+          STAGING_OAUTH_RUN_CONFIRMATION: ${{ inputs.deploy_confirmation }}
         run: node scripts/lhs-oauth-diagnostics-staging.mjs
