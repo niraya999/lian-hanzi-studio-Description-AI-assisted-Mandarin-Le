@@ -198,37 +198,18 @@ async function findArtwork(id,depth=0,visited=new Set()){
  for(const sub of (visual.length?visual:folders.filter(f=>!assets.roleOfFolder(f.name))).slice(0,8)){try{const found=await findArtwork(sub.id,depth+1,visited);if(found)return found}catch{}}
  return null;
 }
-const CACHE_NAME='lhs-bcs-thumbnails-v1',CACHE_LIMIT=150,CACHE_AGE=7*24*60*60*1000;
-let accountKey='',accountPromise=null;
-async function accountScope(){
-  if(accountKey)return accountKey;
-  if(!accountPromise)accountPromise=(async()=>{
-    if(!drive.identity||!window.crypto?.subtle||!window.caches)return '';
-    const email=await drive.identity();
-    if(!email)return '';
-    const bytes=new TextEncoder().encode(email.trim().toLowerCase());
-    const hash=await crypto.subtle.digest('SHA-256',bytes);
-    return Array.from(new Uint8Array(hash)).map(x=>x.toString(16).padStart(2,'0')).join('').slice(0,24);
-  })().catch(()=> '');
-  return accountKey=await accountPromise;
+// Session-local thumbnails avoid persistent private Drive bytes.
+const thumbnails=new Map();
+let thumbnailEpoch=0,thumbnailScopePromise=null;
+function clearPrivateThumbnails(){
+  ++thumbnailEpoch;thumbnailScopePromise=null;thumbnails.clear();clearUrls();
 }
-async function cacheGet(key){
-  const cache=await caches.open(CACHE_NAME),res=await cache.match(key);
-  if(!res)return null;
-  const saved=Number(res.headers.get('x-bcs-saved')||0);
-  if(!saved||Date.now()-saved>CACHE_AGE){await cache.delete(key);return null}
-  return res.blob();
-}
-async function cachePut(key,blob){
-  if(!blob?.type.startsWith('image/')||!blob.size)return;
-  const cache=await caches.open(CACHE_NAME);
-  await cache.put(key,new Response(blob,{headers:{'Content-Type':blob.type,'x-bcs-saved':String(Date.now())}}));
-  const keys=await cache.keys();
-  if(keys.length>CACHE_LIMIT){
-    const entries=await Promise.all(keys.map(async k=>({key:k,saved:Number((await cache.match(k))?.headers.get('x-bcs-saved')||0)})));
-    entries.sort((a,b)=>a.saved-b.saved);
-    await Promise.all(entries.slice(0,keys.length-CACHE_LIMIT).map(x=>cache.delete(x.key)));
-  }
+async function thumbnailScope(){
+  if(!drive.identity)return '';
+  const epoch=thumbnailEpoch;
+  thumbnailScopePromise ||= Promise.resolve().then(()=>drive.identity()).catch(()=> '');
+  const scope=await thumbnailScopePromise;
+  return epoch===thumbnailEpoch?scope:'';
 }
 async function shrink(blob){
   if(!blob.type.startsWith('image/')||blob.type==='image/svg+xml')return blob;
@@ -243,10 +224,21 @@ async function shrink(blob){
 async function fileThumbnail(first,container,seq){
  try{
   if(!first||seq!==generation||!container.isConnected)return;
-  const scope=await accountScope();if(seq!==generation||!container.isConnected)return;
-  const key=scope?new URL('/__bcs_thumb__/'+scope+'/'+encodeURIComponent(first.id)+'/'+encodeURIComponent(first.modifiedTime||'unknown'),location.origin).href:null;
-  let blob=key?await cacheGet(key).catch(()=>null):null;
-  if(!blob){blob=await drive.blob(first.id);if(!blob.type.startsWith('image/'))throw Error('Not an image');blob=await shrink(blob);if(key&&seq===generation)cachePut(key,blob).catch(()=>{});}
+  const epoch=thumbnailEpoch,scope=await thumbnailScope();
+  if(seq!==generation||!container.isConnected||epoch!==thumbnailEpoch)return;
+  const key=scope?JSON.stringify([scope,first.id,first.modifiedTime||'']):'';
+  const cached=key?thumbnails.get(key):null;
+  let blob=cached&&Date.now()-cached.time<300000?cached.blob:null;
+  if(!blob){
+    blob=await drive.blob(first.id);
+    if(!blob.type.startsWith('image'))throw Error('Not an image');
+    blob=await shrink(blob);
+    if(key&&epoch===thumbnailEpoch&&seq===generation){
+      thumbnails.delete(key);thumbnails.set(key,{blob,time:Date.now()});
+      while(thumbnails.size>150)thumbnails.delete(thumbnails.keys().next().value);
+    }
+  }
+  if(epoch!==thumbnailEpoch)return;
   if(seq!==generation||!container.isConnected)return;
   const url=URL.createObjectURL(blob),img=el('img');img.alt=first.name||'Deity artwork';
   img.onload=()=>{if(seq===generation&&container.isConnected){urls.push(url);container.replaceChildren(img)}else URL.revokeObjectURL(url)};
@@ -432,8 +424,9 @@ document.addEventListener('lhs:view-change',()=>{
  if(document.documentElement.dataset.lhsView==='public')window.lhsPublicDeitySelection='';
  else queueMicrotask(openPublicSelection);
 });
-window.addEventListener('lhs-drive-connected',()=>{accountKey='';accountPromise=null;if(openPublicSelection())return;if(mode!=='editor')showGallery(requestedRecord)});
-for(const event of ['lhs-drive-disconnected','lhs-drive-session-required'])window.addEventListener(event,()=>{accountKey='';accountPromise=null;files=[];if(mode!=='editor')showGallery(requestedRecord)});
+window.addEventListener('lhs-drive-connected',()=>{clearPrivateThumbnails();if(openPublicSelection())return;if(mode!=='editor')showGallery(requestedRecord)});
+for(const event of ['lhs-drive-disconnected','lhs-drive-session-required'])window.addEventListener(event,()=>{clearPrivateThumbnails();files=[];if(mode!=='editor')showGallery(requestedRecord)});
+document.addEventListener('lhs:member-signout',()=>{clearPrivateThumbnails();files=[];if(mode!=='editor')showGallery(requestedRecord)});
 window.lhsBcsGallery={refresh:()=>showGallery(requestedRecord)};
 if(pendingId){
  window.showTab?.('bcs');

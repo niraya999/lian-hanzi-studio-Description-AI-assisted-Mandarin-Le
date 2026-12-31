@@ -56,8 +56,13 @@ async function runMusicTabSmoke(browser) {
         return route.fulfill({json:{user:{emailAddress:'music@example.test'}}});
       });
       await page.route('https://suno.com/embed/**',route=>{mediaOpens++;return route.fulfill({contentType:'text/html',body:'Mock song player'});});
-      await context.route('**/eduverse/',route=>route.fulfill({contentType:'text/html',body:'Eduverse sign-in fixture'}));
-      await page.goto('http://127.0.0.1:8765/',{waitUntil:'domcontentloaded'});
+      // This music-continuity fixture represents an already verified member.
+      // The navigation guard checks the server status before opening Eduverse.
+      let memberAuthenticated=false;
+      await context.route('**/api/member-session',route=>route.fulfill({json:{ready:true,authenticated:memberAuthenticated,expires:memberAuthenticated?Math.floor(Date.now()/1000)+3600:0}}));
+      await context.route('**/api/member-session/drive-login',route=>{memberAuthenticated=true;return route.fulfill({json:{authenticated:true,expires:Math.floor(Date.now()/1000)+3600}})});
+      await context.route('**/eduverse/',route=>route.fulfill({contentType:'text/html',body:'<a id="homeLink" href="../?memberPilot=1#member">LHS Home</a><p>Eduverse sign-in fixture</p>'}));
+      await page.goto(process.env.LHS_TEST_BASE_URL||'http://127.0.0.1:8765/',{waitUntil:'domcontentloaded'});
       await page.locator('#lhsOpenMember').click();
       await page.locator('#lhsWelcomeGoogle').click();
       await page.locator('#studioTabs').waitFor();
@@ -143,11 +148,13 @@ async function runMusicTabSmoke(browser) {
       await dock.waitFor();
       assert.equal(await suno.getAttribute('src'),sid);
       assert.equal(await iframeContext.evaluate(()=>window.fixtureContinuity),'same frame','Changing tab did not reload Suno');
-      const [school]=await Promise.all([page.waitForEvent('popup'),eduverse.click()]);
+      await eduverse.click();
+      const school=page.frameLocator('#eduverseWorkspaceFrame');
       await school.getByText('Eduverse sign-in fixture').waitFor();
       assert.match(page.url(),/#member$/,'Eduverse left LHS open');
+      assert.equal(context.pages().length,1,'Eduverse stays in the existing tab');
       assert.equal(await iframeContext.evaluate(()=>window.fixtureContinuity),'same frame','Opening Eduverse did not reload Suno');
-      await school.close();
+      await school.locator('#homeLink').click();
       await dock.getByRole('button',{name:'Open Music'}).click();
       await dock.waitFor({state:'hidden'});
       assert.equal(await iframeContext.evaluate(()=>window.fixtureContinuity),'same frame','Returning to Music did not reload Suno');
@@ -175,7 +182,7 @@ async function runMusicTabSmoke(browser) {
       await dock.waitFor({state:'hidden'});
       assert.equal(await native.getAttribute('src'),null);
       await eduverse.click();
-      await page.getByText('Eduverse sign-in fixture').waitFor();
+      await page.frameLocator('#eduverseWorkspaceFrame').getByText('Eduverse sign-in fixture').waitFor();
       assert.deepEqual(errors,[]);
       console.log(`PASS Music ${width}px: single tab, no autoplay on album selection, in-player browsing, preserved lyrics, one sign-in`);
     } finally { await context.close(); }
