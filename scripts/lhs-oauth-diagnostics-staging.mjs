@@ -30,6 +30,21 @@ const ordered=x=>JSON.stringify(x,(_,v)=>v&&typeof v==='object'&&!Array.isArray(
   ?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
 const git=(...args)=>execFileSync('git',args,{maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(x);
+// Never log URLs, request headers, bodies or provider messages. The phase is
+// selected by the caller, so a failed upload can be distinguished from a
+// failed read of the newly uploaded version without retrying either operation.
+export async function checkedCloudflareRequest(fetcher,url,init,phase,emit=event=>console.error(JSON.stringify(event))){
+  check(['active-read','latest-read','version-read','upload-post','uploaded-version-read','deploy-post','rollback-post'].includes(phase),'API_PHASE');
+  let response;
+  try{response=await fetcher(url,init);}catch{
+    emit({stage:'api-failed',phase,status:null});throw Error('API_NETWORK');
+  }
+  const body=await response.json().catch(()=>null);
+  if(!response.ok||!body?.success){
+    emit({stage:'api-failed',phase,status:response.status});throw Error('API_'+response.status);
+  }
+  return body.result;
+}
 export function verifyDiagnosticInputs(){
   verifyGitInputs();
   try{
@@ -309,14 +324,12 @@ export async function run(e,fetcher=fetch){
   check(/^\/__edlqa_[a-f0-9]{32}$/.test(e.STAGING_QA_NAMESPACE??'')&&
     e.STAGING_OWNER_EMAIL==='martin@installindonesia.org','STAGING_CONFIG');
   verifyDiagnosticInputs();
-  const api=async(path,init={})=>{
-    const r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID+path,
-      {...init,redirect:'error',headers:{...init.headers,Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN}});
-    const j=await r.json().catch(()=>null);check(r.ok&&j?.success,'API_'+r.status);return j.result;
-  };
+  const api=async(path,init={},phase='version-read')=>checkedCloudflareRequest(fetcher,
+    'https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID+path,
+    {...init,redirect:'error',headers:{...init.headers,Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN}},phase);
   const script='/workers/scripts/lhs-r6-staging',versions='/workers/workers/lhs-r6-staging/versions';
-  const active=async()=>list(await api(script+'/deployments'))[0],latest=async()=>list(await api(versions))[0];
-  const version=async id=>api(versions+'/'+id+'?include=modules');
+  const active=async()=>list(await api(script+'/deployments',{},'active-read'))[0],latest=async()=>list(await api(versions,{},'latest-read'))[0];
+  const version=async (id,phase='version-read')=>api(versions+'/'+id+'?include=modules',{},phase);
   const assertActive=assertDeploymentState;
   assertActive(await active(),p.deployment,p.version);
   assertLatestVersion(await latest(),p.latest);
@@ -356,15 +369,16 @@ export async function run(e,fetcher=fetch){
   for(const [name,bytes] of bundle.modules)form.set(name,new Blob([bytes],{type:'application/javascript+module'}),name);
   assertActive(await active(),p.deployment,p.version);check((await latest())?.id===p.latest,'CONCURRENT_CHANGE');
   console.log(JSON.stringify({stage:'upload-intent',rollback:p.version}));
-  const upload=await api(script+'/versions?bindings_inherit=strict',{method:'POST',body:form});
+  const upload=await api(script+'/versions?bindings_inherit=strict',{method:'POST',body:form},'upload-post');
   const id=upload?.id;check(uuid(id)&&id!==p.version,'UPLOAD_ID');
-  const next=await version(id);
+  console.log(JSON.stringify({stage:'upload-accepted',version:id}));
+  const next=await version(id,'uploaded-version-read');
   verifyExactModules(next,bundle.modules);
   check(ordered(bindingView(bindings(next)))===ordered(bindingView(bs))&&ordered(config(next))===ordered(cfg)&&
     ordered(runtime(next))===ordered(rt),'UPLOAD_CONFIG');
   assertActive(await active(),p.deployment,p.version);check((await latest())?.id===id,'CONCURRENT_CHANGE');
-  const deploy=async vid=>api(script+'/deployments',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({strategy:'percentage',versions:[{version_id:vid,percentage:100}]})});
+  const deploy=async (vid,phase='deploy-post')=>api(script+'/deployments',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({strategy:'percentage',versions:[{version_id:vid,percentage:100}]})},phase);
   console.log(JSON.stringify({stage:'deploy-intent',version:id,rollback:p.version}));
   const result=await deploy(id);
   try{
@@ -384,7 +398,7 @@ export async function run(e,fetcher=fetch){
     console.error(JSON.stringify({stage:'smoke-failed',reason:smokeFailureReason(error)}));
     const d=await active();
     if(d?.versions?.length===1&&d.versions[0].version_id===id&&d.versions[0].percentage===100){
-      const back=await deploy(p.version);assertActive(await active(),back?.id,p.version);
+      const back=await deploy(p.version,'rollback-post');assertActive(await active(),back?.id,p.version);
       console.log(JSON.stringify({stage:'rolled-back',version:p.version,deployment:back.id}));
     }
     throw Error('SMOKE_FAILED_RECONCILE');

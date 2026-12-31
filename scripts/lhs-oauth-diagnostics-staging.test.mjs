@@ -3,8 +3,22 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {pins,sessionProvenance,verifyDiagnosticInputs,verifyExactModules,run,smokeFailureReason,assertDeploymentState,assertLatestVersion,verifyReleaseAuthorization} from './lhs-oauth-diagnostics-staging.mjs';
+import {pins,sessionProvenance,verifyDiagnosticInputs,verifyExactModules,run,smokeFailureReason,assertDeploymentState,assertLatestVersion,verifyReleaseAuthorization,checkedCloudflareRequest} from './lhs-oauth-diagnostics-staging.mjs';
 import {entrySourceOAuth} from './lhs-oauth-staging.mjs';
+
+test('upload and version-read failures identify only the fixed phase and status',async()=>{
+  for(const phase of ['upload-post','uploaded-version-read','active-read','latest-read','deploy-post','rollback-post']){
+    const events=[];
+    await assert.rejects(checkedCloudflareRequest(async()=>Response.json({success:false,errors:[{message:'private provider detail'}]},{status:404}),
+      'https://example.test/private',{},phase,e=>events.push(e)),/API_404/);
+    assert.deepEqual(events,[{stage:'api-failed',phase,status:404}]);
+  }
+  const events=[];
+  await assert.rejects(checkedCloudflareRequest(async()=>{throw Error('private network detail');},'unused',{},'upload-post',e=>events.push(e)),/API_NETWORK/);
+  assert.deepEqual(events,[{stage:'api-failed',phase:'upload-post',status:null}]);
+  await assert.rejects(checkedCloudflareRequest(async()=>{throw Error('must not run');},'unused',{},'untrusted-phase'),/API_PHASE/);
+  assert.deepEqual(await checkedCloudflareRequest(async()=>Response.json({success:true,result:{id:'fixture'}}),'unused',{},'upload-post'),{id:'fixture'});
+});
 
 test('rollback pins distinguish active deployment from latest uploaded version',()=>{
   assert.equal(pins.version,'010eaed3-6d4a-4ffd-a28c-91534cc44fd0');
