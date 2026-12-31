@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {gzipSync} from 'node:zlib';
 import {pathToFileURL} from 'node:url';
@@ -96,6 +96,113 @@ export function subjectEntrySource(ui){
   return once(s,'const body=rewriteHtml(new TextDecoder().decode(bytes)),headers=',
     'const body=subjectHtmlPostprocess(rewriteHtml(new TextDecoder().decode(bytes))),headers=');
 }
+
+// These are the successful protected deployment's receipts, not a floating
+// latest-version selector. A later deployment or upload requires a new review.
+export const stableEntryPins=Object.freeze({
+  version:'1fe097e3-997f-4cbf-82cd-fc891d6be993',
+  deployment:'6d4fbd0b-cfa7-4d40-8e42-bf3b4afd5145',
+  latest:'1fe097e3-997f-4cbf-82cd-fc891d6be993'
+});
+
+// Runs only inside the generated staging Worker. The existing dashboard
+// handler checks the server session, owner binding and session expiry. Its
+// success alone is insufficient: the existing protected shell must also pass.
+export async function stableOwnerEntry(req,env,ctx,base,namespace,revision){
+  const url=new URL(req.url),origin='https://lhs-r6-staging.mrtnhasen.workers.dev';
+  if(url.pathname!=='/qa/member-candidate')return null;
+  const deny=()=>new Response('Not found',{status:404,headers:{'Cache-Control':'private, no-store',
+    'Referrer-Policy':'no-referrer','X-LHS-Stable-Revision':revision}});
+  // A tester may follow the stable link from another site. Permit only a
+  // top-level navigation; cross-site fetches and frames remain denied.
+  const site=req.headers.get('Sec-Fetch-Site');
+  const topLevel=site==='cross-site'&&req.headers.get('Sec-Fetch-Mode')==='navigate'&&
+    req.headers.get('Sec-Fetch-Dest')==='document';
+  if(req.method!=='GET'||url.origin!==origin||url.search||env.STAGING_ONLY!=='1'||
+    env.MEMBER_ORIGIN!==origin||!/^\/__edlqa_[a-f0-9]{32}$/.test(namespace||'')||
+    (req.headers.has('Origin')&&req.headers.get('Origin')!==origin)||
+    (site!==null&&!['same-origin','none'].includes(site)&&!topLevel))return deny();
+  const cookie=req.headers.get('Cookie');
+  if(!cookie)return deny();
+  try{
+    const probe=path=>base.fetch(new Request(origin+path,{method:'GET',headers:{Cookie:cookie}}),env,ctx);
+    const dashboard=await probe('/eduverse/');
+    if(dashboard.status!==200||!dashboard.headers.get('Content-Type')?.includes('text/html'))return deny();
+    const shell=await probe(namespace+'/download-qa.html');
+    if(shell.status!==200||!shell.headers.get('Content-Type')?.includes('text/html'))return deny();
+    return new Response(null,{status:303,headers:{Location:namespace+'/download-qa.html',
+      'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer',Vary:'Cookie'}});
+  }catch{return deny();}
+}
+
+export function stableEntrySource(source,namespace,revision=randomUUID()){
+  check(/^\/__edlqa_[a-f0-9]{32}$/.test(namespace||''),'QA_NAMESPACE');
+  check(uuid(revision),'STABLE_REVISION');
+  const marker='  const r=await base.fetch(req,env,ctx), p=new URL(req.url).pathname;';
+  check(source.split(marker).length===2,'STABLE_ENTRY_CONTRACT');
+  return source.replace(marker,()=>
+    '  const stable=await ('+stableOwnerEntry.toString()+')(req,env,ctx,base,'+JSON.stringify(namespace)+','+JSON.stringify(revision)+');\n'+
+    '  if(stable)return stable;\n'+marker);
+}
+
+// Reconstruct and compare every deployed module before changing the entry.
+// No upload or deployment is performed by this helper.
+export function buildStableEntryBundle(current,old,diagnostic,baseline,original,namespace){
+  check(current?.id===stableEntryPins.version,'CURRENT_VERSION');
+  const expected=buildBundle(old,diagnostic,baseline,original,namespace);
+  verifyExactModules(current,expected.modules);
+  const stableRevision=randomUUID();
+  const modules=overlayStableEntry(expected.modules,namespace,stableRevision);
+  verifySyntax(modules);
+  check(gzipSync(Buffer.concat([...modules.values()])).length<3*1024*1024,'BUNDLE_SIZE');
+  return {...expected,modules,stableRevision};
+}
+
+export function overlayStableEntry(expected,namespace,revision){
+  check(expected instanceof Map&&ordered([...expected.keys()].sort())===ordered(
+    ['qa-entry.js','qa-ui.js','stage-s1-entry.js','qa-eduverse.js','eduverse-dashboard.js','oauth-entry.js'].sort()),'MODULES');
+  const modules=new Map(expected);
+  modules.set('oauth-entry.js',Buffer.from(stableEntrySource(modules.get('oauth-entry.js').toString('utf8'),namespace,revision)));
+  return modules;
+}
+
+export function verifyStableDeployment(deployment,latest){
+  assertDeploymentState(deployment,stableEntryPins.deployment,stableEntryPins.version);
+  assertLatestVersion(latest,stableEntryPins.latest);
+}
+
+export async function waitForStableEntry(fetcher,revision,{
+  attempts=20,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+}={}){
+  check(uuid(revision),'STABLE_REVISION');
+  for(let i=0;i<attempts;i++){
+    const r=await fetcher(origin+'/qa/member-candidate',{redirect:'manual',cache:'no-store'});
+    check(r.status===404&&!r.headers.has('Location'),'STABLE_DENIAL');
+    const marker=r.headers.get('X-LHS-Stable-Revision');
+    if(marker!==null){check(marker===revision,'STABLE_REVISION');return;}
+    if(i+1<attempts)await sleep(1500);
+  }
+  throw Error('READINESS_TIMEOUT');
+}
+
+// Reverse only the reviewed subject transform, then verify the older pinned
+// root and reproduce the exact bytes. Unknown or duplicate markers fail closed.
+export function reverseSubjectHtml(served){
+  const once=(s,a,b)=>{check(s.split(a).length===2,'ROOT_HASH');return s.replace(a,()=>b);};
+  let old=once(served,"scope:'https://www.googleapis.com/auth/drive.readonly openid email'",
+    "scope:'https://www.googleapis.com/auth/drive.readonly'");
+  old=once(old,'JSON.stringify({token,expires,upload:syncWrite,subjectVersion:1,clientId:',
+    'JSON.stringify({token,expires,upload:syncWrite,clientId:');
+  old=once(old,'if(!v||v.subjectVersion!==1||v.clientId!==','if(!v||v.clientId!==');
+  const guarded=`if(r.error||!r.access_token||!['openid','https://www.googleapis.com/auth/drive.readonly'].every(s=>(r.scope||'').split(/\\s+/).includes(s))||!['email','https://www.googleapis.com/auth/userinfo.email'].some(s=>(r.scope||'').split(/\\s+/).includes(s))){failed();return}`;
+  old=once(old,guarded,'if(r.error||!r.access_token){failed();return}');
+  check(subjectHtmlPostprocess(old)===served,'ROOT_HASH');return old;
+}
+export function verifyStableRoot(bytes){
+  const served=Buffer.from(bytes).toString('utf8'),old=reverseSubjectHtml(served);
+  const expected=verifyRoot(old);
+  check(hash(served)===expected,'ROOT_HASH');return expected;
+}
 export function repairInstrumentedBridge(source){
   const start='async function bridgeDriveSession(',end='\n}\n__name(bridgeDriveSession,';
   check(source.split(start).length===2&&source.split(end).length===2,'SUBJECT_CONTRACT');
@@ -168,7 +275,7 @@ const expectedBindings=['ASSETS:assets','GOOGLE_CLIENT_ID:plain_text','LIMIT_SAL
 // Never emit arbitrary exception messages from fetch, provider or runtime errors.
 export function smokeFailureReason(error){
   const allowed=new Set(['ACTIVE_DRIFT','ROOT_STATUS','ROOT_UNVERIFIED','READINESS_TIMEOUT',
-    'QA_GATE','DASHBOARD_GATE','CONTROL','ROOT_CHANGED','CONTROL_CHANGED']);
+    'QA_GATE','DASHBOARD_GATE','CONTROL','ROOT_CHANGED','CONTROL_CHANGED','STABLE_DENIAL','STABLE_REVISION']);
   return allowed.has(error?.message)?error.message:'UNEXPECTED';
 }
 export function assertDeploymentState(d,id,vid){
@@ -196,6 +303,8 @@ export function verifyReleaseAuthorization(e){
 }
 export async function run(e,fetcher=fetch){
   const mode=verifyReleaseAuthorization(e);
+  check(e.STABLE_ENTRY===undefined||['true','false'].includes(e.STABLE_ENTRY),'STABLE_MODE');
+  const stable=e.STABLE_ENTRY==='true',p=stable?stableEntryPins:pins;
   check(/^cfat_/.test(e.CLOUDFLARE_API_TOKEN??'')&&/^[a-f0-9]{32}$/.test(e.CF_ACCOUNT_ID??''),'AUTH_CONFIG');
   check(/^\/__edlqa_[a-f0-9]{32}$/.test(e.STAGING_QA_NAMESPACE??'')&&
     e.STAGING_OWNER_EMAIL==='martin@installindonesia.org','STAGING_CONFIG');
@@ -209,10 +318,12 @@ export async function run(e,fetcher=fetch){
   const active=async()=>list(await api(script+'/deployments'))[0],latest=async()=>list(await api(versions))[0];
   const version=async id=>api(versions+'/'+id+'?include=modules');
   const assertActive=assertDeploymentState;
-  assertActive(await active(),pins.deployment,pins.version);
-  assertLatestVersion(await latest(),pins.latest);
-  const current=await version(pins.version),diagnostic=await version(previousDiagnostics.version),baseline=await version(prior.version),original=await version(previous.version);
-  const bundle=buildBundle(current,diagnostic,baseline,original,e.STAGING_QA_NAMESPACE);
+  assertActive(await active(),p.deployment,p.version);
+  assertLatestVersion(await latest(),p.latest);
+  const current=await version(p.version),diagnostic=await version(previousDiagnostics.version),baseline=await version(prior.version),original=await version(previous.version);
+  const bundle=stable
+    ?buildStableEntryBundle(current,await version(pins.version),diagnostic,baseline,original,e.STAGING_QA_NAMESPACE)
+    :buildBundle(current,diagnostic,baseline,original,e.STAGING_QA_NAMESPACE);
   const bs=bindings(current),cfg=config(current),rt=runtime(current);
   check(Array.isArray(bs)&&ordered(bs.map(b=>b.name+':'+b.type).sort())===ordered(expectedBindings),'BINDINGS');
   const val=n=>bs.find(b=>b.name===n)?.text;
@@ -233,29 +344,32 @@ export async function run(e,fetcher=fetch){
   const deny=async()=>{for(const p of bundle.paths){const r=await get(e.STAGING_QA_NAMESPACE+p);check(r.status===404,'QA_GATE');}
     for(const p of ['/eduverse/','/eduverse/app.mjs','/eduverse/dashboard.css']){const r=await get(p);check([401,403,404].includes(r.status),'DASHBOARD_GATE');}};
   const before=await controls(),root=await get('/');check(root.status===200,'ROOT_STATUS');
-  const newRootHash=verifyRoot(await root.text());
+  const rootBytes=await root.arrayBuffer();
+  const newRootHash=stable?verifyStableRoot(rootBytes):verifyRoot(Buffer.from(rootBytes).toString('utf8'));
+  if(stable){const r=await get('/qa/member-candidate');check(r.status===404&&!r.headers.has('Location'),'STABLE_DENIAL');}
   check(before['/member-session-ui.js']===prior.newUi,'ROOT_UI');await deny();
-  if(mode==='preflight')return {stage:'preflight-pass',rollback:pins.version,modules:bundle.modules.size,paths:bundle.paths.length};
+  if(mode==='preflight')return {stage:'preflight-pass',rollback:p.version,modules:bundle.modules.size,paths:bundle.paths.length};
   const meta={main_module:'oauth-entry.js',keep_assets:true,compatibility_date:rt.date,compatibility_flags:rt.flags,
     ...(rt.placement?{placement:rt.placement}:{}),...(rt.usage?{usage_model:rt.usage}:{}),...(rt.cache?{cache_options:rt.cache}:{}),
     bindings:bs.map(b=>b.type==='assets'?{type:'assets',name:b.name}:{type:'inherit',name:b.name})};
   const form=new FormData();form.set('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}));
   for(const [name,bytes] of bundle.modules)form.set(name,new Blob([bytes],{type:'application/javascript+module'}),name);
-  assertActive(await active(),pins.deployment,pins.version);check((await latest())?.id===pins.latest,'CONCURRENT_CHANGE');
-  console.log(JSON.stringify({stage:'upload-intent',rollback:pins.version}));
+  assertActive(await active(),p.deployment,p.version);check((await latest())?.id===p.latest,'CONCURRENT_CHANGE');
+  console.log(JSON.stringify({stage:'upload-intent',rollback:p.version}));
   const upload=await api(script+'/versions?bindings_inherit=strict',{method:'POST',body:form});
-  const id=upload?.id;check(uuid(id)&&id!==pins.version,'UPLOAD_ID');
+  const id=upload?.id;check(uuid(id)&&id!==p.version,'UPLOAD_ID');
   const next=await version(id);
   verifyExactModules(next,bundle.modules);
   check(ordered(bindingView(bindings(next)))===ordered(bindingView(bs))&&ordered(config(next))===ordered(cfg)&&
     ordered(runtime(next))===ordered(rt),'UPLOAD_CONFIG');
-  assertActive(await active(),pins.deployment,pins.version);check((await latest())?.id===id,'CONCURRENT_CHANGE');
+  assertActive(await active(),p.deployment,p.version);check((await latest())?.id===id,'CONCURRENT_CHANGE');
   const deploy=async vid=>api(script+'/deployments',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({strategy:'percentage',versions:[{version_id:vid,percentage:100}]})});
-  console.log(JSON.stringify({stage:'deploy-intent',version:id,rollback:pins.version}));
+  console.log(JSON.stringify({stage:'deploy-intent',version:id,rollback:p.version}));
   const result=await deploy(id);
   try{
     assertActive(await active(),result?.id,id);
+    if(stable)await waitForStableEntry(fetcher,bundle.stableRevision);
     let ready=false;
     for(let i=0;i<20;i++){
       const r=await get('/'),h=hash(Buffer.from(await r.arrayBuffer()));check(r.status===200,'ROOT_STATUS');
@@ -265,13 +379,13 @@ export async function run(e,fetcher=fetch){
     check(ready,'READINESS_TIMEOUT');await deny();
     const after=await controls();check(after['/']===newRootHash,'ROOT_CHANGED');after['/']=before['/'];
     check(ordered(after)===ordered(before),'CONTROL_CHANGED');
-    return {stage:'smoke-pass',version:id,deployment:result.id,rollback:pins.version,paths:bundle.paths.length};
+    return {stage:'smoke-pass',version:id,deployment:result.id,rollback:p.version,paths:bundle.paths.length};
   }catch(error){
     console.error(JSON.stringify({stage:'smoke-failed',reason:smokeFailureReason(error)}));
     const d=await active();
     if(d?.versions?.length===1&&d.versions[0].version_id===id&&d.versions[0].percentage===100){
-      const back=await deploy(pins.version);assertActive(await active(),back?.id,pins.version);
-      console.log(JSON.stringify({stage:'rolled-back',version:pins.version,deployment:back.id}));
+      const back=await deploy(p.version);assertActive(await active(),back?.id,p.version);
+      console.log(JSON.stringify({stage:'rolled-back',version:p.version,deployment:back.id}));
     }
     throw Error('SMOKE_FAILED_RECONCILE');
   }
