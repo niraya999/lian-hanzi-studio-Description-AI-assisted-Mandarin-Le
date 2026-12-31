@@ -45,6 +45,20 @@ export async function checkedCloudflareRequest(fetcher,url,init,phase,emit=event
   }
   return body.result;
 }
+// A successful upload may not yet be readable. Retry only this exact version
+// GET on 404; never retry an upload or deployment, or substitute "latest".
+export async function readUploadedVersion(id,rollback,read,{sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
+  check(uuid(id)&&id!==rollback,'UPLOAD_ID');
+  const delays=[1000,2000,4000];
+  for(let attempt=0;;attempt++){
+    let result;
+    try{result=await read(id);}catch(error){
+      if(!(error instanceof Error)||error.message!=='API_404'||attempt>=delays.length)throw error;
+      await sleep(delays[attempt]);continue;
+    }
+    check(result?.id===id,'UPLOAD_ID');return result;
+  }
+}
 export function verifyDiagnosticInputs(){
   verifyGitInputs();
   try{
@@ -372,7 +386,7 @@ export async function run(e,fetcher=fetch){
   const upload=await api(script+'/versions?bindings_inherit=strict',{method:'POST',body:form},'upload-post');
   const id=upload?.id;check(uuid(id)&&id!==p.version,'UPLOAD_ID');
   console.log(JSON.stringify({stage:'upload-accepted',version:id}));
-  const next=await version(id,'uploaded-version-read');
+  const next=await readUploadedVersion(id,p.version,vid=>version(vid,'uploaded-version-read'));
   verifyExactModules(next,bundle.modules);
   check(ordered(bindingView(bindings(next)))===ordered(bindingView(bs))&&ordered(config(next))===ordered(cfg)&&
     ordered(runtime(next))===ordered(rt),'UPLOAD_CONFIG');

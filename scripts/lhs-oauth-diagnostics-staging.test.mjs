@@ -3,8 +3,27 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {pins,sessionProvenance,verifyDiagnosticInputs,verifyExactModules,run,smokeFailureReason,assertDeploymentState,assertLatestVersion,verifyReleaseAuthorization,checkedCloudflareRequest} from './lhs-oauth-diagnostics-staging.mjs';
+import {pins,sessionProvenance,verifyDiagnosticInputs,verifyExactModules,run,smokeFailureReason,assertDeploymentState,assertLatestVersion,verifyReleaseAuthorization,checkedCloudflareRequest,readUploadedVersion} from './lhs-oauth-diagnostics-staging.mjs';
 import {entrySourceOAuth} from './lhs-oauth-staging.mjs';
+
+test('only the exact uploaded version GET is retried on 404, with bounded delays',async()=>{
+  const id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',delays=[],reads=[];
+  const read=async v=>{reads.push(v);if(reads.length<3)throw Error('API_404');return {id:v};};
+  assert.deepEqual(await readUploadedVersion(id,pins.version,read,{sleep:async ms=>delays.push(ms)}),{id});
+  assert.deepEqual(reads,[id,id,id]);assert.deepEqual(delays,[1000,2000]);
+  let calls=0;const waits=[];
+  await assert.rejects(readUploadedVersion(id,pins.version,async()=>{calls++;throw Error('API_404');},
+    {sleep:async ms=>waits.push(ms)}),/API_404/);
+  assert.equal(calls,4);assert.deepEqual(waits,[1000,2000,4000]);
+  for(const failure of ['API_401','API_NETWORK']){
+    calls=0;await assert.rejects(readUploadedVersion(id,pins.version,async()=>{calls++;throw Error(failure);},
+      {sleep:async()=>assert.fail('unexpected retry')}),new RegExp(failure));assert.equal(calls,1);
+  }
+  await assert.rejects(readUploadedVersion(id,pins.version,async()=>({id:pins.version}),
+    {sleep:async()=>assert.fail('unexpected retry')}),/UPLOAD_ID/);
+  for(const bad of ['latest','invalid',pins.version])
+    await assert.rejects(readUploadedVersion(bad,pins.version,async()=>assert.fail('unexpected read')),/UPLOAD_ID/);
+});
 
 test('upload and version-read failures identify only the fixed phase and status',async()=>{
   for(const phase of ['upload-post','uploaded-version-read','active-read','latest-read','deploy-post','rollback-post']){
