@@ -547,7 +547,191 @@ export async function run(e,fetcher=fetch){
     throw Error('SMOKE_FAILED_RECONCILE');
   }
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)
-  run(process.env).then(x=>console.log(JSON.stringify(x))).catch(e=>{
-    console.error(JSON.stringify({stage:'blocked',reason:/^[A-Z0-9_]+$/.test(e.message)?e.message:'RECONCILIATION_REQUIRED'}));process.exitCode=1;
-  });
+
+
+// Compare the reconstructed candidate to the exact active staging configuration.
+export function verifyLifecycleConfiguration(current,other,e){
+  const {bs,cfg,rt}=verifyStagingConfiguration(current,e);
+  check(ordered(bindingView(bindings(other)))===ordered(bindingView(bs))&&
+    ordered(config(other))===ordered(cfg)&&ordered(runtime(other))===ordered(rt),'UPLOAD_CONFIG');
+  return {bs,cfg,rt};
+}
+
+// Guarded lifecycle overlay for the reviewed, protected QA shell only.
+export const candidate=Object.freeze({
+  base:'0094f6ffcf107192133ed26197223e231ad32b31',
+  head:'86640c439f32e8e029fa9d24b638d4da747ae3ab',
+  index:'258b45f7c550bbad706b0777ae9975c594771ad9',
+  test:'2b72806e10dd7cea90d87108880e1b8d121ffc84'
+});
+export const baseline=Object.freeze({
+  version:activationPins.version,deployment:'a3fea0c3-f10f-4325-b6ca-d115af5dfc5b',
+  latest:activationPins.version
+});
+const oldDiagnostic='e51b0e52-8868-46e4-87a8-7c9e9e5a1ece';
+const workflow='niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le/.github/workflows/lhs-oauth-diagnostics-staging.yml@refs/heads/main';
+const once=(s,a,b)=>{check(s.split(a).length===2,'SHELL_CONTRACT');return s.replace(a,()=>b);};
+
+export function registration(html){
+  const start=html.indexOf("if('serviceWorker'in navigator)"),end=html.indexOf('</script>',start);
+  check(start>=0&&end>start&&html.indexOf("if('serviceWorker'in navigator)",start+1)<0,'SHELL_CONTRACT');
+  return html.slice(start,end);
+}
+export function candidateInputs(read=git){
+  const changed=read('diff','--name-only',candidate.base,candidate.head).toString().trim().split('\n').sort();
+  check(JSON.stringify(changed)===JSON.stringify(['index.html','tests/epub-download-manager.test.mjs']),'CANDIDATE_DIFF');
+  for(const [path,id] of [['index.html',candidate.index],['tests/epub-download-manager.test.mjs',candidate.test]])
+    check(read('rev-parse',candidate.head+':'+path).toString().trim()===id,'CANDIDATE_BLOB');
+  const before=read('show',candidate.base+':index.html').toString('utf8');
+  const after=read('show',candidate.head+':index.html').toString('utf8');
+  const old=registration(before),next=registration(after);
+  check(old!==next&&once(before,old,next)===after&&old.includes('location.reload()')&&
+    !next.includes('location.reload')&&next.includes("register('./sw.js'"),'CANDIDATE_CONTRACT');
+  return {old,next,readerHash:hash(read('show',prior.base+':living-book-engine/epub-reader.mjs'))};
+}
+
+// Replace only the uniquely identified protected HTML asset. All other bytes,
+// including the public worker, remain identical to the verified baseline.
+export function transformShell(source,{old,next,readerHash}){
+  const entries=assetEntries(source,readerHash);
+  check(entries.length===51&&new Set(entries.map(x=>x.path)).size===51,'QA_PATHS');
+  const shell=entries.filter(x=>x.path==='/download-qa.html');
+  check(shell.length===1,'QA_SHELL');
+  const html=Buffer.from(shell[0].value,'base64').toString('utf8');
+  check(registration(html)===old,'SHELL_CONTRACT');
+  const replacement=Buffer.from(once(html,old,next)).toString('base64');
+  const output=Buffer.from(once(source.toString('utf8'),JSON.stringify(shell[0].value),JSON.stringify(replacement)));
+  const after=assetEntries(output,readerHash);
+  check(after.length===entries.length&&after.every(x=>x.path==='/download-qa.html'?
+    x.value===replacement:entries.find(y=>y.path===x.path)?.value===x.value),'ASSET_PARITY');
+  return output;
+}
+export function lifecycleBundle(current,versions,namespace,input){
+  check(current.id===baseline.version,'CURRENT_VERSION');
+  const revision=extractStableRevision(current,namespace);
+  const expected=buildStableEntryBundle(versions.stable,versions.old,versions.diagnostic,
+    versions.baseline,versions.original,namespace,revision);
+  verifyExactModules(current,expected.modules);
+  const digest=hash(JSON.stringify([...expected.modules].map(([n,b])=>[n,hash(b)]).sort(([a],[b])=>a.localeCompare(b))));
+  check(digest===activationPins.digest,'BASELINE_DIGEST');
+  const modules=new Map(expected.modules);
+  modules.set('stage-s1-entry.js',transformShell(modules.get('stage-s1-entry.js'),input));
+  verifySyntax(modules);
+  check(gzipSync(Buffer.concat([...modules.values()])).length<3*1024*1024,'BUNDLE_SIZE');
+  return {...expected,modules,revision};
+}
+export function authorization(e){
+  const mode=e.RELEASE_MODE??'preflight',id=e.RECOVERY_VERSION??'';
+  check(['preflight','inspect','deploy','recover'].includes(mode),'MODE');
+  check(e.STABLE_ENTRY==='true','STABLE_MODE');
+  check(e.STAGING_DEPLOY_ENABLED==='false'&&e.STAGING_OAUTH_DEPLOY_ENABLED==='false','DEPLOY_FLAG');
+  check(e.GITHUB_ACTIONS==='true'&&e.GITHUB_EVENT_NAME==='workflow_dispatch'&&
+    e.GITHUB_REPOSITORY==='niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le'&&
+    e.GITHUB_REF==='refs/heads/main'&&e.GITHUB_WORKFLOW_REF===workflow&&
+    /^[1-9][0-9]*$/.test(e.GITHUB_RUN_ID??'')&&e.GITHUB_RUN_ATTEMPT==='1'&&
+    /^[a-f0-9]{40}$/.test(e.GITHUB_SHA??'')&&e.GITHUB_WORKFLOW_SHA===e.GITHUB_SHA&&
+    e.STAGING_OAUTH_AUTHORIZED_RUN_ID===e.GITHUB_RUN_ID,'RUN_CONTEXT');
+  check((mode==='deploy'||mode==='recover')?e.CONFIRMATION===candidate.head:!e.CONFIRMATION,'RUN_CONFIRMATION');
+  check((mode==='inspect'||mode==='recover')?uuid(id)&&id!==baseline.version:!id,'RECOVERY_ID');
+  return mode;
+}
+// A lost upload response never causes a second upload. Recovery requires an
+// explicit full version ID and exact byte/config verification before activation.
+export function transition(mode,active,latest,requested){
+  if(mode==='preflight'||mode==='deploy'){
+    assertDeploymentState(active,baseline.deployment,baseline.version);
+    assertLatestVersion(latest,baseline.latest);
+    return mode==='deploy'?'upload':'preflight';
+  }
+  check(uuid(requested)&&requested!==baseline.version,'RECOVERY_ID');
+  assertLatestVersion(latest,requested);
+  if(active?.versions?.length===1&&active.versions[0].version_id===requested&&active.versions[0].percentage===100)
+    return 'already-active';
+  assertDeploymentState(active,baseline.deployment,baseline.version);
+  return mode==='inspect'?'inspect':'activate';
+}
+
+export async function runLifecycle(e,fetcher=fetch){
+  const mode=authorization(e);
+  check(/^cfat_/.test(e.CLOUDFLARE_API_TOKEN??'')&&/^[a-f0-9]{32}$/.test(e.CF_ACCOUNT_ID??''),'AUTH_CONFIG');
+  check(/^\/__edlqa_[a-f0-9]{32}$/.test(e.STAGING_QA_NAMESPACE??'')&&
+    e.STAGING_OWNER_EMAIL==='martin@installindonesia.org','STAGING_CONFIG');
+  const input=candidateInputs();
+  const base='https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID;
+  const script='/workers/scripts/lhs-r6-staging',versions='/workers/workers/lhs-r6-staging/versions';
+  const api=(path,init,phase)=>checkedCloudflareRequest(fetcher,base+path,{...init,redirect:'error',
+    headers:{...init?.headers,Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN}},phase);
+  const get=(path,phase)=>api(path,{method:'GET'},phase);
+  const active=async()=>{const r=await get(script+'/deployments','active-read');return (Array.isArray(r)?r:r?.deployments??[])[0];};
+  const latest=async()=>{const r=await get(versions,'latest-read');return (Array.isArray(r)?r:r?.versions??[])[0];};
+  const version=async id=>{check(uuid(id),'VERSION_ID');return get(versions+'/'+id+'?include=modules','version-read');};
+  const initial=await active(),last=await latest();
+  const plan=transition(mode,initial,last,e.RECOVERY_VERSION);
+  const current=await version(baseline.version);
+  const versionsData={stable:await version(stableEntryPins.version),old:await version(pins.version),
+    diagnostic:await version(oldDiagnostic),baseline:await version(prior.version),original:await version(previous.version)};
+  const bundle=lifecycleBundle(current,versionsData,e.STAGING_QA_NAMESPACE,input);
+  const {bs,cfg,rt}=verifyLifecycleConfiguration(current,versionsData.stable,e);
+  const controls=async()=>{const out={};for(const p of ['/','/health','/writing/writing.css','/icon.svg','/sw.js','/member-session-ui.js']){
+    const r=await fetcher(origin+p,{redirect:'manual',cache:'no-store'});check(r.status===200,'CONTROL');
+    out[p]=hash(Buffer.from(await r.arrayBuffer()));}return out;};
+  const deny=async()=>{for(const p of bundle.paths){const r=await fetcher(origin+e.STAGING_QA_NAMESPACE+p,{redirect:'manual',cache:'no-store'});
+    check(r.status===404&&!r.headers.has('Location'),'QA_GATE');}
+    for(const p of ['/eduverse/','/eduverse/app.mjs','/eduverse/dashboard.css']){
+      const r=await fetcher(origin+p,{redirect:'manual',cache:'no-store'});check([401,403,404].includes(r.status),'DASHBOARD_GATE');}
+    await waitForStableEntry(fetcher,bundle.revision);};
+  const before=await controls(),root=await fetcher(origin+'/',{redirect:'manual',cache:'no-store'});check(root.status===200,'ROOT_STATUS');verifyStableRoot(await root.arrayBuffer());
+  check(before['/member-session-ui.js']===prior.newUi,'ROOT_UI');
+  await deny();
+  if(mode==='preflight')return {stage:'preflight-pass',version:baseline.version,paths:bundle.paths.length};
+  let id=e.RECOVERY_VERSION;
+  if(plan==='upload'){
+    assertDeploymentState(await active(),baseline.deployment,baseline.version);assertLatestVersion(await latest(),baseline.latest);
+    const meta={main_module:'oauth-entry.js',keep_assets:true,compatibility_date:rt.date,compatibility_flags:rt.flags,
+      ...(rt.placement?{placement:rt.placement}:{}),...(rt.usage?{usage_model:rt.usage}:{}),...(rt.cache?{cache_options:rt.cache}:{}),
+      bindings:bs.map(b=>b.type==='assets'?{type:'assets',name:b.name}:{type:'inherit',name:b.name})};
+    const form=new FormData();form.set('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}));
+    for(const [name,bytes] of bundle.modules)form.set(name,new Blob([bytes],{type:'application/javascript+module'}),name);
+    console.log(JSON.stringify({stage:'upload-intent',rollback:baseline.version}));
+    const upload=await api(script+'/versions?bindings_inherit=strict',{method:'POST',body:form},'upload-post');
+    id=upload?.id;check(uuid(id)&&id!==baseline.version,'UPLOAD_ID');
+    console.log(JSON.stringify({stage:'upload-accepted',version:id}));
+  }
+  check(uuid(id),'UPLOAD_ID');
+  const uploaded=await readUploadedVersion(id,baseline.version,v=>get(versions+'/'+v+'?include=modules','uploaded-version-read'));
+  verifyExactModules(uploaded,bundle.modules);verifyLifecycleConfiguration(current,uploaded,e);
+  if(mode==='inspect')return {stage:'inspect-pass',version:id,modules:bundle.modules.size};
+  if(plan==='already-active'){
+    await deny();return {stage:'already-active',version:id,deployment:initial.id,paths:bundle.paths.length};
+  }
+  assertDeploymentState(await active(),baseline.deployment,baseline.version);assertLatestVersion(await latest(),id);
+  const deploy=vid=>api(script+'/deployments',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({strategy:'percentage',versions:[{version_id:vid,percentage:100}]})},
+    vid===baseline.version?'rollback-post':'deploy-post');
+  console.log(JSON.stringify({stage:'activation-intent',version:id,rollback:baseline.version}));
+  const result=await deploy(id);
+  try{
+    assertDeploymentState(await active(),result?.id,id);assertLatestVersion(await latest(),id);
+    await deny();
+    check(JSON.stringify(await controls())===JSON.stringify(before),'CONTROL_CHANGED');
+    assertDeploymentState(await active(),result.id,id);
+    return {stage:'smoke-pass',version:id,deployment:result.id,rollback:baseline.version,paths:bundle.paths.length};
+  }catch{
+    const d=await active();
+    if(d?.id===result?.id&&d.versions?.length===1&&d.versions[0].version_id===id&&d.versions[0].percentage===100){
+      assertLatestVersion(await latest(),id);
+      const back=await deploy(baseline.version);assertDeploymentState(await active(),back?.id,baseline.version);
+      console.error(JSON.stringify({stage:'rolled-back',version:baseline.version,deployment:back.id}));
+    }
+    throw Error('SMOKE_FAILED_RECONCILE');
+  }
+}
+
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+  const e=process.env,mode=e.RELEASE_MODE??'';
+  (mode.startsWith('lifecycle-')
+    ?runLifecycle({...e,RELEASE_MODE:mode.slice('lifecycle-'.length),CONFIRMATION:e.STAGING_OAUTH_RUN_CONFIRMATION})
+    :run(e)).then(x=>console.log(JSON.stringify(x))).catch(error=>{
+      console.error(JSON.stringify({stage:'blocked',reason:/^[A-Z0-9_]+$/.test(error.message)?error.message:'RECONCILIATION_REQUIRED'}));process.exitCode=1;
+    });
+}
