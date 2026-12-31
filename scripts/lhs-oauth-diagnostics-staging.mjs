@@ -176,15 +176,28 @@ export function stableEntrySource(source,namespace,revision=randomUUID()){
 
 // Reconstruct and compare every deployed module before changing the entry.
 // No upload or deployment is performed by this helper.
-export function buildStableEntryBundle(current,old,diagnostic,baseline,original,namespace){
+export function buildStableEntryBundle(current,old,diagnostic,baseline,original,namespace,stableRevision=randomUUID()){
   check(current?.id===stableEntryPins.version,'CURRENT_VERSION');
+  check(uuid(stableRevision),'STABLE_REVISION');
   const expected=buildBundle(old,diagnostic,baseline,original,namespace);
   verifyExactModules(current,expected.modules);
-  const stableRevision=randomUUID();
   const modules=overlayStableEntry(expected.modules,namespace,stableRevision);
   verifySyntax(modules);
   check(gzipSync(Buffer.concat([...modules.values()])).length<3*1024*1024,'BUNDLE_SIZE');
   return {...expected,modules,stableRevision};
+}
+
+// Recover only the random revision embedded by the reviewed transform. It is
+// never trusted by itself. The reconstructed complete module set is compared
+// byte for byte before the uploaded version is reported as verified.
+export function extractStableRevision(version,namespace){
+  const entry=version?.modules?.filter(m=>m.name==='oauth-entry.js');
+  check(entry?.length===1,'STABLE_REVISION');
+  const source=Buffer.from(entry[0].content_base64||'','base64').toString('utf8');
+  const prefix='  const stable=await ('+stableOwnerEntry.toString()+')(req,env,ctx,base,'+JSON.stringify(namespace)+',';
+  const parts=source.split(prefix);check(parts.length===2,'STABLE_REVISION');
+  const match=parts[1].match(/^"([a-f0-9-]{36})"\);\n/);
+  check(match&&uuid(match[1]),'STABLE_REVISION');return match[1];
 }
 
 export function overlayStableEntry(expected,namespace,revision){
@@ -316,22 +329,81 @@ export function assertLatestVersion(v,id){check(v?.id===id,'LATEST_DRIFT');}
 // flags stay off, including while a run waits for its required reviewer.
 export function verifyReleaseAuthorization(e){
   const mode=e.RELEASE_MODE??'preflight';
-  check(['preflight','deploy'].includes(mode),'MODE');
+  check(['preflight','inspect-upload','deploy'].includes(mode),'MODE');
   check(e.STAGING_DEPLOY_ENABLED==='false'&&e.STAGING_OAUTH_DEPLOY_ENABLED==='false','DEPLOY_FLAG');
   const confirmation=e.STAGING_OAUTH_RUN_CONFIRMATION??'';
   if(mode==='preflight'){check(confirmation==='','RUN_CONFIRMATION');return mode;}
-  check(confirmation==='0094f6ffcf107192133ed26197223e231ad32b31','RUN_CONFIRMATION');
+  check(mode==='deploy'?confirmation==='0094f6ffcf107192133ed26197223e231ad32b31':confirmation==='','RUN_CONFIRMATION');
   check(e.GITHUB_ACTIONS==='true'&&e.GITHUB_EVENT_NAME==='workflow_dispatch'&&
     e.GITHUB_REPOSITORY==='niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le'&&
     e.GITHUB_REF==='refs/heads/main'&&
     e.GITHUB_WORKFLOW_REF==='niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le/.github/workflows/lhs-oauth-diagnostics-staging.yml@refs/heads/main'&&
     /^[1-9][0-9]*$/.test(e.GITHUB_RUN_ID??'')&&e.GITHUB_RUN_ATTEMPT==='1'&&
     /^[a-f0-9]{40}$/.test(e.GITHUB_SHA??'')&&e.GITHUB_WORKFLOW_SHA===e.GITHUB_SHA,'RUN_CONTEXT');
+  if(mode==='inspect-upload'){check(e.STABLE_ENTRY==='true','STABLE_MODE');return mode;}
   check(e.STAGING_OAUTH_AUTHORIZED_RUN_ID===e.GITHUB_RUN_ID,'RUN_AUTHORIZATION');
   return mode;
 }
+function verifyStagingConfiguration(current,e){
+  const bs=bindings(current),cfg=config(current),rt=runtime(current);
+  check(Array.isArray(bs)&&ordered(bs.map(b=>b.name+':'+b.type).sort())===ordered(expectedBindings),'BINDINGS');
+  const val=n=>bs.find(b=>b.name===n)?.text;
+  check(val('GOOGLE_CLIENT_ID')===oauth.client&&val('STAGING_ONLY')==='1'&&val('PILOT_ENABLED')==='1'&&
+    val('PILOT_HOSTED_DOMAIN')==='installindonesia.org'&&val('MEMBER_ORIGIN')===origin&&
+    ordered(String(val('STAGING_TEST_EMAILS')).toLowerCase().split(/[\s,;]+/).filter(Boolean))===ordered([e.STAGING_OWNER_EMAIL]),'STAGING_ONLY');
+  check(cfg?.base_path==='/'&&cfg?.html_handling==='auto-trailing-slash'&&cfg?.not_found_handling==='none'&&cfg?.run_worker_first===true,'ASSETS_CONFIG');
+  check(/^\d{4}-\d{2}-\d{2}$/.test(rt.date??'')&&(!rt.usage||rt.usage==='standard')&&
+    (!rt.limits||Object.keys(rt.limits).length===0)&&rt.containers.length===0&&
+    (!rt.exports||Object.keys(rt.exports).every(k=>k==='default')),'RUNTIME');
+  const member=bs.find(b=>b.name==='MEMBER_SESSIONS'),memberId=member?.database_id??member?.id;
+  check(uuid(memberId)&&hash(memberId)===e.STAGING_MEMBER_D1_ID_SHA256,'MEMBER_D1');
+  const db=verifyD1Attestation(e,memberId),edu=bs.find(b=>b.name==='EDUVERSE_DB');
+  check((edu?.database_id??edu?.id)===db,'EDU_D1');
+  return {bs,cfg,rt};
+}
+// Inspection is deliberately separate from the deploy path. Its transport
+// permits only GETs to the three staging metadata endpoints below.
+export async function inspectUploaded(e,fetcher=fetch){
+  check(verifyReleaseAuthorization(e)==='inspect-upload','MODE');
+  check(/^cfat_/.test(e.CLOUDFLARE_API_TOKEN??'')&&/^[a-f0-9]{32}$/.test(e.CF_ACCOUNT_ID??''),'AUTH_CONFIG');
+  check(/^\/__edlqa_[a-f0-9]{32}$/.test(e.STAGING_QA_NAMESPACE??'')&&
+    e.STAGING_OWNER_EMAIL==='martin@installindonesia.org','STAGING_CONFIG');
+  verifyDiagnosticInputs();
+  const base='https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID;
+  const script='/workers/scripts/lhs-r6-staging',versions='/workers/workers/lhs-r6-staging/versions';
+  const get=async(path,phase)=>{
+    check(path===script+'/deployments'||path===versions||
+      (path.startsWith(versions+'/')&&path.endsWith('?include=modules')&&
+        uuid(path.slice(versions.length+1,-'?include=modules'.length))),'INSPECT_PATH');
+    return checkedCloudflareRequest(fetcher,base+path,{method:'GET',redirect:'error',
+      headers:{Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN}},phase);
+  };
+  const active=async()=>list(await get(script+'/deployments','active-read'))[0];
+  const latest=async()=>list(await get(versions,'latest-read'))[0];
+  const version=async id=>{check(uuid(id),'UPLOAD_ID');return get(versions+'/'+id+'?include=modules','version-read');};
+  assertDeploymentState(await active(),stableEntryPins.deployment,stableEntryPins.version);
+  const receipt=await latest();
+  // The observed prefix is only a locator. Full byte/config verification is
+  // mandatory before reporting the full ID as a verified candidate.
+  check(uuid(receipt?.id)&&receipt.id.startsWith('e7b18d8a')&&receipt.id!==stableEntryPins.version,'LATEST_DRIFT');
+  const current=await version(stableEntryPins.version),candidate=await version(receipt.id);
+  check(candidate?.id===receipt.id,'UPLOAD_ID');
+  const revision=extractStableRevision(candidate,e.STAGING_QA_NAMESPACE);
+  const bundle=buildStableEntryBundle(current,await version(pins.version),await version(previousDiagnostics.version),
+    await version(prior.version),await version(previous.version),e.STAGING_QA_NAMESPACE,revision);
+  verifyExactModules(candidate,bundle.modules);
+  const {bs,cfg,rt}=verifyStagingConfiguration(current,e);
+  check(ordered(bindingView(bindings(candidate)))===ordered(bindingView(bs))&&
+    ordered(config(candidate))===ordered(cfg)&&ordered(runtime(candidate))===ordered(rt),'UPLOAD_CONFIG');
+  assertDeploymentState(await active(),stableEntryPins.deployment,stableEntryPins.version);
+  assertLatestVersion(await latest(),receipt.id);
+  const digest=hash(ordered([...bundle.modules].map(([name,bytes])=>[name,hash(bytes)]).sort(([a],[b])=>a.localeCompare(b))));
+  return {stage:'inspect-pass',version:receipt.id,activeVersion:stableEntryPins.version,
+    activeDeployment:stableEntryPins.deployment,moduleDigest:digest,modules:bundle.modules.size};
+}
 export async function run(e,fetcher=fetch){
   const mode=verifyReleaseAuthorization(e);
+  if(mode==='inspect-upload')return inspectUploaded(e,fetcher);
   check(e.STABLE_ENTRY===undefined||['true','false'].includes(e.STABLE_ENTRY),'STABLE_MODE');
   const stable=e.STABLE_ENTRY==='true',p=stable?stableEntryPins:pins;
   check(/^cfat_/.test(e.CLOUDFLARE_API_TOKEN??'')&&/^[a-f0-9]{32}$/.test(e.CF_ACCOUNT_ID??''),'AUTH_CONFIG');
@@ -351,20 +423,7 @@ export async function run(e,fetcher=fetch){
   const bundle=stable
     ?buildStableEntryBundle(current,await version(pins.version),diagnostic,baseline,original,e.STAGING_QA_NAMESPACE)
     :buildBundle(current,diagnostic,baseline,original,e.STAGING_QA_NAMESPACE);
-  const bs=bindings(current),cfg=config(current),rt=runtime(current);
-  check(Array.isArray(bs)&&ordered(bs.map(b=>b.name+':'+b.type).sort())===ordered(expectedBindings),'BINDINGS');
-  const val=n=>bs.find(b=>b.name===n)?.text;
-  check(val('GOOGLE_CLIENT_ID')===oauth.client&&val('STAGING_ONLY')==='1'&&val('PILOT_ENABLED')==='1'&&
-    val('PILOT_HOSTED_DOMAIN')==='installindonesia.org'&&val('MEMBER_ORIGIN')===origin&&
-    ordered(String(val('STAGING_TEST_EMAILS')).toLowerCase().split(/[\s,;]+/).filter(Boolean))===ordered([e.STAGING_OWNER_EMAIL]),'STAGING_ONLY');
-  check(cfg?.base_path==='/'&&cfg?.html_handling==='auto-trailing-slash'&&cfg?.not_found_handling==='none'&&cfg?.run_worker_first===true,'ASSETS_CONFIG');
-  check(/^\d{4}-\d{2}-\d{2}$/.test(rt.date??'')&&(!rt.usage||rt.usage==='standard')&&
-    (!rt.limits||Object.keys(rt.limits).length===0)&&rt.containers.length===0&&
-    (!rt.exports||Object.keys(rt.exports).every(k=>k==='default')),'RUNTIME');
-  const member=bs.find(b=>b.name==='MEMBER_SESSIONS'),memberId=member?.database_id??member?.id;
-  check(uuid(memberId)&&hash(memberId)===e.STAGING_MEMBER_D1_ID_SHA256,'MEMBER_D1');
-  const db=verifyD1Attestation(e,memberId),edu=bs.find(b=>b.name==='EDUVERSE_DB');
-  check((edu?.database_id??edu?.id)===db,'EDU_D1');
+  const {bs,cfg,rt}=verifyStagingConfiguration(current,e);
   const get=async p=>fetcher(origin+p,{redirect:'manual',cache:'no-store'});
   const controls=async()=>{const out={};for(const p of ['/','/health','/writing/writing.css','/icon.svg','/sw.js','/member-session-ui.js']){
     const r=await get(p);check(r.status===200,'CONTROL');out[p]=hash(Buffer.from(await r.arrayBuffer()));}return out;};
