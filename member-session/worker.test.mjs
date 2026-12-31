@@ -77,8 +77,9 @@ test('logout revokes the session server-side and switch stops existing sessions'
 });
 test('service worker excludes auth, and frontend gate remains after Drive expiration',()=>{
   const sw=readFileSync(new URL('../sw.js',import.meta.url),'utf8');
-  assert.match(sw,/api\\\/member-session/);
-  assert.ok(sw.indexOf('member-session(?:')<sw.indexOf('const cache=await caches.open(C)'));
+  assert.match(sw,/function publicRequest/);
+  assert.match(sw,/request\.headers\.has\('authorization'\)/);
+  assert.match(sw,/publicURLs\.has\(url\.href\)/);
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
   assert.match(html,/active\|\|window\.lhsMemberSession\?\.active\(\)/);
   assert.match(html,/id="lhsRememberPanel" hidden/);

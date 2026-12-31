@@ -36,8 +36,20 @@
     }
     window.addEventListener('lhs-drive-connected',()=>{if(location.hash==='#member')void ensureDriveMember();});
     function eduverseNavigate(e){
-      if(active()||!window.lhsDriveBroker?.connected?.()||e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
-      const nav=e.currentTarget,url=nav.href,external=nav.target==='_blank';e.preventDefault();
+      if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+      const nav=e.currentTarget;
+      if(window.lhsOpenEduverseWorkspace&&(active()||window.lhsDriveBroker?.connected?.())){
+        e.preventDefault();
+        if(active()){window.lhsOpenEduverseWorkspace();return;}
+        workspaceStatus.textContent='Connecting member session…';
+        ensureDriveMember().then(ok=>{
+          workspaceStatus.textContent=ok?'':'Eduverse member session requires the authorized Google account.';
+          if(ok)window.lhsOpenEduverseWorkspace();
+        });
+        return;
+      }
+      if(active()||!window.lhsDriveBroker?.connected?.())return;
+      const url=nav.href,external=nav.target==='_blank';e.preventDefault();
       const popup=external?window.open('about:blank','_blank'):null;if(popup)popup.opener=null;
       workspaceStatus.textContent='Connecting member session…';
       ensureDriveMember().then(ok=>{
@@ -114,6 +126,14 @@
         message.textContent='';
       }catch(error){if(preparation.signal.aborted) return;useLegacy();message.textContent='Remembered sign-in is unavailable. Use regular sign-in.';}
     }
+    function purgePrivateShellCache(){
+      navigator.serviceWorker?.controller?.postMessage({type:'LHS_PURGE_PRIVATE_CACHE'});
+      globalThis.caches?.delete('lhs-bcs-thumbnails-v1').catch(()=>{});
+    }
+    document.addEventListener('lhs:member-signout',purgePrivateShellCache);
+    window.addEventListener('lhs-drive-disconnected',purgePrivateShellCache);
+    window.addEventListener('lhs-drive-session-required',purgePrivateShellCache);
+    window.addEventListener('lhs-drive-connected',purgePrivateShellCache);
     signOut.addEventListener('click',async()=>{
       signOut.disabled=true;
       workspaceStatus.textContent='';

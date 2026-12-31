@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'living-book-engine/**'
+      - 'index.html'
+      - 'member-session-ui.js'
+      - 'lhs-eduverse-workspace.js'
+      - 'sw.js'
       - '.github/workflows/living-book-engine-preview.yml'
   workflow_dispatch:
 permissions:
@@ -23,6 +27,8 @@ jobs:
         run: node --test living-book-engine/tests/engine.test.mjs living-book-engine/tests/drive-auth.test.mjs living-book-engine/tests/drive-assets.test.mjs living-book-engine/tests/chapter-document.test.mjs living-book-engine/tests/voices-prologue.test.mjs living-book-engine/tests/audiobook.test.mjs living-book-engine/tests/season2-book.test.mjs living-book-engine/tests/season2-registry.test.mjs
       - name: Run Season I registry and reading-mode regressions
         run: node --test tests/season1-registry.test.mjs tests/r6-reading-mode.test.mjs tests/season1-presentation.test.mjs tests/epub-download-manager.test.mjs tests/epub-foreground.test.mjs
+      - name: Verify service worker privacy and offline shell in Chromium
+        run: node tests/sw-pwa-browser.mjs
       - name: Serve the standalone reader
         run: |
           python3 -m http.server 4173 --bind 127.0.0.1 --directory living-book-engine >/tmp/living-book-http.log 2>&1 &
@@ -56,6 +62,9 @@ jobs:
           node living-book-engine/tests/epub-font-multispine-browser.mjs
           node living-book-engine/tests/epub-hidden-position-browser.mjs
           node living-book-engine/tests/epub-download-browser.mjs
+          node living-book-engine/tests/epub-eduverse-navigation-browser.mjs
+          node living-book-engine/tests/epub-toolbar-browser.mjs
+          LHS_TEST_PWA=1 node living-book-engine/tests/epub-eduverse-navigation-browser.mjs
           LHS_TEST_FOREGROUND=1 node living-book-engine/tests/epub-download-browser.mjs
       - name: Exercise authenticated Voice of Dawn reader and audiobook
         env:
