@@ -40,7 +40,7 @@ test('upload inspection is main-only, protected, opt-in and GET-only on drift',a
   assert.equal(calls.length,2);assert.ok(calls.every(c=>c.method==='GET'&&c.redirect==='error'&&
     c.url.startsWith('https://api.cloudflare.com/client/v4/accounts/')&&c.url.includes('/lhs-r6-staging/')));
   const workflow=readFileSync(new URL('../.github/workflows/lhs-oauth-diagnostics-staging.yml',import.meta.url),'utf8');
-  assert.match(workflow,/options: \[preflight, inspect-upload, deploy\]/);
+  assert.match(workflow,/options: \[preflight, inspect-upload, deploy, activate-verified\]/);
   assert.match(workflow,/default: preflight/);assert.match(workflow,/environment: lhs-staging/);
 });
 
@@ -377,4 +377,43 @@ test('subject wrapper preserves denial, invalidates old cache and parses complet
 test('unrecognized source and public root fail closed',()=>{
   assert.throws(()=>repairInstrumentedBridge('unknown'),/SUBJECT_CONTRACT/);
   assert.throws(()=>verifyRoot('unknown'),/ROOT_HASH/);
+});
+
+import {activationPins,assertActivationDigest,activateVerified} from './lhs-oauth-diagnostics-staging.mjs';
+test('existing-version activation requires exact per-run authorization and stable entry',async()=>{
+  const repo='niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le',sha='a'.repeat(40);
+  const env={RELEASE_MODE:'activate-verified',STABLE_ENTRY:'true',STAGING_DEPLOY_ENABLED:'false',
+    STAGING_OAUTH_DEPLOY_ENABLED:'false',STAGING_OAUTH_RUN_CONFIRMATION:activationPins.version,
+    STAGING_OAUTH_AUTHORIZED_RUN_ID:'123',GITHUB_RUN_ID:'123',GITHUB_RUN_ATTEMPT:'1',
+    GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REPOSITORY:repo,
+    GITHUB_REF:'refs/heads/main',GITHUB_WORKFLOW_REF:repo+'/.github/workflows/lhs-oauth-diagnostics-staging.yml@refs/heads/main',
+    GITHUB_SHA:sha,GITHUB_WORKFLOW_SHA:sha,CLOUDFLARE_API_TOKEN:'cfat_synthetic',CF_ACCOUNT_ID:'a'.repeat(32),
+    STAGING_QA_NAMESPACE:'/__edlqa_'+'b'.repeat(32),STAGING_OWNER_EMAIL:'martin@installindonesia.org'};
+  assert.equal(verifyReleaseAuthorization(env),'activate-verified');
+  for(const patch of [{STAGING_OAUTH_AUTHORIZED_RUN_ID:'0'},{GITHUB_RUN_ATTEMPT:'2'},
+    {STAGING_OAUTH_RUN_CONFIRMATION:activationPins.version.slice(0,8)},{STABLE_ENTRY:'false'},
+    {STAGING_OAUTH_DEPLOY_ENABLED:'true'},{GITHUB_REF:'refs/heads/other'}]){
+    let calls=0;
+    await assert.rejects(activateVerified({...env,...patch},async()=>{calls++;}),
+      /RUN_AUTHORIZATION|RUN_CONTEXT|RUN_CONFIRMATION|STABLE_MODE|DEPLOY_FLAG/);
+    assert.equal(calls,0);
+  }
+  assert.doesNotThrow(()=>assertActivationDigest(activationPins.digest));
+  assert.throws(()=>assertActivationDigest('0'.repeat(64)),/UPLOAD_DIGEST/);
+  for(const drift of ['active','latest']){
+    const calls=[];
+    await assert.rejects(activateVerified(env,async(url,init)=>{
+      calls.push({url,method:init.method});
+      const result=url.endsWith('/deployments')?[{id:drift==='active'?'wrong':stableEntryPins.deployment,
+        versions:[{version_id:stableEntryPins.version,percentage:100}]}]:[{id:activationPins.version.slice(0,-1)+'0'}];
+      return Response.json({success:true,result});
+    }),drift==='active'?/ACTIVE_DRIFT/:/LATEST_DRIFT/);
+    assert.equal(calls.length,drift==='active'?1:2);
+    assert.ok(calls.every(c=>c.method==='GET'&&c.url.includes('/lhs-r6-staging/')));
+  }
+  const source=readFileSync(new URL('./lhs-oauth-diagnostics-staging.mjs',import.meta.url),'utf8');
+  const activation=source.slice(source.indexOf('export async function activateVerified('),source.indexOf('export async function run('));
+  assert.ok(activation.includes("api(script+'/deployments',{method:'POST'"));
+  assert.doesNotMatch(activation,/versions?bindings_inherit|method:'POST'.*versions/);
+  assert.match(activation,/waitForStableEntry/);assert.match(activation,/rollback-post/);
 });

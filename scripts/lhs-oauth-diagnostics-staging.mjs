@@ -327,20 +327,26 @@ export function assertDeploymentState(d,id,vid){
 export function assertLatestVersion(v,id){check(v?.id===id,'LATEST_DRIFT');}
 // The protected lhs-staging job supplies the per-dispatch confirmation. Global
 // flags stay off, including while a run waits for its required reviewer.
+export const activationPins=Object.freeze({
+  version:'e7b18d8a-dcc4-4ee4-a7d5-03ca34b74b44',
+  digest:'e7475ba58a44e2ba441befc6be79c513eb8d745cfbdc350235ff2899d3e7910b'
+});
 export function verifyReleaseAuthorization(e){
   const mode=e.RELEASE_MODE??'preflight';
-  check(['preflight','inspect-upload','deploy'].includes(mode),'MODE');
+  check(['preflight','inspect-upload','deploy','activate-verified'].includes(mode),'MODE');
   check(e.STAGING_DEPLOY_ENABLED==='false'&&e.STAGING_OAUTH_DEPLOY_ENABLED==='false','DEPLOY_FLAG');
   const confirmation=e.STAGING_OAUTH_RUN_CONFIRMATION??'';
   if(mode==='preflight'){check(confirmation==='','RUN_CONFIRMATION');return mode;}
-  check(mode==='deploy'?confirmation==='0094f6ffcf107192133ed26197223e231ad32b31':confirmation==='','RUN_CONFIRMATION');
+  check(mode==='deploy'?confirmation==='0094f6ffcf107192133ed26197223e231ad32b31':
+    mode==='activate-verified'?confirmation===activationPins.version:confirmation==='','RUN_CONFIRMATION');
   check(e.GITHUB_ACTIONS==='true'&&e.GITHUB_EVENT_NAME==='workflow_dispatch'&&
     e.GITHUB_REPOSITORY==='niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le'&&
     e.GITHUB_REF==='refs/heads/main'&&
     e.GITHUB_WORKFLOW_REF==='niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le/.github/workflows/lhs-oauth-diagnostics-staging.yml@refs/heads/main'&&
     /^[1-9][0-9]*$/.test(e.GITHUB_RUN_ID??'')&&e.GITHUB_RUN_ATTEMPT==='1'&&
     /^[a-f0-9]{40}$/.test(e.GITHUB_SHA??'')&&e.GITHUB_WORKFLOW_SHA===e.GITHUB_SHA,'RUN_CONTEXT');
-  if(mode==='inspect-upload'){check(e.STABLE_ENTRY==='true','STABLE_MODE');return mode;}
+  if(mode==='inspect-upload'||mode==='activate-verified')check(e.STABLE_ENTRY==='true','STABLE_MODE');
+  if(mode==='inspect-upload')return mode;
   check(e.STAGING_OAUTH_AUTHORIZED_RUN_ID===e.GITHUB_RUN_ID,'RUN_AUTHORIZATION');
   return mode;
 }
@@ -365,6 +371,14 @@ function verifyStagingConfiguration(current,e){
 // permits only GETs to the three staging metadata endpoints below.
 export async function inspectUploaded(e,fetcher=fetch){
   check(verifyReleaseAuthorization(e)==='inspect-upload','MODE');
+  const verified=await verifyExistingUpload(e,fetcher);
+  return {stage:'inspect-pass',version:verified.version,activeVersion:stableEntryPins.version,
+    activeDeployment:stableEntryPins.deployment,moduleDigest:verified.digest,modules:verified.bundle.modules.size};
+}
+export function assertActivationDigest(digest){check(digest===activationPins.digest,'UPLOAD_DIGEST');}
+// Shared GET-only verification. Activation requires the exact full receipt and
+// digest; the prefix used by inspection cannot authorize activation.
+async function verifyExistingUpload(e,fetcher){
   check(/^cfat_/.test(e.CLOUDFLARE_API_TOKEN??'')&&/^[a-f0-9]{32}$/.test(e.CF_ACCOUNT_ID??''),'AUTH_CONFIG');
   check(/^\/__edlqa_[a-f0-9]{32}$/.test(e.STAGING_QA_NAMESPACE??'')&&
     e.STAGING_OWNER_EMAIL==='martin@installindonesia.org','STAGING_CONFIG');
@@ -386,6 +400,7 @@ export async function inspectUploaded(e,fetcher=fetch){
   // The observed prefix is only a locator. Full byte/config verification is
   // mandatory before reporting the full ID as a verified candidate.
   check(uuid(receipt?.id)&&receipt.id.startsWith('e7b18d8a')&&receipt.id!==stableEntryPins.version,'LATEST_DRIFT');
+  if(e.RELEASE_MODE==='activate-verified')assertLatestVersion(receipt,activationPins.version);
   const current=await version(stableEntryPins.version),candidate=await version(receipt.id);
   check(candidate?.id===receipt.id,'UPLOAD_ID');
   const revision=extractStableRevision(candidate,e.STAGING_QA_NAMESPACE);
@@ -398,12 +413,67 @@ export async function inspectUploaded(e,fetcher=fetch){
   assertDeploymentState(await active(),stableEntryPins.deployment,stableEntryPins.version);
   assertLatestVersion(await latest(),receipt.id);
   const digest=hash(ordered([...bundle.modules].map(([name,bytes])=>[name,hash(bytes)]).sort(([a],[b])=>a.localeCompare(b))));
-  return {stage:'inspect-pass',version:receipt.id,activeVersion:stableEntryPins.version,
-    activeDeployment:stableEntryPins.deployment,moduleDigest:digest,modules:bundle.modules.size};
+  if(e.RELEASE_MODE==='activate-verified')assertActivationDigest(digest);
+  return {version:receipt.id,digest,bundle};
+}
+
+// No version upload is reachable from this path. Provider POSTs below target
+// only the staging deployments endpoint, for the pinned candidate or rollback.
+export async function activateVerified(e,fetcher=fetch){
+  check(verifyReleaseAuthorization(e)==='activate-verified','MODE');
+  const {version:id,bundle}=await verifyExistingUpload(e,fetcher);
+  check(id===activationPins.version,'UPLOAD_ID');
+  const base='https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID;
+  const script='/workers/scripts/lhs-r6-staging',versions='/workers/workers/lhs-r6-staging/versions';
+  const api=async(path,init={},phase='version-read')=>checkedCloudflareRequest(fetcher,base+path,
+    {...init,redirect:'error',headers:{...init.headers,Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN}},phase);
+  const active=async()=>list(await api(script+'/deployments',{},'active-read'))[0];
+  const latest=async()=>list(await api(versions,{},'latest-read'))[0];
+  const get=async path=>fetcher(origin+path,{redirect:'manual',cache:'no-store'});
+  const controls=async()=>{const out={};for(const path of ['/','/health','/writing/writing.css','/icon.svg','/sw.js','/member-session-ui.js']){
+    const r=await get(path);check(r.status===200,'CONTROL');out[path]=hash(Buffer.from(await r.arrayBuffer()));}return out;};
+  const deny=async()=>{for(const path of bundle.paths){const r=await get(e.STAGING_QA_NAMESPACE+path);check(r.status===404,'QA_GATE');}
+    for(const path of ['/eduverse/','/eduverse/app.mjs','/eduverse/dashboard.css']){
+      const r=await get(path);check([401,403,404].includes(r.status),'DASHBOARD_GATE');}
+    const stable=await get('/qa/member-candidate');check(stable.status===404&&!stable.headers.has('Location'),'STABLE_DENIAL');};
+  const before=await controls(),root=await get('/');check(root.status===200,'ROOT_STATUS');
+  const expectedRoot=verifyStableRoot(await root.arrayBuffer());
+  check(before['/member-session-ui.js']===prior.newUi,'ROOT_UI');await deny();
+  assertDeploymentState(await active(),stableEntryPins.deployment,stableEntryPins.version);
+  assertLatestVersion(await latest(),id);
+  const deploy=async(vid,phase)=>api(script+'/deployments',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({strategy:'percentage',versions:[{version_id:vid,percentage:100}]})},phase);
+  console.log(JSON.stringify({stage:'activation-intent',version:id,rollback:stableEntryPins.version}));
+  const result=await deploy(id,'deploy-post');
+  try{
+    assertDeploymentState(await active(),result?.id,id);
+    await waitForStableEntry(fetcher,bundle.stableRevision);
+    let ready=false;
+    for(let i=0;i<20;i++){
+      const r=await get('/'),h=hash(Buffer.from(await r.arrayBuffer()));check(r.status===200,'ROOT_STATUS');
+      if(h===expectedRoot){ready=true;break;}
+      check(h===before['/'],'ROOT_UNVERIFIED');if(i<19)await new Promise(resolve=>setTimeout(resolve,1500));
+    }
+    check(ready,'READINESS_TIMEOUT');await deny();
+    const after=await controls();check(after['/']===expectedRoot,'ROOT_CHANGED');after['/']=before['/'];
+    check(ordered(after)===ordered(before),'CONTROL_CHANGED');
+    assertDeploymentState(await active(),result?.id,id);assertLatestVersion(await latest(),id);
+    return {stage:'smoke-pass',version:id,deployment:result.id,rollback:stableEntryPins.version,paths:bundle.paths.length};
+  }catch(error){
+    console.error(JSON.stringify({stage:'smoke-failed',reason:smokeFailureReason(error)}));
+    const d=await active();
+    if(d?.id===result?.id&&d.versions?.length===1&&d.versions[0].version_id===id&&d.versions[0].percentage===100){
+      const back=await deploy(stableEntryPins.version,'rollback-post');
+      assertDeploymentState(await active(),back?.id,stableEntryPins.version);
+      console.log(JSON.stringify({stage:'rolled-back',version:stableEntryPins.version,deployment:back.id}));
+    }
+    throw Error('SMOKE_FAILED_RECONCILE');
+  }
 }
 export async function run(e,fetcher=fetch){
   const mode=verifyReleaseAuthorization(e);
   if(mode==='inspect-upload')return inspectUploaded(e,fetcher);
+  if(mode==='activate-verified')return activateVerified(e,fetcher);
   check(e.STABLE_ENTRY===undefined||['true','false'].includes(e.STABLE_ENTRY),'STABLE_MODE');
   const stable=e.STABLE_ENTRY==='true',p=stable?stableEntryPins:pins;
   check(/^cfat_/.test(e.CLOUDFLARE_API_TOKEN??'')&&/^[a-f0-9]{32}$/.test(e.CF_ACCOUNT_ID??''),'AUTH_CONFIG');

@@ -11,11 +11,11 @@ on:
       mode:
         description: Read-only preflight or upload inspection, or separately authorized staging deployment
         type: choice
-        options: [preflight, inspect-upload, deploy]
+        options: [preflight, inspect-upload, deploy, activate-verified]
         default: preflight
         required: true
       deploy_confirmation:
-        description: For deploy only, enter the exact pinned candidate commit SHA
+        description: For deploy enter the pinned commit SHA; for activate-verified enter the pinned version UUID
         type: string
         default: ''
         required: false
