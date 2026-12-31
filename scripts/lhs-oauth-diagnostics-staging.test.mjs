@@ -37,7 +37,7 @@ test('pinned session fix provenance and legacy entry are reproducible',()=>{
   const end=old.indexOf('\nexport function rewriteBackend',start);
   assert.ok(start>=0&&end>start);
   const fn=old.slice(start,end).trim().replace('export function','function');
-  assert.ok(entrySourceOAuth({legacy:true}).includes(fn.replace(/pins\.client/g,'newClient')));
+  assert.ok(entrySourceOAuth({legacy:true}).replace(/\r\n/g,'\n').includes(fn.replace(/pins\.client/g,'newClient').replace(/\r\n/g,'\n')));
   assert.ok(entrySourceOAuth().includes('v.clientId!=='));
 });
 test('complete module parity rejects missing, duplicate and altered modules',()=>{
@@ -90,6 +90,66 @@ import {repairInstrumentedBridge,subjectStagingHtml,subjectEntrySource,verifySyn
 import {compiledBridgeFixture,bridgeFromCompiled} from './lhs-oauth-compiled-fixture.mjs';
 import {rewriteBackend,oldClient,pins as oauth} from './lhs-oauth-staging.mjs';
 import {instrumentDriveBridge} from './lhs-drive-bridge-diagnostics.mjs';
+import {stableEntryPins,stableEntrySource,stableOwnerEntry,verifyStableDeployment} from './lhs-oauth-diagnostics-staging.mjs';
+import {entrySource,guardRuntimeWrapper,readinessRevision} from './lhs-eduverse-staging.mjs';
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+test('stable QA entry pins the serving deployment and latest upload separately',()=>{
+  const d={id:stableEntryPins.deployment,versions:[{version_id:stableEntryPins.version,percentage:100}]};
+  verifyStableDeployment(d,{id:stableEntryPins.latest});
+  assert.throws(()=>verifyStableDeployment({...d,id:'other'},{id:stableEntryPins.latest}),/ACTIVE_DRIFT/);
+  assert.throws(()=>verifyStableDeployment(d,{id:'other'}),/LATEST_DRIFT/);
+});
+
+test('stable QA entry uses the actual staging owner guard and protected shell',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'lhs-qa-entry-'));
+  const put=(p,s)=>writeFileSync(join(dir,p),s);
+  const ns='/__edlqa_'+'a'.repeat(32),origin='https://lhs-r6-staging.mrtnhasen.workers.dev';
+  const key='b'.repeat(64),expires=Math.floor(Date.now()/1000)+3600;
+  const digest=createHash('sha256').update(key).digest('hex');
+  try{
+    put('package.json','{"type":"module"}');
+    put('qa-entry.js',entrySource(readinessRevision('11111111-1111-1111-1111-111111111111')));
+    const wrapper=execFileSync('git',['show','90bf93d3cb1e490b00ad1d284b8dc96bbb25a355:staging/eduverse-qa/worker.mjs']);
+    put('qa-eduverse.js',guardRuntimeWrapper(wrapper).replace(
+      "import dashboard from '../../member-session/eduverse-dashboard-worker.mjs';","import dashboard from './dashboard.js';"));
+    put('dashboard.js','export default {fetch(){throw Error("unexpected")}}');
+    put('qa-ui.js','export default {"index.html":"dashboard"};');
+    const shellHtml="initTokenClient scope:'https://www.googleapis.com/auth/drive.readonly'+(!readOnly&&(syncAuth||getPref(uploadPref)==='1')?' '+syncScope:''),include_granted_scopes:true "+
+      oldClient+" JSON.stringify({token,expires,upload:syncWrite}) if(!v||typeof v.token!=='string') "+
+      "if(r.error||!r.access_token){failed();return}";
+    put('stage-s1-entry.js',`export default {async fetch(req,env){
+      const p=new URL(req.url).pathname,c=req.headers.get('Cookie');
+      if(p==='/api/member-session')return Response.json({authenticated:c==='__Host-lhs-member=${key}',expires:${expires}});
+      if(p===${JSON.stringify(ns+'/download-qa.html')}&&c==='__Host-lhs-member=${key}'&&!env.SHELL_DENIED)
+        return new Response(${JSON.stringify(shellHtml)},{headers:{'Content-Type':'text/html'}});
+      return new Response('Not found',{status:404});
+    }};`);
+    put('oauth-entry.js',stableEntrySource(subjectEntrySource(Buffer.from('')),ns));
+    const {default:worker}=await import(pathToFileURL(join(dir,'oauth-entry.js')).href);
+    const env={STAGING_ONLY:'1',MEMBER_ORIGIN:origin,GOOGLE_CLIENT_ID:oauth.client,
+      MEMBER_SESSIONS:{prepare:()=>({bind:(hash,email,now)=>({first:async()=>
+        hash===digest&&email==='martin@installindonesia.org'&&now<expires?{expires}:null})})}};
+    const cookie='__Host-lhs-member='+key;
+    const call=(headers={},e=env,method='GET',path='/qa/member-candidate')=>worker.fetch(new Request(origin+path,{method,headers}),e,{});
+    const ok=await call({Cookie:cookie,'Sec-Fetch-Site':'same-origin'});
+    assert.equal(ok.status,303);assert.equal(ok.headers.get('Location'),ns+'/download-qa.html');
+    assert.match(ok.headers.get('Cache-Control'),/no-store/);assert.equal(ok.headers.get('Referrer-Policy'),'no-referrer');
+    for(const r of [await call(),await call({Cookie:'__Host-lhs-member='+'c'.repeat(64)}),
+      await call({Cookie:cookie+'; '+cookie}),await call({Cookie:cookie,'Sec-Fetch-Site':'cross-site'}),
+      await call({Cookie:cookie,Origin:'https://example.com'}),await call({Cookie:cookie}, {...env,STAGING_ONLY:'0'}),
+      await call({Cookie:cookie},{...env,MEMBER_SESSIONS:{prepare:()=>({bind:()=>({first:async()=>null})})}}),
+      await call({Cookie:cookie},{...env,SHELL_DENIED:true}),await call({Cookie:cookie},env,'POST'),
+      await call({Cookie:cookie},env,'GET','/qa/member-candidate?next=other')]){
+      assert.equal(r.status,404);assert.equal(r.headers.get('Location'),null);
+    }
+    const shell=await call({Cookie:cookie},env,'GET',ns+'/download-qa.html');
+    assert.equal(shell.status,200);assert.ok((await shell.text()).includes('drive.readonly openid email'));
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
 
 const subjectFixture=()=>repairInstrumentedBridge(instrumentDriveBridge(rewriteBackend(compiledBridgeFixture(oldClient))));
 const validScope='https://www.googleapis.com/auth/drive.readonly openid email';

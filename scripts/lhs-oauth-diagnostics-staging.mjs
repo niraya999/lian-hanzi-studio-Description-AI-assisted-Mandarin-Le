@@ -96,6 +96,65 @@ export function subjectEntrySource(ui){
   return once(s,'const body=rewriteHtml(new TextDecoder().decode(bytes)),headers=',
     'const body=subjectHtmlPostprocess(rewriteHtml(new TextDecoder().decode(bytes))),headers=');
 }
+
+// These are the successful protected deployment's receipts, not a floating
+// latest-version selector. A later deployment or upload requires a new review.
+export const stableEntryPins=Object.freeze({
+  version:'1fe097e3-997f-4cbf-82cd-fc891d6be993',
+  deployment:'6d4fbd0b-cfa7-4d40-8e42-bf3b4afd5145',
+  latest:'1fe097e3-997f-4cbf-82cd-fc891d6be993'
+});
+
+// Runs only inside the generated staging Worker. The existing dashboard
+// handler checks the server session, owner binding and session expiry. Its
+// success alone is insufficient: the existing protected shell must also pass.
+export async function stableOwnerEntry(req,env,ctx,base,namespace){
+  const url=new URL(req.url),origin='https://lhs-r6-staging.mrtnhasen.workers.dev';
+  if(url.pathname!=='/qa/member-candidate')return null;
+  const deny=()=>new Response('Not found',{status:404,headers:{'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'}});
+  if(req.method!=='GET'||url.origin!==origin||url.search||env.STAGING_ONLY!=='1'||
+    env.MEMBER_ORIGIN!==origin||!/^\/__edlqa_[a-f0-9]{32}$/.test(namespace||'')||
+    (req.headers.has('Origin')&&req.headers.get('Origin')!==origin)||
+    (req.headers.has('Sec-Fetch-Site')&&!['same-origin','none'].includes(req.headers.get('Sec-Fetch-Site'))))return deny();
+  const cookie=req.headers.get('Cookie');
+  if(!cookie)return deny();
+  try{
+    const probe=path=>base.fetch(new Request(origin+path,{method:'GET',headers:{Cookie:cookie}}),env,ctx);
+    const dashboard=await probe('/eduverse/');
+    if(dashboard.status!==200||!dashboard.headers.get('Content-Type')?.includes('text/html'))return deny();
+    const shell=await probe(namespace+'/download-qa.html');
+    if(shell.status!==200||!shell.headers.get('Content-Type')?.includes('text/html'))return deny();
+    return new Response(null,{status:303,headers:{Location:namespace+'/download-qa.html',
+      'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer',Vary:'Cookie'}});
+  }catch{return deny();}
+}
+
+export function stableEntrySource(source,namespace){
+  check(/^\/__edlqa_[a-f0-9]{32}$/.test(namespace||''),'QA_NAMESPACE');
+  const marker='  const r=await base.fetch(req,env,ctx), p=new URL(req.url).pathname;';
+  check(source.split(marker).length===2,'STABLE_ENTRY_CONTRACT');
+  return source.replace(marker,()=>
+    '  const stable=await ('+stableOwnerEntry.toString()+')(req,env,ctx,base,'+JSON.stringify(namespace)+');\n'+
+    '  if(stable)return stable;\n'+marker);
+}
+
+// Reconstruct and compare every deployed module before changing the entry.
+// No upload or deployment is performed by this helper.
+export function buildStableEntryBundle(current,old,diagnostic,baseline,original,namespace){
+  check(current?.id===stableEntryPins.version,'CURRENT_VERSION');
+  const expected=buildBundle(old,diagnostic,baseline,original,namespace);
+  verifyExactModules(current,expected.modules);
+  const modules=new Map(expected.modules);
+  modules.set('oauth-entry.js',Buffer.from(stableEntrySource(modules.get('oauth-entry.js').toString('utf8'),namespace)));
+  verifySyntax(modules);
+  check(gzipSync(Buffer.concat([...modules.values()])).length<3*1024*1024,'BUNDLE_SIZE');
+  return {...expected,modules};
+}
+
+export function verifyStableDeployment(deployment,latest){
+  assertDeploymentState(deployment,stableEntryPins.deployment,stableEntryPins.version);
+  assertLatestVersion(latest,stableEntryPins.latest);
+}
 export function repairInstrumentedBridge(source){
   const start='async function bridgeDriveSession(',end='\n}\n__name(bridgeDriveSession,';
   check(source.split(start).length===2&&source.split(end).length===2,'SUBJECT_CONTRACT');
