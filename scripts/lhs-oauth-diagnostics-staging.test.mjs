@@ -40,7 +40,7 @@ test('upload inspection is main-only, protected, opt-in and GET-only on drift',a
   assert.equal(calls.length,2);assert.ok(calls.every(c=>c.method==='GET'&&c.redirect==='error'&&
     c.url.startsWith('https://api.cloudflare.com/client/v4/accounts/')&&c.url.includes('/lhs-r6-staging/')));
   const workflow=readFileSync(new URL('../.github/workflows/lhs-oauth-diagnostics-staging.yml',import.meta.url),'utf8');
-  assert.match(workflow,/options: \[preflight, inspect-upload, deploy, activate-verified\]/);
+  assert.match(workflow,/options: \[preflight, inspect-upload, deploy, activate-verified, lifecycle-preflight, lifecycle-inspect, lifecycle-deploy, lifecycle-recover\]/);
   assert.match(workflow,/default: preflight/);assert.match(workflow,/environment: lhs-staging/);
 });
 
@@ -417,3 +417,92 @@ test('existing-version activation requires exact per-run authorization and stabl
   assert.doesNotMatch(activation,/versions?bindings_inherit|method:'POST'.*versions/);
   assert.match(activation,/waitForStableEntry/);assert.match(activation,/rollback-post/);
 });
+
+import {candidate,baseline,registration,candidateInputs,transformShell,authorization,transition,runLifecycle} from './lhs-oauth-diagnostics-staging.mjs';
+{
+const sha=b=>createHash('sha256').update(b).digest('hex');
+const id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const repo='niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le';
+const commit='a'.repeat(40);
+const env={STABLE_ENTRY:'true',GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REPOSITORY:repo,
+  GITHUB_REF:'refs/heads/main',GITHUB_WORKFLOW_REF:repo+'/.github/workflows/lhs-oauth-diagnostics-staging.yml@refs/heads/main',
+  GITHUB_RUN_ID:'123',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:commit,GITHUB_WORKFLOW_SHA:commit,
+  STAGING_DEPLOY_ENABLED:'false',STAGING_OAUTH_DEPLOY_ENABLED:'false',STAGING_OAUTH_AUTHORIZED_RUN_ID:'123'};
+const active={id:baseline.deployment,versions:[{version_id:baseline.version,percentage:100}]};
+const latest={id:baseline.latest};
+
+test('exact reviewed candidate changes only the worker registration block',()=>{
+  const input=candidateInputs();
+  assert.notEqual(input.old,input.next);assert.match(input.old,/location\.reload\(\)/);
+  assert.doesNotMatch(input.next,/location\.reload/);
+  assert.throws(()=>registration('no script'),/SHELL_CONTRACT/);
+  assert.throws(()=>candidateInputs(()=>Buffer.from('unexpected')),/CANDIDATE_DIFF/);
+});
+test('only the protected shell changes; other 50 assets remain byte-identical',()=>{
+  const input=candidateInputs(),reader=Buffer.from('synthetic reader'),readerHash=sha(reader);
+  const html='<html><script>'+input.old+'</script></html>';
+  const assets={'/reader.mjs':reader.toString('base64'),'/download-qa.html':Buffer.from(html).toString('base64')};
+  for(let i=0;i<49;i++)assets['/fixture/'+i+'.js']=Buffer.from('fixture '+i).toString('base64');
+  const source=Buffer.from('const assets = '+JSON.stringify(assets,null,1)+';');
+  const output=transformShell(source,{...input,readerHash}).toString();
+  const map=JSON.parse(output.slice(output.indexOf('{'),output.lastIndexOf('}')+1));
+  for(const [path,value] of Object.entries(assets)){
+    if(path==='/download-qa.html')assert.equal(Buffer.from(map[path],'base64').toString(),'<html><script>'+input.next+'</script></html>');
+    else assert.equal(map[path],value);
+  }
+  assert.throws(()=>transformShell(source,{...input,readerHash:'0'.repeat(64)}),/ASSET_MAP/);
+  assert.throws(()=>transformShell(source,{...input,readerHash,old:'wrong'}),/SHELL_CONTRACT/);
+  delete assets['/fixture/0.js'];
+  assert.throws(()=>transformShell(Buffer.from('const assets = '+JSON.stringify(assets,null,1)+';'),
+    {...input,readerHash}),/QA_PATHS/);
+});
+test('run authorization is protected, first-attempt, scoped and fails before any network call',async()=>{
+  assert.equal(authorization({...env,RELEASE_MODE:'preflight'}),'preflight');
+  assert.equal(authorization({...env,RELEASE_MODE:'deploy',CONFIRMATION:candidate.head}),'deploy');
+  assert.equal(authorization({...env,RELEASE_MODE:'inspect',RECOVERY_VERSION:id}),'inspect');
+  for(const patch of [{STAGING_DEPLOY_ENABLED:'true'},{STAGING_OAUTH_DEPLOY_ENABLED:'true'},
+    {STAGING_OAUTH_AUTHORIZED_RUN_ID:'0'},{GITHUB_RUN_ATTEMPT:'2'},{GITHUB_REF:'refs/heads/other'},
+    {GITHUB_WORKFLOW_REF:'wrong'},{CONFIRMATION:'wrong'},{RECOVERY_VERSION:baseline.version}]){
+    let calls=0;
+    await assert.rejects(runLifecycle({...env,RELEASE_MODE:'deploy',CONFIRMATION:candidate.head,...patch},
+      async()=>{calls++;}),/DEPLOY_FLAG|RUN_CONTEXT|RUN_CONFIRMATION|RECOVERY_ID/);
+    assert.equal(calls,0);
+  }
+});
+test('exact active and latest receipts are required; recovery never uploads again',()=>{
+  assert.equal(transition('deploy',active,latest),'upload');
+  assert.equal(transition('preflight',active,latest),'preflight');
+  assert.equal(transition('inspect',active,{id},id),'inspect');
+  assert.equal(transition('recover',active,{id},id),'activate');
+  const already={id:'new-deployment',versions:[{version_id:id,percentage:100}]};
+  assert.equal(transition('recover',already,{id},id),'already-active');
+  assert.throws(()=>transition('deploy',{...active,id:'other'},latest),/ACTIVE_DRIFT/);
+  assert.throws(()=>transition('deploy',active,{id}),/LATEST_DRIFT/);
+  assert.throws(()=>transition('recover',active,{id:'other'},id),/LATEST_DRIFT/);
+  assert.throws(()=>transition('recover',{...active,id:'other'},{id},id),/ACTIVE_DRIFT/);
+  assert.throws(()=>transition('recover',active,latest,baseline.version),/RECOVERY_ID/);
+});
+
+test('reviewed shell transformation also preserves the actual pinned HTML rewrite',()=>{
+  const input=candidateInputs();
+  const html=execFileSync('git',['show',candidate.base+':index.html']).toString('utf8');
+  const rewritten=subjectStagingHtml(html);
+  assert.equal(registration(rewritten),input.old);
+  assert.equal(registration(rewritten.replace(input.old,()=>input.next)),input.next);
+});
+test('deployment and recovery stop on drift before any write',async()=>{
+  for(const mode of ['deploy','recover']){
+    const calls=[];
+    const e={...env,RELEASE_MODE:mode,CONFIRMATION:candidate.head,
+      RECOVERY_VERSION:mode==='recover'?id:'',CLOUDFLARE_API_TOKEN:'cfat_synthetic',
+      CF_ACCOUNT_ID:'a'.repeat(32),STAGING_QA_NAMESPACE:'/__edlqa_'+'b'.repeat(32),
+      STAGING_OWNER_EMAIL:'martin@installindonesia.org'};
+    await assert.rejects(runLifecycle(e,async(url,init)=>{
+      calls.push({url,method:init.method});
+      return Response.json({success:true,result:url.endsWith('/deployments')?
+        [{...active,id:'wrong'}]:[mode==='recover'?{id}:latest]});
+    }),/ACTIVE_DRIFT/);
+    assert.ok(calls.length>=1&&calls.every(c=>c.method==='GET'&&c.url.includes('/lhs-r6-staging/')));
+  }
+});
+}

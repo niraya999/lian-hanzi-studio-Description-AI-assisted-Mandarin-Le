@@ -11,11 +11,16 @@ on:
       mode:
         description: Read-only preflight or upload inspection, or separately authorized staging deployment
         type: choice
-        options: [preflight, inspect-upload, deploy, activate-verified]
+        options: [preflight, inspect-upload, deploy, activate-verified, lifecycle-preflight, lifecycle-inspect, lifecycle-deploy, lifecycle-recover]
         default: preflight
         required: true
       deploy_confirmation:
         description: For deploy enter the pinned commit SHA; for activate-verified enter the pinned version UUID
+        type: string
+        default: ''
+        required: false
+      recovery_version:
+        description: Exact uploaded version UUID for lifecycle inspect or recover
         type: string
         default: ''
         required: false
@@ -37,7 +42,7 @@ jobs:
         with:
           node-version: '24'
       - name: Fetch pinned inputs as data
-        run: git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 90bf93d3cb1e490b00ad1d284b8dc96bbb25a355 9d9cede65ab6722f9709d63a0494a098323bb835 2d6a9c7ebef89eb368ae9bfa77521f56941058f2 990e40a6a26a80c2a0310e3f5593b48680232e77 0094f6ffcf107192133ed26197223e231ad32b31 797303f09af2c2a473420dfeae6914afff323564 0d1556e33ce2c34f40fb4d91e5574152789b7d6b
+        run: git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 90bf93d3cb1e490b00ad1d284b8dc96bbb25a355 9d9cede65ab6722f9709d63a0494a098323bb835 2d6a9c7ebef89eb368ae9bfa77521f56941058f2 990e40a6a26a80c2a0310e3f5593b48680232e77 0094f6ffcf107192133ed26197223e231ad32b31 797303f09af2c2a473420dfeae6914afff323564 0d1556e33ce2c34f40fb4d91e5574152789b7d6b 86640c439f32e8e029fa9d24b638d4da747ae3ab
       - run: npm ci --prefix member-session --ignore-scripts --no-audit --no-fund
       - run: >-
           node --test scripts/lhs-drive-bridge-diagnostics.test.mjs scripts/lhs-oauth-diagnostics-staging.test.mjs
@@ -63,7 +68,7 @@ jobs:
         with:
           node-version: '24'
       - name: Fetch pinned inputs as data
-        run: git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 90bf93d3cb1e490b00ad1d284b8dc96bbb25a355 9d9cede65ab6722f9709d63a0494a098323bb835 2d6a9c7ebef89eb368ae9bfa77521f56941058f2 990e40a6a26a80c2a0310e3f5593b48680232e77 0094f6ffcf107192133ed26197223e231ad32b31 797303f09af2c2a473420dfeae6914afff323564 0d1556e33ce2c34f40fb4d91e5574152789b7d6b
+        run: git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 90bf93d3cb1e490b00ad1d284b8dc96bbb25a355 9d9cede65ab6722f9709d63a0494a098323bb835 2d6a9c7ebef89eb368ae9bfa77521f56941058f2 990e40a6a26a80c2a0310e3f5593b48680232e77 0094f6ffcf107192133ed26197223e231ad32b31 797303f09af2c2a473420dfeae6914afff323564 0d1556e33ce2c34f40fb4d91e5574152789b7d6b 86640c439f32e8e029fa9d24b638d4da747ae3ab
       - name: Guard isolated staging
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -81,6 +86,7 @@ jobs:
           STAGING_QA_ATTESTATION_ID: ${{ vars.STAGING_QA_ATTESTATION_ID }}
           STAGING_QA_ATTESTATION_NAME: ${{ vars.STAGING_QA_ATTESTATION_NAME }}
           STAGING_QA_ATTESTATION_MARKER: ${{ vars.STAGING_QA_ATTESTATION_MARKER }}
+          RECOVERY_VERSION: ${{ inputs.recovery_version }}
           RELEASE_MODE: ${{ inputs.mode }}
           STAGING_OAUTH_RUN_CONFIRMATION: ${{ inputs.deploy_confirmation }}
           STABLE_ENTRY: ${{ inputs.stable_entry && 'true' || 'false' }}
