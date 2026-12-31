@@ -30,7 +30,7 @@ const assert = require('node:assert/strict');
     await page.locator('#lhsWelcomeGoogle').click();
     await page.locator('#lhsDriveEntry').waitFor({state:'hidden'});
     assert.equal(oauthCalls,1);
-    assert.deepEqual(scopes,['https://www.googleapis.com/auth/drive.readonly']);
+    assert.deepEqual(scopes,['https://www.googleapis.com/auth/drive.readonly openid email']);
     for(let i=0;i<2;i++){
       await page.evaluate(()=>window.showTab('hub'));
       await page.locator('nav [data-tab="bcs"]').click();

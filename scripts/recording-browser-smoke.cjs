@@ -5,7 +5,7 @@ const { chromium, devices } = require('playwright');
   try {
     for (const profile of [{ name: 'desktop', viewport: { width: 1280, height: 900 } }, { name: 'mobile', ...devices['Pixel 5'] }]) {
       const context = await browser.newContext({ viewport: profile.viewport, deviceScaleFactor: profile.deviceScaleFactor || 1, isMobile: !!profile.isMobile, hasTouch: !!profile.hasTouch });
-      await context.addInitScript(()=>{if(location.hostname==='127.0.0.1'||location.hostname==='localhost')sessionStorage.setItem('lhs.drive.session.v1',JSON.stringify({token:'fixture-read-only',expires:Date.now()+3600000,upload:false}))});
+      await context.addInitScript(()=>{if(location.hostname==='127.0.0.1'||location.hostname==='localhost')sessionStorage.setItem('lhs.drive.session.v1',JSON.stringify({token:'fixture-read-only',expires:Date.now()+3600000,upload:false,subjectVersion:1,clientId:'405638478714-hikhdrp7r0ebg35an8asc41guqc014ep.apps.googleusercontent.com'}))});
       await context.route('https://www.googleapis.com/drive/v3/**',route=>route.fulfill({json:{files:[],user:{emailAddress:'fixture@example.test'}}}));
       const page = await context.newPage();
       await page.goto('http://127.0.0.1:8765/#member', { waitUntil: 'networkidle' });
