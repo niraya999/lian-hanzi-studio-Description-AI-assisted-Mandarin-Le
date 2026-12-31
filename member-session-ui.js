@@ -12,12 +12,13 @@
     let expires=0, expiryTimer, pending, epoch=0, refreshing;
     const pilotLink=new URLSearchParams(location.search).get('memberPilot')==='1';
     let selected=false;
-    let driveBridge=null, driveBridgeController=null, signingOut=false;
+    let driveBridge=null, driveBridgeController=null, signingOut=false, bridgeIssue='';
     // Exchange only the already connected owner's Drive token for a short member session.
     async function ensureDriveMember(){
       if(active())return true;
-      if(signingOut||!window.lhsDriveBroker?.connected?.())return false;
+      if(signingOut||!window.lhsDriveBroker?.connected?.()){bridgeIssue='';return false;}
       if(driveBridge)return driveBridge;
+      bridgeIssue='';
       const revision=epoch,controller=new AbortController();driveBridgeController=controller;
       const timer=setTimeout(()=>controller.abort(),20000);
       driveBridge=(async()=>{
@@ -25,27 +26,59 @@
           const {token}=await window.lhsDriveBroker.getAccessToken();
           if(!token||revision!==epoch||signingOut)return false;
           const r=await fetch(base+'/drive-login',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:'{}',credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal});
-          if(!r.ok||!/^application\/json\b/i.test(r.headers.get('Content-Type')||''))return false;
+          if(!/^application\/json\b/i.test(r.headers.get('Content-Type')||'')){bridgeIssue='unavailable';return false;}
           const data=await r.json();
+          if(!r.ok){
+            // Only fixed, non-sensitive categories may reach the UI.
+            if(r.status===403&&data.error==='NOT_ALLOWED'&&['CLIENT','SCOPE'].includes(data.reason)){
+              bridgeIssue=data.reason==='CLIENT'?'client':'scope';return false;
+            }
+            bridgeIssue=({'401:SIGN_IN':'sign-in','403:MEMBER_NOT_ENROLLED':'enrollment',
+              '403:NOT_ALLOWED':'not-allowed','503:GOOGLE_UNAVAILABLE':'unavailable'})[r.status+':'+data.error]||'unavailable';
+            return false;
+          }
           if(revision!==epoch||signingOut||data.authenticated!==true||!Number.isSafeInteger(data.expires)||data.expires<=Date.now()/1000)return false;
           sync(data.expires);return true;
-        }catch{return false;}
+        }catch{bridgeIssue='unavailable';return false;}
         finally{clearTimeout(timer);if(driveBridgeController===controller)driveBridgeController=null;driveBridge=null;}
       })();
       return driveBridge;
     }
     window.addEventListener('lhs-drive-connected',()=>{if(location.hash==='#member')void ensureDriveMember();});
-    function eduverseNavigate(e){
-      if(active()||!window.lhsDriveBroker?.connected?.()||e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
-      const nav=e.currentTarget,url=nav.href,external=nav.target==='_blank';e.preventDefault();
+    async function eduverseNavigate(e){
+      if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+      const nav=e.currentTarget,url=nav.href,external=nav.target==='_blank';
+      e.preventDefault();
       const popup=external?window.open('about:blank','_blank'):null;if(popup)popup.opener=null;
+      const revision=epoch;
       workspaceStatus.textContent='Connecting member session…';
-      ensureDriveMember().then(ok=>{
-        workspaceStatus.textContent=ok?'':'Eduverse member session requires the authorized Google account.';
-        if(popup&&!popup.closed)popup.location.replace(url);
-        else if(!external)location.assign(url);
-        else if(ok)workspaceStatus.textContent='Member connected. Open Eduverse again.';
-      });
+      try{
+        await refresh();
+        if(revision!==epoch||signingOut)throw new Error('Session changed');
+        if(!active()){
+          if(!await ensureDriveMember())throw new Error('Session unavailable');
+          // Verify the browser retained the session cookie after the exchange.
+          await refresh();
+        }
+        if(revision!==epoch||signingOut||!active())throw new Error('Session unavailable');
+        workspaceStatus.textContent='';
+        if(window.lhsOpenEduverseWorkspace){if(popup&&!popup.closed)popup.close();window.lhsOpenEduverseWorkspace();}
+        else if(external){
+          if(popup&&!popup.closed)popup.location.replace(url);
+          else workspaceStatus.textContent='Member connected. Open Eduverse again.';
+        }else location.assign(url);
+      }catch{
+        if(popup&&!popup.closed)popup.close();
+        const messages={
+          'sign-in':'Google session was not accepted. Check the authorized account.',
+          'enrollment':'The member account is not enrolled for this staging session.',
+          'not-allowed':'The account or OAuth grant was not accepted by the member service.',
+          'client':'The Google OAuth client does not match the member service.',
+          'scope':'The Google Drive read-only permission was not accepted.',
+          'unavailable':'The member service could not verify the Google connection.'
+        };
+        workspaceStatus.textContent=messages[bridgeIssue]||'Member session could not be verified. Check the authorized account and try again.';
+      }
     }
     document.getElementById('openEduverse')?.addEventListener('click',eduverseNavigate);
 
@@ -114,6 +147,14 @@
         message.textContent='';
       }catch(error){if(preparation.signal.aborted) return;useLegacy();message.textContent='Remembered sign-in is unavailable. Use regular sign-in.';}
     }
+    function purgePrivateShellCache(){
+      navigator.serviceWorker?.controller?.postMessage({type:'LHS_PURGE_PRIVATE_CACHE'});
+      globalThis.caches?.delete('lhs-bcs-thumbnails-v1').catch(()=>{});
+    }
+    document.addEventListener('lhs:member-signout',purgePrivateShellCache);
+    window.addEventListener('lhs-drive-disconnected',purgePrivateShellCache);
+    window.addEventListener('lhs-drive-session-required',purgePrivateShellCache);
+    window.addEventListener('lhs-drive-connected',purgePrivateShellCache);
     signOut.addEventListener('click',async()=>{
       signOut.disabled=true;
       workspaceStatus.textContent='';

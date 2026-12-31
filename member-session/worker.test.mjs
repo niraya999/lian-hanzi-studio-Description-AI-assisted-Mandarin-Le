@@ -77,8 +77,9 @@ test('logout revokes the session server-side and switch stops existing sessions'
 });
 test('service worker excludes auth, and frontend gate remains after Drive expiration',()=>{
   const sw=readFileSync(new URL('../sw.js',import.meta.url),'utf8');
-  assert.match(sw,/api\\\/member-session/);
-  assert.ok(sw.indexOf('member-session(?:')<sw.indexOf('const cache=await caches.open(C)'));
+  assert.match(sw,/function publicRequest/);
+  assert.match(sw,/request\.headers\.has\('authorization'\)/);
+  assert.match(sw,/publicURLs\.has\(url\.href\)/);
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
   assert.match(html,/active\|\|window\.lhsMemberSession\?\.active\(\)/);
   assert.match(html,/id="lhsRememberPanel" hidden/);
@@ -205,8 +206,8 @@ test('only the paired TV can download a configured private APK, never cached',as
 
 test('Drive bridge uses only the pinned subject, expected client, owner address and short expiry',async()=>{
  const client='405638478714-hikhdrp7r0ebg35an8asc41guqc014ep.apps.googleusercontent.com';
- let info={aud:client,azp:client,sub:'1234',scope:'https://www.googleapis.com/auth/drive.readonly',exp:'1797034800'},email='owner@example.com';
- const google=async(url,opt)=>url.includes('tokeninfo')?Response.json(info):Response.json({user:{emailAddress:email}});
+ let info={aud:client,azp:client,sub:'1234',scope:'https://www.googleapis.com/auth/drive.readonly openid email',exp:'1797034800'},email='owner@example.com';
+ const google=async(url,opt)=>url.includes('tokeninfo')?Response.json(info):url.includes('userinfo')?Response.json({sub:'1234',email,email_verified:true}):Response.json({user:{emailAddress:email}});
  const s=system(google),auth='Bearer synthetic-token-for-qa-only';
  assert.equal((await s.request('/drive-login',{authorization:auth})).status,403);
  const c=await s.challenge(),l=await s.login(c.cookies);assert.equal(l.status,200);
@@ -220,4 +221,23 @@ test('Drive bridge uses only the pinned subject, expected client, owner address 
  assert.match(r.headers.getSetCookie()[0],/Max-Age=1190; Secure; HttpOnly; SameSite=Lax/);
  assert.equal((await (await s.request('',{cookies:k})).json()).authenticated,true);
  await s.request('/logout',{cookies:k});assert.equal((await(await s.request('',{cookies:k})).json()).authenticated,false);
+});
+
+test('Drive bridge diagnostics distinguish client and scope without disclosing identity',async()=>{
+ const client='405638478714-hikhdrp7r0ebg35an8asc41guqc014ep.apps.googleusercontent.com';
+ const good={aud:client,azp:client,sub:'1234',scope:'https://www.googleapis.com/auth/drive.readonly openid email',exp:'1797034800'};
+ let info=good;
+ const s=system(async url=>url.includes('tokeninfo')?Response.json(info):url.includes('userinfo')?Response.json({sub:'1234',email:'owner@example.com',email_verified:true}):Response.json({user:{emailAddress:'owner@example.com'}}));
+ const challenge=await s.challenge(),login=await s.login(challenge.cookies);assert.equal(login.status,200);
+ const request=()=>s.request('/drive-login',{authorization:'Bearer synthetic-token-for-qa-only'});
+ for(const [claims,expected] of [
+   [{...good,aud:'other'}, {error:'NOT_ALLOWED',reason:'CLIENT'}],
+   [{...good,azp:'other'}, {error:'NOT_ALLOWED',reason:'CLIENT'}],
+   [{...good,scope:'openid'}, {error:'NOT_ALLOWED',reason:'SCOPE'}],
+   [{...good,sub:'9999'}, {error:'NOT_ALLOWED'}],
+   [{...good,exp:'1'}, {error:'NOT_ALLOWED'}]
+ ]){
+   info=claims;const response=await request();assert.equal(response.status,403);
+   assert.deepEqual(await response.json(),expected);assert.equal(response.headers.get('set-cookie'),null);
+ }
 });

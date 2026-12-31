@@ -158,7 +158,7 @@ style.textContent = [
   '.epub-location{flex:0 1 70px;min-width:38px;white-space:nowrap;text-align:center;font:12px system-ui,sans-serif}',
   '.epub-controls .epub-toc{max-width:min(30vw,240px);font:inherit;color:inherit;background:#263630;border:1px solid #4b5b52;border-radius:8px;padding:9px 10px}',
   '.epub-reconnect{margin-left:8px}',
-  '@media(max-width:600px){.epub-stage{padding:0}.epub-content{width:100%;box-shadow:none}.epub-controls button,.epub-toc-button{padding:0}.epub-location{min-width:38px;font-size:11px}}',
+  '@media(max-width:600px){.epub-view .epub-stage{padding:0}.epub-content{width:100%;box-shadow:none}.epub-controls button,.epub-toc-button{padding:0}.epub-location{min-width:38px;font-size:11px}}',
   '@media(prefers-reduced-motion:reduce){.epub-view *{scroll-behavior:auto!important}}',
   '.epub-scroll-speed{flex:0 0 48px;width:48px;height:42px;padding:0 2px;background:#263630;color:inherit;border:1px solid #4b5b52;border-radius:8px;text-align:center;font:11px system-ui,sans-serif}',
   '.epub-font-toggle{flex:0 0 42px;width:42px;height:42px;padding:0!important;font:600 15px system-ui,sans-serif!important}',
@@ -183,7 +183,8 @@ style.textContent = [
   '.epub-suno-embed{display:block;width:100%;height:142px;border:0;border-radius:6px;background:#111b19}',
   '.epub-suno-status{margin:3px 0 0;color:#c8c1b3;font:11px/1.4 system-ui,sans-serif}',
   '@media(max-width:390px){.epub-music-controls{gap:4px;padding:4px 6px}.epub-music-controls button{flex-basis:34px;width:34px;height:34px}.epub-suno-panel{bottom:calc(112px + env(safe-area-inset-bottom))}.epub-suno-embed{height:128px}}',
-  '@media(max-width:390px){.epub-controls{gap:2px;padding-left:4px;padding-right:4px}.epub-controls button,.epub-toc-button{flex-basis:34px;width:34px;height:38px;font-size:17px}.epub-font-toggle{font-size:13px!important}.epub-location{flex-basis:32px;min-width:32px;font-size:10px}.epub-scroll-speed{flex-basis:39px;width:39px;height:38px;font-size:10px}.epub-font-panel{bottom:calc(54px + env(safe-area-inset-bottom))}}'
+  '@media(max-width:390px){.epub-controls{gap:2px;padding-left:4px;padding-right:4px}.epub-controls button,.epub-toc-button{flex-basis:34px;width:34px;height:38px;font-size:17px}.epub-font-toggle{font-size:13px!important}.epub-location{flex-basis:32px;min-width:32px;font-size:10px}.epub-scroll-speed{flex-basis:39px;width:39px;height:38px;font-size:10px}.epub-font-panel{bottom:calc(54px + env(safe-area-inset-bottom))}}',
+  '@media(max-width:360px){.epub-view[data-private-edition] .epub-controls{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));justify-items:center;gap:4px}.epub-view[data-private-edition] .epub-font-panel{bottom:calc(104px + env(safe-area-inset-bottom))}}'
 ].join('\n');
 document.head.append(style);
 
@@ -338,9 +339,6 @@ function createReader() {
   view.querySelector('[data-vod-suno-close]').setAttribute('aria-label', 'Minimalkan pemutar Suno');
   view.querySelector('[data-vod-suno-close]').setAttribute('title', 'Minimalkan pemutar Suno');
   view.querySelector('[data-vod-suno-close]').addEventListener('click', () => minimizeVodSunoPlayer());
-  view.querySelector('[data-epub-scroll-speed]').addEventListener('change', () => {
-    if (autoScrollFrame !== null) startAutoScroll();
-  });
   document.addEventListener('fullscreenchange', syncEpubFullscreen);
   view.querySelector('[data-epub-prev]').addEventListener('click', () => navigateEpubStep(-1));
   view.querySelector('[data-epub-next]').addEventListener('click', () => navigateEpubStep(1));
@@ -361,6 +359,9 @@ let unbindR6Language = () => {};
 let autoScrollFrame = null;
 let autoScrollLastTimestamp = null;
 let autoScrollPosition = 0;
+let stopAutoScrollWatch = () => {};
+let flushEpubScroll = () => {};
+let cancelEpubScroll = () => {};
 let epubObjectUrls = [];
 let epubToc = [];
 let epubTocIndex = 0;
@@ -424,8 +425,11 @@ function stopAutoScroll() {
     autoScrollFrame = null;
   }
   autoScrollLastTimestamp = null;
+  stopAutoScrollWatch();
+  stopAutoScrollWatch = () => {};
+  flushEpubScroll();
   const surface = epubFrame?.contentDocument?.getElementById('epub-scroll-surface');
-  if (surface) surface.style.transform = 'translate3d(0,0,0)';
+  if (surface) surface.style.removeProperty('transform');
   const button = $('#epubReader [data-epub-autoscroll]');
   if (button) {
     button.textContent = '▶';
@@ -446,13 +450,23 @@ function startAutoScroll() {
     button.setAttribute('aria-label', 'Jeda scroll otomatis');
     button.title = 'Jeda scroll otomatis';
   }
-  const speed = Number($('#epubReader [data-epub-scroll-speed]')?.value) || 0.1;
   const doc = frame.contentDocument;
+  const speedControl = $('#epubReader [data-epub-scroll-speed]');
   doc.documentElement.style.setProperty('scroll-behavior', 'auto', 'important');
   if (doc.body) doc.body.style.setProperty('scroll-behavior', 'auto', 'important');
   autoScrollLastTimestamp = null;
   autoScrollPosition = frame.contentWindow.scrollY;
   let lastNativeTop = frame.contentWindow.scrollY;
+  const win = frame.contentWindow;
+  let maxTop = 0;
+  const measure = () => {
+    maxTop = Math.max(0, Math.max(doc.documentElement.scrollHeight, doc.body?.scrollHeight || 0) - win.innerHeight);
+  };
+  measure();
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+  if (doc.body) observer?.observe(doc.body);
+  win.addEventListener('resize', measure);
+  stopAutoScrollWatch = () => { observer?.disconnect(); win.removeEventListener('resize', measure); };
   const tick = timestamp => {
     const win = frame.contentWindow;
     const currentDoc = frame.contentDocument;
@@ -463,14 +477,11 @@ function startAutoScroll() {
     if (autoScrollLastTimestamp === null) autoScrollLastTimestamp = timestamp;
     const elapsed = Math.min((timestamp - autoScrollLastTimestamp) / 1000, 0.05);
     autoScrollLastTimestamp = timestamp;
-    const maxScroll = Math.max(currentDoc.documentElement.scrollHeight, currentDoc.body?.scrollHeight || 0);
-    const maxTop = Math.max(0, maxScroll - win.innerHeight);
     if (win.scrollY >= maxTop - 1) {
       stopAutoScroll();
       return;
     }
-    const pixelsPerSecond = 400 * speed;
-    const surface = currentDoc.getElementById('epub-scroll-surface');
+    const pixelsPerSecond = 400 * (Number(speedControl?.value) || 0.1);
     if (Math.abs(win.scrollY - lastNativeTop) > 2) {
       autoScrollPosition = win.scrollY;
     }
@@ -480,9 +491,7 @@ function startAutoScroll() {
       win.scrollTo(0, nativeTop);
       lastNativeTop = nativeTop;
     }
-    // Let the compositor render the subpixel remainder continuously instead
-    // of repeatedly snapping the document's text to whole CSS pixels.
-    if (surface) surface.style.transform = 'translate3d(0,' + (nativeTop - autoScrollPosition) + 'px,0)';
+    // Native scrolling avoids promoting the entire EPUB to a changing layer.
     if (autoScrollPosition >= maxTop - 1) {
       stopAutoScroll();
       return;
@@ -724,6 +733,10 @@ function syncSeason2Bookmarks() {
 }
 
 function closeReader() {
+  flushEpubScroll();
+  cancelEpubScroll();
+  lastProgressDocument = null;
+  lastProgressIndex = -1;
   fontViewportReflow = null;
   stopPositionVisibilityTracking();
   stopPositionVisibilityTracking = () => {};
@@ -737,6 +750,8 @@ function closeReader() {
   stopVodSunoPlayer();
   stopPersonalMusic();
   stopAutoScroll();
+  flushEpubScroll = () => {};
+  cancelEpubScroll = () => {};
   if (epubFrame) epubFrame.srcdoc = '';
   epubFrame = null;
   for (const url of epubObjectUrls) URL.revokeObjectURL(url);
@@ -1191,6 +1206,7 @@ function readerSurfaceVisible(view) {
   return true;
 }
 
+let lastProgressDocument = null, lastProgressIndex = -1;
 function updateVodChapterProgressFromScroll() {
   if (!readerSurfaceVisible($('#epubReader'))) return;
   const win = epubFrame?.contentWindow;
@@ -1205,7 +1221,11 @@ function updateVodChapterProgressFromScroll() {
     if (top <= marker && top >= currentTop) { currentTop = top; currentIndex = index; }
   }
   if (currentIndex < 0) return;
+  const changed = epubTocIndex !== currentIndex;
   epubTocIndex = currentIndex;
+  if (!changed && lastProgressDocument === doc && lastProgressIndex === currentIndex) return;
+  lastProgressDocument = doc;
+  lastProgressIndex = currentIndex;
   const entry = epubToc[currentIndex];
   const chapter = parseVodChapterLabel(entry?.label);
   if (chapter && !activeBook.personal && !isPrivateSeasonBook(activeBook)) recordVodChapterProgress(chapter);
@@ -1726,19 +1746,29 @@ function migrateSeason2ReadingState() {
   } catch {}
 }
 
+const positionNodeCache = new WeakMap();
 function captureEpubPosition(id, top) {
   const state = { id, top };
   if (isPrivateSeasonBook(activeBook)||activeBook.verifiedRelease) state.savedAt = Date.now();
   if (!isPrivateSeasonBook(activeBook)&&!activeBook.verifiedRelease) return state;
   const doc = epubFrame?.contentDocument, win = epubFrame?.contentWindow;
   if (!doc || !win) return state;
-  const nodes = Array.from(doc.querySelectorAll(activeBook.verifiedRelease?'.vod-group[data-source-id][id]':'section[data-kind][id]'));
+  const selector = activeBook.verifiedRelease?'.vod-group[data-source-id][id]':'section[data-kind][id]';
+  let cached = positionNodeCache.get(doc);
+  if (!cached || cached.selector !== selector) {
+    cached = { selector, nodes: Array.from(doc.querySelectorAll(selector)) };
+    positionNodeCache.set(doc, cached);
+  }
+  const nodes = cached.nodes;
   if (!nodes.length) return state;
-  let node = null;
-  for (const candidate of nodes) {
-    const rect = candidate.getBoundingClientRect();
-    if (rect.top > 4) break;
-    node = candidate;
+  // Reading groups are emitted in document flow order. Search their geometry
+  // rather than measuring every group on every scroll event.
+  let low = 0, high = nodes.length - 1, node = null;
+  while (low <= high) {
+    const mid = (low + high) >>> 1;
+    const candidate = nodes[mid];
+    if (candidate.getBoundingClientRect().top <= 4) { node = candidate; low = mid + 1; }
+    else high = mid - 1;
   }
   if (!node) return state;
   const rect = node.getBoundingClientRect();
@@ -1784,6 +1814,7 @@ function restoreEpubAnchor(saved, target) {
 }
 
 function navigateEpub(target, { persist = true } = {}) {
+  cancelEpubScroll();
   fontViewportReflow = null;
   if (!epubFrame?.contentDocument || !epubFrame.contentWindow) return;
   const doc = epubFrame.contentDocument;
@@ -2043,7 +2074,12 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
     }
     function onVisibilityChange() {
       if (openedFrame !== epubFrame) return;
-      if (!readerSurfaceVisible(view)) { positionSuspended = true; return; }
+      if (!readerSurfaceVisible(view)) {
+        positionSuspended = true;
+        cancelEpubScroll();
+        if (autoScrollFrame !== null) stopAutoScroll();
+        return;
+      }
       if (!positionSuspended || restoreScheduled) return;
       restoreScheduled = true;
       requestAnimationFrame(() => {
@@ -2056,12 +2092,16 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
     }
     let shellDocument = null;
     try { if (window.parent !== window && window.parent.location.origin === location.origin) shellDocument = window.parent.document; } catch {}
+    const onPageHide = () => flushEpubScroll();
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
     shellDocument?.addEventListener('lhs:tab-change', onVisibilityChange);
     stopPositionVisibilityTracking();
     stopPositionVisibilityTracking = () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
       shellDocument?.removeEventListener('lhs:tab-change', onVisibilityChange);
+      cancelEpubScroll();
     };
     if (!positionSuspended) restorePosition(saved);
     // Previous S1 positions used a device-wide unscoped key. Do not copy it to
@@ -2087,10 +2127,21 @@ async function openReader(book = EPUB_BOOKS.act1, {shelfLocale=null} = {}) {
     const cancelFontReflow = () => { if (fontViewportReflow?.doc === openedDocument) fontViewportReflow = null; };
     for (const type of ['wheel','touchstart','pointerdown','keydown'])
       openedDocument.addEventListener(type, cancelFontReflow, {passive:true});
-    openedFrame.contentWindow.addEventListener('scroll', () => {
+    let scrollTimer = null, scrollDirty = false;
+    cancelEpubScroll = () => { clearTimeout(scrollTimer); scrollTimer = null; scrollDirty = false; };
+    flushEpubScroll = () => {
+      clearTimeout(scrollTimer); scrollTimer = null;
+      if (!scrollDirty) return;
+      scrollDirty = false;
       if (openedFrame !== epubFrame || openedFrame.contentDocument !== openedDocument || fontViewportReflow?.doc === openedDocument || positionSuspended || !readerSurfaceVisible(view)) return;
       updateVodChapterProgressFromScroll();
       writeReadingState(position, captureEpubPosition(epubToc[epubTocIndex]?.id || 'epub-contents', openedFrame.contentWindow.scrollY));
+    };
+    openedFrame.contentWindow.addEventListener('scroll', () => {
+      if (openedFrame !== epubFrame || fontViewportReflow?.doc === openedDocument || positionSuspended || document.hidden) return;
+      scrollDirty = true;
+      // Bound geometry and storage work while keeping the latest position on pause.
+      if (scrollTimer === null) scrollTimer = setTimeout(flushEpubScroll, 180);
     }, { passive: true });
     if (!positionSuspended) updateVodChapterProgressFromScroll();
     clearStatus();

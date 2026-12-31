@@ -34,7 +34,7 @@ async function device(who) {
  await page.addInitScript(account=>{
    if(window!==window.top)return;
    // Fixture for the existing same-tab Google session; all Drive requests are mocked below.
-   sessionStorage.setItem('lhs.drive.session.v1',JSON.stringify({token:account,expires:Date.now()+600000,upload:false}));
+   sessionStorage.setItem('lhs.drive.session.v1',JSON.stringify({token:account,expires:Date.now()+600000,upload:false,subjectVersion:1,clientId:'405638478714-hikhdrp7r0ebg35an8asc41guqc014ep.apps.googleusercontent.com'}));
    Object.defineProperty(window,'lhsMusicForBooks',{configurable:true,get:()=>({
      albums:async()=>[{id:'album-001',name:'Fixture Album'}],
      tracks:async id=>id==='album-001'?[{id:'track-001',name:'Fixture Track'}]:[],

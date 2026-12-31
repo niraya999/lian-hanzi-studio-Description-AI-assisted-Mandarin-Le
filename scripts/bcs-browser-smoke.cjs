@@ -17,7 +17,7 @@ execFileSync(process.execPath,['--test','scripts/deity-assets.test.cjs'],{stdio:
   };
   try {
     traceContext = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
-    await traceContext.addInitScript(()=>{if(location.hostname==='127.0.0.1'||location.hostname==='localhost')sessionStorage.setItem('lhs.drive.session.v1',JSON.stringify({token:'fixture-read-only',expires:Date.now()+3600000,upload:false}))});
+    await traceContext.addInitScript(()=>{if(location.hostname==='127.0.0.1'||location.hostname==='localhost')sessionStorage.setItem('lhs.drive.session.v1',JSON.stringify({token:'fixture-read-only',expires:Date.now()+3600000,upload:false,subjectVersion:1,clientId:'405638478714-hikhdrp7r0ebg35an8asc41guqc014ep.apps.googleusercontent.com'}))});
     await traceContext.route('https://www.googleapis.com/drive/v3/**',route=>route.fulfill({json:{files:[],user:{emailAddress:'fixture@example.test'}}}));
     await traceContext.tracing.start({ screenshots: true, snapshots: true, sources: true });
     const page = await traceContext.newPage();
