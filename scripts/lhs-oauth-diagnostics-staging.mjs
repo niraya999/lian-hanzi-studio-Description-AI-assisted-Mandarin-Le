@@ -30,6 +30,35 @@ const ordered=x=>JSON.stringify(x,(_,v)=>v&&typeof v==='object'&&!Array.isArray(
   ?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
 const git=(...args)=>execFileSync('git',args,{maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(x);
+// Never log URLs, request headers, bodies or provider messages. The phase is
+// selected by the caller, so a failed upload can be distinguished from a
+// failed read of the newly uploaded version without retrying either operation.
+export async function checkedCloudflareRequest(fetcher,url,init,phase,emit=event=>console.error(JSON.stringify(event))){
+  check(['active-read','latest-read','version-read','upload-post','uploaded-version-read','deploy-post','rollback-post'].includes(phase),'API_PHASE');
+  let response;
+  try{response=await fetcher(url,init);}catch{
+    emit({stage:'api-failed',phase,status:null});throw Error('API_NETWORK');
+  }
+  const body=await response.json().catch(()=>null);
+  if(!response.ok||!body?.success){
+    emit({stage:'api-failed',phase,status:response.status});throw Error('API_'+response.status);
+  }
+  return body.result;
+}
+// A successful upload may not yet be readable. Retry only this exact version
+// GET on 404; never retry an upload or deployment, or substitute "latest".
+export async function readUploadedVersion(id,rollback,read,{sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
+  check(uuid(id)&&id!==rollback,'UPLOAD_ID');
+  const delays=[1000,2000,4000];
+  for(let attempt=0;;attempt++){
+    let result;
+    try{result=await read(id);}catch(error){
+      if(!(error instanceof Error)||error.message!=='API_404'||attempt>=delays.length)throw error;
+      await sleep(delays[attempt]);continue;
+    }
+    check(result?.id===id,'UPLOAD_ID');return result;
+  }
+}
 export function verifyDiagnosticInputs(){
   verifyGitInputs();
   try{
@@ -147,15 +176,28 @@ export function stableEntrySource(source,namespace,revision=randomUUID()){
 
 // Reconstruct and compare every deployed module before changing the entry.
 // No upload or deployment is performed by this helper.
-export function buildStableEntryBundle(current,old,diagnostic,baseline,original,namespace){
+export function buildStableEntryBundle(current,old,diagnostic,baseline,original,namespace,stableRevision=randomUUID()){
   check(current?.id===stableEntryPins.version,'CURRENT_VERSION');
+  check(uuid(stableRevision),'STABLE_REVISION');
   const expected=buildBundle(old,diagnostic,baseline,original,namespace);
   verifyExactModules(current,expected.modules);
-  const stableRevision=randomUUID();
   const modules=overlayStableEntry(expected.modules,namespace,stableRevision);
   verifySyntax(modules);
   check(gzipSync(Buffer.concat([...modules.values()])).length<3*1024*1024,'BUNDLE_SIZE');
   return {...expected,modules,stableRevision};
+}
+
+// Recover only the random revision embedded by the reviewed transform. It is
+// never trusted by itself. The reconstructed complete module set is compared
+// byte for byte before the uploaded version is reported as verified.
+export function extractStableRevision(version,namespace){
+  const entry=version?.modules?.filter(m=>m.name==='oauth-entry.js');
+  check(entry?.length===1,'STABLE_REVISION');
+  const source=Buffer.from(entry[0].content_base64||'','base64').toString('utf8');
+  const prefix='  const stable=await ('+stableOwnerEntry.toString()+')(req,env,ctx,base,'+JSON.stringify(namespace)+',';
+  const parts=source.split(prefix);check(parts.length===2,'STABLE_REVISION');
+  const match=parts[1].match(/^"([a-f0-9-]{36})"\);\n/);
+  check(match&&uuid(match[1]),'STABLE_REVISION');return match[1];
 }
 
 export function overlayStableEntry(expected,namespace,revision){
@@ -287,43 +329,22 @@ export function assertLatestVersion(v,id){check(v?.id===id,'LATEST_DRIFT');}
 // flags stay off, including while a run waits for its required reviewer.
 export function verifyReleaseAuthorization(e){
   const mode=e.RELEASE_MODE??'preflight';
-  check(['preflight','deploy'].includes(mode),'MODE');
+  check(['preflight','inspect-upload','deploy'].includes(mode),'MODE');
   check(e.STAGING_DEPLOY_ENABLED==='false'&&e.STAGING_OAUTH_DEPLOY_ENABLED==='false','DEPLOY_FLAG');
   const confirmation=e.STAGING_OAUTH_RUN_CONFIRMATION??'';
   if(mode==='preflight'){check(confirmation==='','RUN_CONFIRMATION');return mode;}
-  check(confirmation==='0094f6ffcf107192133ed26197223e231ad32b31','RUN_CONFIRMATION');
+  check(mode==='deploy'?confirmation==='0094f6ffcf107192133ed26197223e231ad32b31':confirmation==='','RUN_CONFIRMATION');
   check(e.GITHUB_ACTIONS==='true'&&e.GITHUB_EVENT_NAME==='workflow_dispatch'&&
     e.GITHUB_REPOSITORY==='niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le'&&
     e.GITHUB_REF==='refs/heads/main'&&
     e.GITHUB_WORKFLOW_REF==='niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le/.github/workflows/lhs-oauth-diagnostics-staging.yml@refs/heads/main'&&
     /^[1-9][0-9]*$/.test(e.GITHUB_RUN_ID??'')&&e.GITHUB_RUN_ATTEMPT==='1'&&
     /^[a-f0-9]{40}$/.test(e.GITHUB_SHA??'')&&e.GITHUB_WORKFLOW_SHA===e.GITHUB_SHA,'RUN_CONTEXT');
+  if(mode==='inspect-upload'){check(e.STABLE_ENTRY==='true','STABLE_MODE');return mode;}
   check(e.STAGING_OAUTH_AUTHORIZED_RUN_ID===e.GITHUB_RUN_ID,'RUN_AUTHORIZATION');
   return mode;
 }
-export async function run(e,fetcher=fetch){
-  const mode=verifyReleaseAuthorization(e);
-  check(e.STABLE_ENTRY===undefined||['true','false'].includes(e.STABLE_ENTRY),'STABLE_MODE');
-  const stable=e.STABLE_ENTRY==='true',p=stable?stableEntryPins:pins;
-  check(/^cfat_/.test(e.CLOUDFLARE_API_TOKEN??'')&&/^[a-f0-9]{32}$/.test(e.CF_ACCOUNT_ID??''),'AUTH_CONFIG');
-  check(/^\/__edlqa_[a-f0-9]{32}$/.test(e.STAGING_QA_NAMESPACE??'')&&
-    e.STAGING_OWNER_EMAIL==='martin@installindonesia.org','STAGING_CONFIG');
-  verifyDiagnosticInputs();
-  const api=async(path,init={})=>{
-    const r=await fetcher('https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID+path,
-      {...init,redirect:'error',headers:{...init.headers,Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN}});
-    const j=await r.json().catch(()=>null);check(r.ok&&j?.success,'API_'+r.status);return j.result;
-  };
-  const script='/workers/scripts/lhs-r6-staging',versions='/workers/workers/lhs-r6-staging/versions';
-  const active=async()=>list(await api(script+'/deployments'))[0],latest=async()=>list(await api(versions))[0];
-  const version=async id=>api(versions+'/'+id+'?include=modules');
-  const assertActive=assertDeploymentState;
-  assertActive(await active(),p.deployment,p.version);
-  assertLatestVersion(await latest(),p.latest);
-  const current=await version(p.version),diagnostic=await version(previousDiagnostics.version),baseline=await version(prior.version),original=await version(previous.version);
-  const bundle=stable
-    ?buildStableEntryBundle(current,await version(pins.version),diagnostic,baseline,original,e.STAGING_QA_NAMESPACE)
-    :buildBundle(current,diagnostic,baseline,original,e.STAGING_QA_NAMESPACE);
+function verifyStagingConfiguration(current,e){
   const bs=bindings(current),cfg=config(current),rt=runtime(current);
   check(Array.isArray(bs)&&ordered(bs.map(b=>b.name+':'+b.type).sort())===ordered(expectedBindings),'BINDINGS');
   const val=n=>bs.find(b=>b.name===n)?.text;
@@ -338,6 +359,71 @@ export async function run(e,fetcher=fetch){
   check(uuid(memberId)&&hash(memberId)===e.STAGING_MEMBER_D1_ID_SHA256,'MEMBER_D1');
   const db=verifyD1Attestation(e,memberId),edu=bs.find(b=>b.name==='EDUVERSE_DB');
   check((edu?.database_id??edu?.id)===db,'EDU_D1');
+  return {bs,cfg,rt};
+}
+// Inspection is deliberately separate from the deploy path. Its transport
+// permits only GETs to the three staging metadata endpoints below.
+export async function inspectUploaded(e,fetcher=fetch){
+  check(verifyReleaseAuthorization(e)==='inspect-upload','MODE');
+  check(/^cfat_/.test(e.CLOUDFLARE_API_TOKEN??'')&&/^[a-f0-9]{32}$/.test(e.CF_ACCOUNT_ID??''),'AUTH_CONFIG');
+  check(/^\/__edlqa_[a-f0-9]{32}$/.test(e.STAGING_QA_NAMESPACE??'')&&
+    e.STAGING_OWNER_EMAIL==='martin@installindonesia.org','STAGING_CONFIG');
+  verifyDiagnosticInputs();
+  const base='https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID;
+  const script='/workers/scripts/lhs-r6-staging',versions='/workers/workers/lhs-r6-staging/versions';
+  const get=async(path,phase)=>{
+    check(path===script+'/deployments'||path===versions||
+      (path.startsWith(versions+'/')&&path.endsWith('?include=modules')&&
+        uuid(path.slice(versions.length+1,-'?include=modules'.length))),'INSPECT_PATH');
+    return checkedCloudflareRequest(fetcher,base+path,{method:'GET',redirect:'error',
+      headers:{Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN}},phase);
+  };
+  const active=async()=>list(await get(script+'/deployments','active-read'))[0];
+  const latest=async()=>list(await get(versions,'latest-read'))[0];
+  const version=async id=>{check(uuid(id),'UPLOAD_ID');return get(versions+'/'+id+'?include=modules','version-read');};
+  assertDeploymentState(await active(),stableEntryPins.deployment,stableEntryPins.version);
+  const receipt=await latest();
+  // The observed prefix is only a locator. Full byte/config verification is
+  // mandatory before reporting the full ID as a verified candidate.
+  check(uuid(receipt?.id)&&receipt.id.startsWith('e7b18d8a')&&receipt.id!==stableEntryPins.version,'LATEST_DRIFT');
+  const current=await version(stableEntryPins.version),candidate=await version(receipt.id);
+  check(candidate?.id===receipt.id,'UPLOAD_ID');
+  const revision=extractStableRevision(candidate,e.STAGING_QA_NAMESPACE);
+  const bundle=buildStableEntryBundle(current,await version(pins.version),await version(previousDiagnostics.version),
+    await version(prior.version),await version(previous.version),e.STAGING_QA_NAMESPACE,revision);
+  verifyExactModules(candidate,bundle.modules);
+  const {bs,cfg,rt}=verifyStagingConfiguration(current,e);
+  check(ordered(bindingView(bindings(candidate)))===ordered(bindingView(bs))&&
+    ordered(config(candidate))===ordered(cfg)&&ordered(runtime(candidate))===ordered(rt),'UPLOAD_CONFIG');
+  assertDeploymentState(await active(),stableEntryPins.deployment,stableEntryPins.version);
+  assertLatestVersion(await latest(),receipt.id);
+  const digest=hash(ordered([...bundle.modules].map(([name,bytes])=>[name,hash(bytes)]).sort(([a],[b])=>a.localeCompare(b))));
+  return {stage:'inspect-pass',version:receipt.id,activeVersion:stableEntryPins.version,
+    activeDeployment:stableEntryPins.deployment,moduleDigest:digest,modules:bundle.modules.size};
+}
+export async function run(e,fetcher=fetch){
+  const mode=verifyReleaseAuthorization(e);
+  if(mode==='inspect-upload')return inspectUploaded(e,fetcher);
+  check(e.STABLE_ENTRY===undefined||['true','false'].includes(e.STABLE_ENTRY),'STABLE_MODE');
+  const stable=e.STABLE_ENTRY==='true',p=stable?stableEntryPins:pins;
+  check(/^cfat_/.test(e.CLOUDFLARE_API_TOKEN??'')&&/^[a-f0-9]{32}$/.test(e.CF_ACCOUNT_ID??''),'AUTH_CONFIG');
+  check(/^\/__edlqa_[a-f0-9]{32}$/.test(e.STAGING_QA_NAMESPACE??'')&&
+    e.STAGING_OWNER_EMAIL==='martin@installindonesia.org','STAGING_CONFIG');
+  verifyDiagnosticInputs();
+  const api=async(path,init={},phase='version-read')=>checkedCloudflareRequest(fetcher,
+    'https://api.cloudflare.com/client/v4/accounts/'+e.CF_ACCOUNT_ID+path,
+    {...init,redirect:'error',headers:{...init.headers,Authorization:'Bearer '+e.CLOUDFLARE_API_TOKEN}},phase);
+  const script='/workers/scripts/lhs-r6-staging',versions='/workers/workers/lhs-r6-staging/versions';
+  const active=async()=>list(await api(script+'/deployments',{},'active-read'))[0],latest=async()=>list(await api(versions,{},'latest-read'))[0];
+  const version=async (id,phase='version-read')=>api(versions+'/'+id+'?include=modules',{},phase);
+  const assertActive=assertDeploymentState;
+  assertActive(await active(),p.deployment,p.version);
+  assertLatestVersion(await latest(),p.latest);
+  const current=await version(p.version),diagnostic=await version(previousDiagnostics.version),baseline=await version(prior.version),original=await version(previous.version);
+  const bundle=stable
+    ?buildStableEntryBundle(current,await version(pins.version),diagnostic,baseline,original,e.STAGING_QA_NAMESPACE)
+    :buildBundle(current,diagnostic,baseline,original,e.STAGING_QA_NAMESPACE);
+  const {bs,cfg,rt}=verifyStagingConfiguration(current,e);
   const get=async p=>fetcher(origin+p,{redirect:'manual',cache:'no-store'});
   const controls=async()=>{const out={};for(const p of ['/','/health','/writing/writing.css','/icon.svg','/sw.js','/member-session-ui.js']){
     const r=await get(p);check(r.status===200,'CONTROL');out[p]=hash(Buffer.from(await r.arrayBuffer()));}return out;};
@@ -356,15 +442,16 @@ export async function run(e,fetcher=fetch){
   for(const [name,bytes] of bundle.modules)form.set(name,new Blob([bytes],{type:'application/javascript+module'}),name);
   assertActive(await active(),p.deployment,p.version);check((await latest())?.id===p.latest,'CONCURRENT_CHANGE');
   console.log(JSON.stringify({stage:'upload-intent',rollback:p.version}));
-  const upload=await api(script+'/versions?bindings_inherit=strict',{method:'POST',body:form});
+  const upload=await api(script+'/versions?bindings_inherit=strict',{method:'POST',body:form},'upload-post');
   const id=upload?.id;check(uuid(id)&&id!==p.version,'UPLOAD_ID');
-  const next=await version(id);
+  console.log(JSON.stringify({stage:'upload-accepted',version:id}));
+  const next=await readUploadedVersion(id,p.version,vid=>version(vid,'uploaded-version-read'));
   verifyExactModules(next,bundle.modules);
   check(ordered(bindingView(bindings(next)))===ordered(bindingView(bs))&&ordered(config(next))===ordered(cfg)&&
     ordered(runtime(next))===ordered(rt),'UPLOAD_CONFIG');
   assertActive(await active(),p.deployment,p.version);check((await latest())?.id===id,'CONCURRENT_CHANGE');
-  const deploy=async vid=>api(script+'/deployments',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({strategy:'percentage',versions:[{version_id:vid,percentage:100}]})});
+  const deploy=async (vid,phase='deploy-post')=>api(script+'/deployments',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({strategy:'percentage',versions:[{version_id:vid,percentage:100}]})},phase);
   console.log(JSON.stringify({stage:'deploy-intent',version:id,rollback:p.version}));
   const result=await deploy(id);
   try{
@@ -384,7 +471,7 @@ export async function run(e,fetcher=fetch){
     console.error(JSON.stringify({stage:'smoke-failed',reason:smokeFailureReason(error)}));
     const d=await active();
     if(d?.versions?.length===1&&d.versions[0].version_id===id&&d.versions[0].percentage===100){
-      const back=await deploy(p.version);assertActive(await active(),back?.id,p.version);
+      const back=await deploy(p.version,'rollback-post');assertActive(await active(),back?.id,p.version);
       console.log(JSON.stringify({stage:'rolled-back',version:p.version,deployment:back.id}));
     }
     throw Error('SMOKE_FAILED_RECONCILE');

@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Read-only preflight or separately authorized staging deployment
+        description: Read-only preflight or upload inspection, or separately authorized staging deployment
         type: choice
-        options: [preflight, deploy]
+        options: [preflight, inspect-upload, deploy]
         default: preflight
         required: true
       deploy_confirmation:

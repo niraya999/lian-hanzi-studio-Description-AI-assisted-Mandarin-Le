@@ -3,8 +3,79 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {pins,sessionProvenance,verifyDiagnosticInputs,verifyExactModules,run,smokeFailureReason,assertDeploymentState,assertLatestVersion,verifyReleaseAuthorization} from './lhs-oauth-diagnostics-staging.mjs';
+import {pins,sessionProvenance,verifyDiagnosticInputs,verifyExactModules,run,smokeFailureReason,assertDeploymentState,assertLatestVersion,verifyReleaseAuthorization,checkedCloudflareRequest,readUploadedVersion} from './lhs-oauth-diagnostics-staging.mjs';
 import {entrySourceOAuth} from './lhs-oauth-staging.mjs';
+import {extractStableRevision,inspectUploaded} from './lhs-oauth-diagnostics-staging.mjs';
+
+test('inspection extracts only the exact reviewed stable transform revision',()=>{
+  const ns='/__edlqa_'+'a'.repeat(32),rev='11111111-1111-1111-1111-111111111111';
+  const source=stableEntrySource('  const r=await base.fetch(req,env,ctx), p=new URL(req.url).pathname;',ns,rev);
+  const wrap=s=>({modules:[{name:'oauth-entry.js',content_base64:Buffer.from(s).toString('base64')}]});
+  assert.equal(extractStableRevision(wrap(source),ns),rev);
+  assert.throws(()=>extractStableRevision(wrap(source),'/__edlqa_'+'b'.repeat(32)),/STABLE_REVISION/);
+  assert.throws(()=>extractStableRevision(wrap(source+source),ns),/STABLE_REVISION/);
+  assert.throws(()=>extractStableRevision({modules:[]},ns),/STABLE_REVISION/);
+});
+
+test('upload inspection is main-only, protected, opt-in and GET-only on drift',async()=>{
+  const repo='niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le',sha='a'.repeat(40);
+  const env={RELEASE_MODE:'inspect-upload',STABLE_ENTRY:'true',STAGING_DEPLOY_ENABLED:'false',
+    STAGING_OAUTH_DEPLOY_ENABLED:'false',GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'workflow_dispatch',
+    GITHUB_REPOSITORY:repo,GITHUB_REF:'refs/heads/main',GITHUB_WORKFLOW_REF:repo+'/.github/workflows/lhs-oauth-diagnostics-staging.yml@refs/heads/main',
+    GITHUB_RUN_ID:'123',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:sha,GITHUB_WORKFLOW_SHA:sha,
+    CLOUDFLARE_API_TOKEN:'cfat_synthetic',CF_ACCOUNT_ID:'a'.repeat(32),
+    STAGING_QA_NAMESPACE:'/__edlqa_'+'b'.repeat(32),STAGING_OWNER_EMAIL:'martin@installindonesia.org'};
+  assert.equal(verifyReleaseAuthorization(env),'inspect-upload');
+  for(const patch of [{STABLE_ENTRY:'false'},{GITHUB_REF:'refs/heads/other'},{GITHUB_EVENT_NAME:'pull_request'},
+    {GITHUB_RUN_ATTEMPT:'2'},{STAGING_DEPLOY_ENABLED:'true'},{STAGING_OAUTH_RUN_CONFIRMATION:'wrong'}]){
+    let calls=0;await assert.rejects(inspectUploaded({...env,...patch},async()=>{calls++;}),/STABLE_MODE|RUN_CONTEXT|DEPLOY_FLAG|RUN_CONFIRMATION/);
+    assert.equal(calls,0);
+  }
+  const calls=[];
+  await assert.rejects(inspectUploaded(env,async(url,init)=>{
+    calls.push({url,method:init.method,redirect:init.redirect});
+    return Response.json({success:true,result:url.endsWith('/deployments')?[{id:stableEntryPins.deployment,
+      versions:[{version_id:stableEntryPins.version,percentage:100}]}]:[{id:'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'}]});
+  }),/LATEST_DRIFT/);
+  assert.equal(calls.length,2);assert.ok(calls.every(c=>c.method==='GET'&&c.redirect==='error'&&
+    c.url.startsWith('https://api.cloudflare.com/client/v4/accounts/')&&c.url.includes('/lhs-r6-staging/')));
+  const workflow=readFileSync(new URL('../.github/workflows/lhs-oauth-diagnostics-staging.yml',import.meta.url),'utf8');
+  assert.match(workflow,/options: \[preflight, inspect-upload, deploy\]/);
+  assert.match(workflow,/default: preflight/);assert.match(workflow,/environment: lhs-staging/);
+});
+
+test('only the exact uploaded version GET is retried on 404, with bounded delays',async()=>{
+  const id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',delays=[],reads=[];
+  const read=async v=>{reads.push(v);if(reads.length<3)throw Error('API_404');return {id:v};};
+  assert.deepEqual(await readUploadedVersion(id,pins.version,read,{sleep:async ms=>delays.push(ms)}),{id});
+  assert.deepEqual(reads,[id,id,id]);assert.deepEqual(delays,[1000,2000]);
+  let calls=0;const waits=[];
+  await assert.rejects(readUploadedVersion(id,pins.version,async()=>{calls++;throw Error('API_404');},
+    {sleep:async ms=>waits.push(ms)}),/API_404/);
+  assert.equal(calls,4);assert.deepEqual(waits,[1000,2000,4000]);
+  for(const failure of ['API_401','API_NETWORK']){
+    calls=0;await assert.rejects(readUploadedVersion(id,pins.version,async()=>{calls++;throw Error(failure);},
+      {sleep:async()=>assert.fail('unexpected retry')}),new RegExp(failure));assert.equal(calls,1);
+  }
+  await assert.rejects(readUploadedVersion(id,pins.version,async()=>({id:pins.version}),
+    {sleep:async()=>assert.fail('unexpected retry')}),/UPLOAD_ID/);
+  for(const bad of ['latest','invalid',pins.version])
+    await assert.rejects(readUploadedVersion(bad,pins.version,async()=>assert.fail('unexpected read')),/UPLOAD_ID/);
+});
+
+test('upload and version-read failures identify only the fixed phase and status',async()=>{
+  for(const phase of ['upload-post','uploaded-version-read','active-read','latest-read','deploy-post','rollback-post']){
+    const events=[];
+    await assert.rejects(checkedCloudflareRequest(async()=>Response.json({success:false,errors:[{message:'private provider detail'}]},{status:404}),
+      'https://example.test/private',{},phase,e=>events.push(e)),/API_404/);
+    assert.deepEqual(events,[{stage:'api-failed',phase,status:404}]);
+  }
+  const events=[];
+  await assert.rejects(checkedCloudflareRequest(async()=>{throw Error('private network detail');},'unused',{},'upload-post',e=>events.push(e)),/API_NETWORK/);
+  assert.deepEqual(events,[{stage:'api-failed',phase:'upload-post',status:null}]);
+  await assert.rejects(checkedCloudflareRequest(async()=>{throw Error('must not run');},'unused',{},'untrusted-phase'),/API_PHASE/);
+  assert.deepEqual(await checkedCloudflareRequest(async()=>Response.json({success:true,result:{id:'fixture'}}),'unused',{},'upload-post'),{id:'fixture'});
+});
 
 test('rollback pins distinguish active deployment from latest uploaded version',()=>{
   assert.equal(pins.version,'010eaed3-6d4a-4ffd-a28c-91534cc44fd0');
