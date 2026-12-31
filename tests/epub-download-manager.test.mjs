@@ -197,3 +197,30 @@ test('missing download capability denies access; unversioned ready data is never
   const second=manager.request(spec);await until(()=>state.media.length===2);
   push(1,0,64,true);await second;manager.clear();
 });
+
+
+test('service worker claims never reload the live document', async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const {runInNewContext}=await import('node:vm');
+  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  const start=html.indexOf("if('serviceWorker'in navigator)");
+  const end=html.indexOf('</script>',start);
+  assert.ok(start>=0&&end>start,'service worker registration contract');
+  const registration=html.slice(start,end);
+  const worker=new EventTarget();
+  let registrations=0,updates=0,reloads=0;
+  worker.register=(url,options)=>{
+    assert.equal(url,'./sw.js');
+    assert.equal(options.updateViaCache,'none');
+    registrations++;
+    return Promise.resolve({update:()=>{updates++;return Promise.resolve();}});
+  };
+  runInNewContext(registration,{navigator:{serviceWorker:worker},location:{reload:()=>reloads++}});
+  await new Promise(resolve=>setImmediate(resolve));
+  worker.dispatchEvent(new Event('controllerchange'));
+  worker.dispatchEvent(new Event('controllerchange'));
+  assert.equal(registrations,1);
+  assert.equal(updates,1);
+  assert.equal(reloads,0,'a claim must preserve in-memory downloads and playback');
+  assert.doesNotThrow(()=>runInNewContext(registration,{navigator:{}}));
+});
