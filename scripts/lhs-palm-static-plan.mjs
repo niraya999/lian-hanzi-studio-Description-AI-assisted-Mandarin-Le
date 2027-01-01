@@ -8,7 +8,8 @@ export const palmPin='4a558a140f109b15e9f591a40de33fffbc0ffe36';
 export const baselinePin=Object.freeze({
   version:'21309f60-7bba-4b13-96c5-72889fa73cbd',
   deployment:'7d873605-dae8-41fc-ac68-64fef7d87038',
-  root:'f6d1d9f286085fcfe72435e071b056e15f7ccfa166c393ad939b7e7c5b7ae995'
+  root:'a976bc387b3b387ff20f31d1ea5e09ce3fa85ba0811d785dd5080b92a5177cdc',
+  servedRoot:'f6d1d9f286085fcfe72435e071b056e15f7ccfa166c393ad939b7e7c5b7ae995'
 });
 export const palmFiles=[
   'index.html','atlas.css','atlas.js','lines.js','launch.js',
@@ -69,7 +70,9 @@ export function makePlan(manifestBytes,files,headers,manifestHash,candidate,pin=
   const output=new Map(files);
   const root=files.get('/index.html').toString('utf8'),old='palm-atlas/launch.js?v=1';
   check(Buffer.from(root).equals(files.get('/index.html'))&&root.includes('id="openPalmAtlas"')&&root.split(old).length===2&&!root.includes('palm-atlas/launch.js?v=2'),'ROOT_CONTRACT');
-  output.set('/index.html',Buffer.from(root.replace(old,'palm-atlas/launch.js?v=2')));
+  check(files.has('/palm-atlas/launch.js'),'BASELINE_LAUNCH');
+  // The staging Worker pins the original HTML bytes. Keep them unchanged.
+  const previousLaunchSha256=sha(files.get('/palm-atlas/launch.js'));
   for(const p of palmFiles){
     const key='/palm-atlas/'+p,b=candidate.get(key);
     check(Buffer.isBuffer(b)&&b.length>0&&b.length<=25*1024*1024,'CANDIDATE_FILES');
@@ -77,7 +80,7 @@ export function makePlan(manifestBytes,files,headers,manifestHash,candidate,pin=
   }
   const h=headers.toString('utf8');
   check(!/palm-atlas|access-control-allow-origin/i.test(h),'HEADERS_CONFLICT');
-  const nextHeaders=Buffer.from(h.replace(/\s*$/,'')+'\n\n/palm-atlas/vendor/*\n  Access-Control-Allow-Origin: *\n');
+  const nextHeaders=Buffer.from(h.replace(/\s*$/,'')+'\n\n/palm-atlas/vendor/*\n  Access-Control-Allow-Origin: *\n\n/palm-atlas/launch.js\n  Cache-Control: no-store\n');
   const manifest={},byHash=new Map(),uploadIndex={};
   for(const [p,b] of [...output].sort(([a],[b])=>a.localeCompare(b))){
     safePath(p);
@@ -87,7 +90,7 @@ export function makePlan(manifestBytes,files,headers,manifestHash,candidate,pin=
     check(!byHash.has(hash)||sha(byHash.get(hash))===digest,'HASH_COLLISION');
     manifest[p]={hash,size:b.length};byHash.set(hash,b);uploadIndex[hash]={path:p,contentType:mime(p)};
   }
-  const receipt={schema:1,candidate:palmPin,baselineVersion:pin.version,baselineDeployment:pin.deployment,
+  const receipt={schema:1,candidate:palmPin,baselineVersion:pin.version,baselineDeployment:pin.deployment,previousLaunchSha256,
     headersSha256:sha(nextHeaders),redirectsSha256:redirects?sha(redirects):null,
     files:Object.fromEntries([...output].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([p,b])=>[p,{sha256:sha(b),size:b.length,contentType:mime(p)}]))};
   return {files:output,headers:nextHeaders,redirects,manifest,byHash,uploadIndex,receipt,sourceManifestSha256:manifestHash};

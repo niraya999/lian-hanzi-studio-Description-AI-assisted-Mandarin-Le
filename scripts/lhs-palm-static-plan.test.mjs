@@ -6,6 +6,7 @@ function fixture(){
   const files=new Map(Object.entries({
     '/index.html':'<button id="openPalmAtlas"></button><script src="./palm-atlas/launch.js?v=1"></script>',
     '/sw.js':'public service worker',
+    '/palm-atlas/launch.js':'old launcher',
     '/member-session-ui.js':'member UI',
     '/living-book-engine/index.html':'reader',
     '/living-book-engine/epub-reader.mjs':'reader engine',
@@ -22,9 +23,10 @@ function fixture(){
 function plan(f){return makePlan(f.manifest,f.files,f.headers,f.hash,f.candidate,f.pin);}
 test('complete manifest preserves unrelated files, reader and SW; only reviewed paths change',()=>{
   const f=fixture(),p=plan(f);
-  assert.equal(p.files.size,f.files.size+palmFiles.length);
-  for(const [k,v] of f.files)if(k!=='/index.html')assert.deepEqual(p.files.get(k),v);
-  assert.match(p.files.get('/index.html').toString(),/launch\.js\?v=2/);
+  assert.equal(p.files.size,f.files.size+palmFiles.length-1);
+  for(const [k,v] of f.files)if(k!=='/palm-atlas/launch.js')assert.deepEqual(p.files.get(k),v);
+  assert.match(p.files.get('/index.html').toString(),/launch\.js\?v=1/);
+  assert.equal(p.receipt.previousLaunchSha256,sha(f.files.get('/palm-atlas/launch.js')));
   assert.match(p.headers.toString(),/\/palm-atlas\/vendor\/\*\n  Access-Control-Allow-Origin: \*/);
   assert.ok(p.headers.toString().startsWith(f.headers.toString().trimEnd()));
   assert.equal(Object.keys(p.manifest).length,p.files.size);

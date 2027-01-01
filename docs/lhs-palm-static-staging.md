@@ -30,8 +30,8 @@ node scripts/lhs-palm-static-plan.mjs <baseline-directory> <pinned-manifest-sha2
 ```
 
 The output contains the complete site, full SHA-256 receipt, Cloudflare upload
-manifest and MIME index. Only the Palm assets, the exact launcher version in
-the existing root, and the Palm vendor CORS rule change. No network calls are
+manifest and MIME index. Only the Palm assets and scoped Palm CORS/cache rules change. The root HTML
+stays byte-for-byte unchanged because the staging Worker verifies its hash. No network calls are
 made by this command.
 
 ## Protected publication
@@ -51,6 +51,8 @@ Rollback is limited to the pinned previous version when this run's exact
 deployment is still active. Ambiguous POSTs require reconciliation and are
 never retried.
 
+Use the ordinary staging root’s Member Home for this static-only test. The
+protected QA shell has its own isolated asset namespace and is not modified.
 The GitHub CI here uses synthetic baselines and a mocked transport, plus the
 real pinned Palm files. It does not establish cloud deployment, actual member
 access or Android acceptance. The current blocker is the unavailable original

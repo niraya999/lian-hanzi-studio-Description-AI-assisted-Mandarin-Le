@@ -124,7 +124,7 @@ async function publishStagingInternal(e,plan,fetcher){
   const get=path=>fetcher(origin+path,{redirect:'manual',cache:'no-store'});
   const root=await get('/');check(root.status===200,'ROOT_STATUS');
   const rootBytes=Buffer.from(await root.arrayBuffer());verifyStableRoot(rootBytes);
-  check(sha(rootBytes)===baselinePin.root,'ROOT_PIN');
+  check(sha(rootBytes)===baselinePin.servedRoot,'ROOT_PIN');
   const reader=execFileSync('git',['show',prior.base+':living-book-engine/epub-reader.mjs']);
   const paths=assetEntries(modules.get('stage-s1-entry.js'),sha(reader)).map(x=>x.path);
   check(paths.length===51&&new Set(paths).size===51,'QA_PATHS');
@@ -163,13 +163,15 @@ async function publishStagingInternal(e,plan,fetcher){
     // A stale response is tolerated only if it is the exact pinned old root.
     let ready=false;
     for(let i=0;i<20;i++){
-      const r=await get('/'),h=sha(Buffer.from(await r.arrayBuffer()));
+      const r=await get('/palm-atlas/launch.js?v=1'),h=sha(Buffer.from(await r.arrayBuffer()));
       check(r.status===200,'ROOT_STATUS');
-      if(h===plan.receipt.files['/index.html'].sha256){ready=true;break;}
-      check(h===baselinePin.root,'ROOT_DRIFT');
+      if(h===plan.receipt.files['/palm-atlas/launch.js'].sha256){ready=true;break;}
+      check(h===plan.receipt.previousLaunchSha256,'LAUNCH_DRIFT');
       if(i<19)await new Promise(resolve=>setTimeout(resolve,1500));
     }
-    check(ready,'READINESS_TIMEOUT');await deny();check(await controls()===before,'CONTROL_CHANGED');
+    check(ready,'READINESS_TIMEOUT');
+    const root=await get('/');check(root.status===200&&sha(Buffer.from(await root.arrayBuffer()))===baselinePin.servedRoot,'ROOT_CHANGED');
+    await deny();check(await controls()===before,'CONTROL_CHANGED');
     for(const [p,r] of Object.entries(plan.receipt.files).filter(([p])=>p.startsWith('/palm-atlas/'))){
       const response=await get(p==='/palm-atlas/index.html'?'/palm-atlas/':p);
       check(response.status===200&&sha(Buffer.from(await response.arrayBuffer()))===r.sha256,'PALM_ASSET');
