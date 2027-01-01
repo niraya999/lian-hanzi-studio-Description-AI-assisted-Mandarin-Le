@@ -20,3 +20,4 @@ for(const file of files){
   await mkdir(path.dirname(dest),{recursive:true});
   await copyFile(path.join(source,file),dest);
 }
+await copyFile(path.join(root,'_headers'),path.join(output,'_headers'));

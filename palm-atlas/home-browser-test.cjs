@@ -22,7 +22,8 @@ const server=http.createServer((req,res)=>{
   if(!file.startsWith(base+path.sep)){res.writeHead(403).end();return;}
   fs.readFile(file,(err,bytes)=>{
     if(err){res.writeHead(404).end();return;}
-    res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');res.end(bytes);
+    if(p.startsWith('/palm-atlas/vendor/'))res.setHeader('Access-Control-Allow-Origin','*');
+    res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');res.end(bytes);
   });
 });
 (async()=>{

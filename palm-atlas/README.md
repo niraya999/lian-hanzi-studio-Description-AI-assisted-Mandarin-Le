@@ -10,7 +10,7 @@ or medical meaning.
 Photos are decoded in the sandbox's memory. There is no upload, persistent
 storage, analytics, external model request, or photo passed to the parent.
 Closing the editor clears the canvas. The model and WASM are served as static
-same-site assets; the sandbox needs CORS on those assets. See vendor/README.md
+same-site assets; the sandbox needs CORS on those assets. The root _headers file enables CORS only for public Palm Atlas vendor files on Cloudflare static assets. Worker-generated responses must preserve those headers. See vendor/README.md
 for sources, licensing and integrity. A failed model load offers a retry and
 does not enable photo processing.
 
