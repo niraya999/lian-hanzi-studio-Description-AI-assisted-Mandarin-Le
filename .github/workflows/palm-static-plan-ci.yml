@@ -1,0 +1,22 @@
+name: Palm static staging plan checks
+on:
+  pull_request:
+    paths:
+      - 'scripts/lhs-palm-static-*'
+      - '.github/workflows/palm-static-plan-ci.yml'
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Fetch reviewed Palm candidate as data
+        run: git fetch --no-tags https://github.com/niraya999/lian-hanzi-studio-Description-AI-assisted-Mandarin-Le.git 4a558a140f109b15e9f591a40de33fffbc0ffe36
+      - name: Verify plan without credentials or deployment
+        run: node --test scripts/lhs-palm-static-plan.test.mjs scripts/lhs-palm-static-publish.test.mjs
