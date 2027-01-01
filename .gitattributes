@@ -1,0 +1,4 @@
+palm-atlas/vendor/vision.js -text
+palm-atlas/vendor/wasm/* -text
+palm-atlas/vendor/*.task -text
+palm-atlas/vendor/LICENSE.txt -text

@@ -1,0 +1,28 @@
+name: Palm Atlas checks
+on:
+  pull_request:
+    paths:
+      - 'palm-atlas/**'
+      - 'index.html'
+      - '_headers'
+      - 'scripts/copy-palm-atlas.mjs'
+      - '.github/workflows/build-preview.yml'
+      - '.github/workflows/deploy-pages.yml'
+      - '.github/workflows/palm-atlas-ci.yml'
+permissions:
+  contents: read
+jobs:
+  palm-atlas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Syntax and local integrity / tracing tests
+        run: |
+          node --check palm-atlas/atlas.js
+          node --check palm-atlas/lines.js
+          node --check palm-atlas/launch.js
+          node --test palm-atlas/*.test.cjs
+          git diff --check

@@ -106,6 +106,7 @@ jobs:
           export SOURCE_SHA="$(git rev-parse HEAD)"
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
           mkdir -p dist
+          node scripts/copy-palm-atlas.mjs dist
           cp index.html member-session-ui.js mandarin-voice.js word-of-the-day.js verified-words.js sw.js manifest.webmanifest icon.svg landscape.svg audio-recording-ui.js audio-recording-engine.mjs audio-capture.worklet.js mp3-encoder.worker.js dist/
           cp tv-member-entry.js dist/
           cp -R tv-member dist/

@@ -1,0 +1,3 @@
+# Public Palm Atlas model and runtime only. The editor runs in an opaque sandbox.
+/palm-atlas/vendor/*
+  Access-Control-Allow-Origin: *
