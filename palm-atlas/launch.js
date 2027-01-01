@@ -24,7 +24,7 @@ card.addEventListener('click',()=>{
   const frame=document.createElement('iframe');frame.title='Palm Atlas photo editor';
   frame.setAttribute('sandbox','allow-scripts');
   frame.setAttribute('referrerpolicy','no-referrer');
-  frame.src='./palm-atlas/index.html?v=1';
+  frame.src='./palm-atlas/index.html?v=2';
   Object.assign(frame.style,{display:'block',width:'100%',height:'calc(100% - 48px)',border:'0'});
   dialog.append(header,frame);dialog.addEventListener('close',close);document.body.append(dialog);
   if(typeof dialog.showModal==='function')dialog.showModal();

@@ -4,23 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src blob: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Palm Atlas</title>
   <link rel="stylesheet" href="./atlas.css?v=1">
-  <script src="./lines.js?v=2" defer></script>
-  <script src="./atlas.js?v=1" defer></script>
+  <script src="./vendor/vision.js?v=1" defer></script>
+  <script src="./lines.js?v=3" defer></script>
+  <script src="./atlas.js?v=3" defer></script>
 </head>
 <body>
 <main>
   <div class="intro"><span>掌紋圖譜</span><h1>Palm Atlas</h1><p>Frame an upright palm, fingers up and wrist visible. Use even light.</p></div>
   <div class="controls">
-    <label class="field">Hand <select id="hand"><option value="right">Right palm</option><option value="left">Left palm</option></select></label>
-    <button type="button" id="take" class="action primary" aria-label="Take palm photo" title="Take palm photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
-    <button type="button" id="pick" class="action" aria-label="Choose palm photo" title="Choose palm photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM4 17l5-5 3 3 3-5 5 7"/><circle cx="8" cy="9" r="1"/></svg></button>
+    <span class="field">Automatic hand alignment</span>
+    <button type="button" id="take" disabled class="action primary" aria-label="Take palm photo" title="Take palm photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+    <button type="button" id="pick" disabled class="action" aria-label="Choose palm photo" title="Choose palm photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM4 17l5-5 3 3 3-5 5 7"/><circle cx="8" cy="9" r="1"/></svg></button>
     <input id="camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
     <input id="gallery" type="file" accept="image/jpeg,image/png,image/webp" hidden>
     <button type="button" id="discard" class="action" aria-label="Remove photo" title="Remove photo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 14h10l1-14m-8 4v6m4-6v6"/></svg></button>
   </div>
+  <button type="button" id="retryModel" hidden>Retry hand alignment</button>
   <div class="layout">
     <div class="workspace">
       <div id="empty" class="empty">
@@ -28,7 +30,7 @@
         <p>Take a photo or choose one</p>
       </div>
       <div id="photo" hidden><div id="stage" class="stage"><canvas id="image" aria-label="Local palm photo"></canvas><svg id="markers" role="group" aria-label="Palm line editor"></svg></div></div>
-      <p id="status" class="status" role="status" aria-live="polite">Nothing is uploaded or saved.</p>
+      <p id="status" class="status" role="status" aria-live="polite">Loading local hand alignment… No photo is uploaded or saved.</p>
     </div>
     <section class="reading" aria-labelledby="linesTitle"><h2 id="linesTitle">Palm lines</h2>
       <div class="lines" role="group" aria-label="Choose a line">

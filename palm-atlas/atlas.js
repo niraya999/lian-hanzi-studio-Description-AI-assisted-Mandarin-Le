@@ -8,13 +8,13 @@ if(window.parent===window){
 const descriptions={
   heart:['Heart line','The upper crease beneath the fingers.','In palmistry, this line is traditionally associated with emotions and relationships.','#ff9896'],
   head:['Head line','A crease crossing near the middle of the palm.','In palmistry, this line is traditionally associated with thinking and decision-making.','#83dfbd'],
-  life:['Life line','The curve that wraps around the base of the thumb.','In palmistry, this line is traditionally associated with vitality. Its length does not indicate how long you will live.','#f3c670']
+  life:['Life line','The curve that wraps around the base of the thumb.','In traditional palmistry, this name describes the crease around the thumb. Its length has no established predictive meaning.','#f3c670']
 };
 const canvas=get('image'), svg=get('markers'), fields=[get('camera'),get('gallery')];
 const clamp=(n)=>Math.max(0,Math.min(1,n));
 const info=(s)=>get('status').textContent=s;
 const newLines=()=>({heart:[],head:[],life:[]});
-let lines=newLines(), sources={}, current='heart', drawing=false, drag=null, generation=0, ready=false;
+let lines=newLines(), sources={}, current='heart', drawing=false, drag=null, generation=0, ready=false, detector=null, initializing=false, analysisStatus='';
 function make(tag,attrs){
   const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
   for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);
@@ -43,7 +43,7 @@ function select(key){
   const [name,place,tradition]=descriptions[current];
   get('lineTitle').textContent=name;get('location').textContent=place;get('meaning').textContent=tradition;
   paint();
-  if(ready)info(sources[current]==='suggested'?'Contrast suggestion. Review and drag points to correct it.':sources[current]==='manual'?'Manually marked. Drag points to refine the line.':'No reliable suggestion for this line. Trace it manually or retake the photo.');
+  if(ready)info(sources[current]==='suggested'?'Photo-contrast suggestion. Review and drag points to correct it.':sources[current]==='manual'?'Manually marked. Drag points to refine the line.':analysisStatus.startsWith('Review')?'No reliable suggestion for this line. Retake the photo in even light.':analysisStatus||'No reliable suggestion for this line. Retake the photo in even light.');
 }
 function clear(){
   generation++;ready=false;drag=null;mode(false);lines=newLines();sources={};
@@ -51,11 +51,38 @@ function clear(){
   get('edit').hidden=true;get('discard').disabled=true;get('undo').disabled=true;
   fields.forEach(f=>f.value='');info('Nothing is uploaded or saved.');
 }
-function analyze(){
-  if(!ready)return;
-  mode(false);
-  const found=window.PalmAtlasLines.suggestPalmLines(canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height),get('hand').value);
-  // A new scan never overwrites a line corrected or drawn by the learner.
+async function initialize(){
+  if(initializing||detector)return;
+  initializing=true;get('retryModel').hidden=true;info('Loading local hand alignment… No photo is uploaded or saved.');
+  try{
+    const vision=window.PalmVision;
+    const files={wasmLoaderPath:new URL('./vendor/wasm/vision_wasm_nosimd_internal.js',document.baseURI).href,
+      wasmBinaryPath:new URL('./vendor/wasm/vision_wasm_nosimd_internal.wasm',document.baseURI).href};
+    detector=await vision.HandLandmarker.createFromOptions(files,{
+      baseOptions:{modelAssetPath:new URL('./vendor/hand_landmarker.task',document.baseURI).href,delegate:'CPU'},
+      runningMode:'IMAGE',numHands:1,minHandDetectionConfidence:.65,minHandPresenceConfidence:.65
+    });
+    get('take').disabled=false;get('pick').disabled=false;info('Ready. Frame one open palm with fingers and wrist visible. Nothing is uploaded or saved.');
+  }catch{
+    detector=null;info('Local hand alignment could not start. Retry or use a supported browser.');
+    get('retryModel').hidden=false;
+  }finally{initializing=false;}
+}
+async function analyze(){
+  if(!ready||!detector)return;
+  const attempt=generation;mode(false);info('Aligning the hand and checking photo creases locally…');
+  await new Promise(resolve=>setTimeout(resolve,30));
+  if(attempt!==generation||!ready)return;
+  let found=newLines();analysisStatus='';
+  try{
+    const result=detector.detect(canvas), points=result.landmarks?.[0], confidence=result.handedness?.[0]?.[0]?.score;
+    const frame=confidence>=.65&&window.PalmAtlasLines.palmFrame(points,canvas.width,canvas.height);
+    if(!frame)analysisStatus='No reliable open hand detected. Show one palm, fingers and wrist in even light.';
+    else{
+      found=window.PalmAtlasLines.suggestPalmLines(canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height),points);
+      analysisStatus=Object.values(found).some(p=>p.length)?'Review the suggested photo creases. Unclear lines are left blank.':'Hand aligned, but no reliable creases found. Try more even light or retake.';
+    }
+  }catch{analysisStatus='Local analysis failed. Try another photo or retry suggestions.';}
   for(const key of Object.keys(lines))if(sources[key]!=='manual'){
     lines[key]=found[key];sources[key]=found[key].length?'suggested':undefined;
   }
@@ -76,7 +103,7 @@ function load(file){
     if(Math.min(w,h)<80||w*h>40000000){
       info('This photo is too small or too large. Take a new photo.');return;
     }
-    const s=Math.min(1,520/w,480/h);
+    const s=Math.min(1,960/w,960/h);
     canvas.width=Math.round(w*s);canvas.height=Math.round(h*s);
     get('stage').style.setProperty('--stage-width',canvas.width+'px');
     const cx=canvas.getContext('2d',{willReadFrequently:true});
@@ -95,7 +122,7 @@ document.querySelectorAll('[data-line]').forEach(b=>b.addEventListener('click',(
 get('take').addEventListener('click',()=>get('camera').click());
 get('pick').addEventListener('click',()=>get('gallery').click());
 fields.forEach(f=>f.addEventListener('change',()=>load(f.files[0])));
-get('hand').addEventListener('change',analyze);
+get('retryModel').addEventListener('click',initialize);
 get('suggest').addEventListener('click',analyze);
 get('discard').addEventListener('click',clear);
 get('manual').addEventListener('click',()=>{
@@ -126,5 +153,6 @@ svg.addEventListener('keydown',event=>{
   event.preventDefault();const [dx,dy]=keys[event.key], [x,y]=lines[current][+i];
   lines[current][+i]=[clamp(x+dx),clamp(y+dy)];sources[current]='manual';paint();svg.querySelector('[data-point="'+i+'"]').focus();
 });
-window.addEventListener('pagehide',clear);
+window.addEventListener('pagehide',()=>{clear();detector?.close();detector=null;});
+initialize();
 })();

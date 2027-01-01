@@ -1,100 +1,95 @@
 (() => {
 'use strict';
-// Local, conservative contrast tracing. Align a shared palm frame before accepting lines.
-// These are search corridors, never marks shown as detected without image evidence.
-const guides = Object.freeze({
-  heart:[[.82,.41],[.74,.42],[.65,.43],[.56,.43],[.48,.41],[.41,.38],[.35,.35]],
-  head:[[.27,.47],[.36,.48],[.45,.49],[.54,.51],[.63,.54],[.71,.57],[.77,.59]],
-  life:[[.34,.43],[.33,.49],[.28,.55],[.27,.61],[.30,.67],[.35,.73],[.42,.77]]
+// Palm coordinates: index knuckle at x=.25, little knuckle at x=.75,
+// knuckle row at y=.40, wrist at y=.80. The frame follows the detected hand.
+const guides=Object.freeze({
+  heart:[[.75,.44],[.68,.45],[.59,.45],[.50,.44],[.41,.43],[.33,.42],[.27,.43]],
+  head:[[.28,.49],[.37,.51],[.47,.53],[.57,.55],[.67,.58],[.76,.61]],
+  life:[[.30,.46],[.35,.51],[.40,.56],[.44,.62],[.46,.68],[.48,.74],[.50,.79]]
 });
-const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
-const guideFor=(key,hand)=>guides[key].map(([x,y])=>[hand==='left'?1-x:x,y]);
-
-function suggestPalmLines(image, hand='right') {
-  const {width:w,height:h,data}=image;
-  const out=Object.fromEntries(Object.keys(guides).map(key=>[key,[]]));
-  if(w<80||h<80||!data||data.length!==w*h*4)return out;
+const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function palmFrame(landmarks,w,h){
+  if(!Array.isArray(landmarks)||landmarks.length!==21||w<80||h<80)return null;
+  if(landmarks.some(p=>!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)||!Number.isFinite(p.z)))return null;
+  const p=landmarks.map(v=>({x:v.x*w,y:v.y*h}));
+  if([0,2,5,9,13,17].some(i=>p[i].x<0||p[i].x>w||p[i].y<0||p[i].y>h))return null;
+  const index=p[5],pinky=p[17],wrist=p[0],center={x:(index.x+pinky.x)/2,y:(index.y+pinky.y)/2};
+  const u={x:pinky.x-index.x,y:pinky.y-index.y},v={x:wrist.x-center.x,y:wrist.y-center.y};
+  const width=Math.hypot(u.x,u.y),length=Math.hypot(v.x,v.y),det=u.x*v.y-u.y*v.x;
+  if(width<40||length/width<.48||length/width>2.2||Math.abs(det)/(width*length)<.65)return null;
+  // Require an open hand. Finger tips should extend beyond their proximal joints.
+  let extended=0;
+  for(const [m,pip,tip] of [[5,6,8],[9,10,12],[13,14,16],[17,18,20]])
+    if(distance(p[tip],wrist)>distance(p[pip],wrist)*1.08&&distance(p[tip],p[m])>width*.28)extended++;
+  if(extended<3)return null;
+  const project=([x,y])=>({x:center.x+((x-.5)/.5)*u.x+((y-.4)/.4)*v.x,
+    y:center.y+((x-.5)/.5)*u.y+((y-.4)/.4)*v.y});
+  return {project,width};
+}
+function suggestPalmLines(image,landmarks){
+  const empty=()=>({heart:[],head:[],life:[]});
+  const {width:w,height:h,data}=image||{};
+  if(!Number.isInteger(w)||!Number.isInteger(h)||!data||data.length!==w*h*4)return empty();
+  const frame=palmFrame(landmarks,w,h);
+  if(!frame)return empty();
   const gray=new Float32Array(w*h);
   for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=.2126*data[j]+.7152*data[j+1]+.0722*data[j+2];
-  const at=(x,y)=>gray[clamp(Math.round(y),0,h-1)*w+clamp(Math.round(x),0,w-1)];
-  const s=Math.min(w,h), half=clamp(Math.round(s*.045),5,22), delta=clamp(Math.round(s*.009),2,5);
-  const states=Array.from({length:half*2+1},(_,i)=>i-half);
-  const trace=(key,side,frame)=>{
-    const [sx,sy,dx,dy]=frame;
-    const guide=guideFor(key,side).map(([x,y])=>[((x-.5)*sx+.5+dx)*w,((y-.53)*sy+.53+dy)*h]);
-    if(guide.some(([x,y])=>x<delta+half||y<delta+half||x>w-delta-half||y>h-delta-half))return null;
-    const centers=guide.flatMap(([x,y],i)=>{
-      if(i===guide.length-1)return [[x,y]];
-      const [a,b]=guide[i+1];return [[x,y],[(x+a)/2,(y+b)/2]];
-    });
-    const bands=centers.map(([x,y],i)=>{
-      const [a,b]=centers[Math.max(0,i-1)], [c,d]=centers[Math.min(centers.length-1,i+1)];
-      const theta=Math.atan2(d-b,c-a), nx=-Math.sin(theta), ny=Math.cos(theta), tx=Math.cos(theta), ty=Math.sin(theta);
-      return states.map(offset=>{
-        const px=x+nx*offset,py=y+ny*offset;
-        let score=0;
-        for(const t of [-2,0,2]){
-          const u=px+t*tx,v=py+t*ty;
-          score+=Math.min(at(u+nx*delta,v+ny*delta),at(u-nx*delta,v-ny*delta))-at(u,v);
+  function sample(x,y){
+    if(x<1||y<1||x>=w-1||y>=h-1)return NaN;
+    const a=Math.floor(x),b=Math.floor(y),dx=x-a,dy=y-b,i=b*w+a;
+    return (gray[i]*(1-dx)+gray[i+1]*dx)*(1-dy)+(gray[i+w]*(1-dx)+gray[i+w+1]*dx)*dy;
+  }
+  const deltas=[.009,.018,.032].map(x=>clamp(frame.width*x,1.5,12)),range=frame.width*.10,steps=25;
+  function trace(guide){
+    const nodes=guide.flatMap((q,i)=>i===guide.length-1?[q]:[q,[(q[0]+guide[i+1][0])/2,(q[1]+guide[i+1][1])/2]]).map(frame.project);
+    const bands=nodes.map((p,i)=>{
+      const a=nodes[Math.max(0,i-1)],b=nodes[Math.min(nodes.length-1,i+1)];
+      const len=Math.hypot(b.x-a.x,b.y-a.y),tx=(b.x-a.x)/len,ty=(b.y-a.y)/len,nx=-ty,ny=tx;
+      return Array.from({length:steps},(_,j)=>{
+        const offset=(j/(steps-1)*2-1)*range,x=p.x+nx*offset,y=p.y+ny*offset;
+        let strength=0;
+        for(const along of [-1,0,1]){
+          const xx=x+tx*along,yy=y+ty*along,c=sample(xx,yy);
+          const ridge=Math.max(...deltas.map(delta=>Math.min(
+            sample(xx+nx*delta,yy+ny*delta),sample(xx-nx*delta,yy-ny*delta))-c-delta*.12));
+          strength+=ridge;
         }
-        return {x:px/w,y:py/h,strength:score/3};
+        return {x,y,offset,strength:strength/3};
       });
     });
-    let costs=bands[0].map((p,j)=>clamp(p.strength,0,35)-Math.abs(states[j])*.18);
+    let scores=bands[0].map(p=>Number.isFinite(p.strength)?clamp(p.strength,-8,24)-Math.abs(p.offset)/range*1.2:-Infinity);
     const parents=[];
-    for(let i=1;i<bands.length;i++) {
-      const next=[];
-      parents[i]=[];
-      for(let j=0;j<states.length;j++){
+    for(let i=1;i<bands.length;i++){
+      const next=[];parents[i]=[];
+      for(let j=0;j<steps;j++){
         let best=-Infinity,from=0;
-        const step=Math.max(2,Math.round(half*.45));
-        for(let k=Math.max(0,j-step);k<=Math.min(states.length-1,j+step);k++){
-          const cost=costs[k]-Math.abs(k-j)*1.1;
-          if(cost>best){best=cost;from=k;}
+        for(let k=Math.max(0,j-2);k<=Math.min(steps-1,j+2);k++){
+          const s=scores[k]-Math.abs(k-j)*.8;
+          if(s>best){best=s;from=k;}
         }
-        parents[i][j]=from;next[j]=best+clamp(bands[i][j].strength,0,35)-Math.abs(states[j])*.18;
+        const p=bands[i][j];
+        parents[i][j]=from;next[j]=Number.isFinite(p.strength)?best+clamp(p.strength,-8,24)-Math.abs(p.offset)/range*1.2:-Infinity;
       }
-      costs=next;
+      scores=next;
     }
+    let j=scores.indexOf(Math.max(...scores));if(j<0)return [];
     const path=[];
-    let j=costs.indexOf(Math.max(...costs));
     for(let i=bands.length-1;i>=0;i--){path.unshift(bands[i][j]);if(i>0)j=parents[i][j];}
-    const hits=path.filter(p=>p.strength>=9).length;
-    const average=path.reduce((sum,p)=>sum+clamp(p.strength,0,30),0)/path.length;
-    if(hits>=Math.ceil(path.length*.69)&&average>=12&&path[0].strength>=5&&path.at(-1).strength>=5){
-      return {points:path.filter((_,i)=>i%2===0).map(({x,y})=>[x,y]),score:average+hits*.4};
-    }
-    return null;
-  };
-  const keys=Object.keys(out);
-  const centered=[1,1,0,0];
-  const options=[centered];
-  for(const dy of [.07,-.07,.14,-.14,.21])for(const dx of [0,-.07,.07]){
-    options.push([1,1,dx,dy]);
-    if(dy>0)options.push([.88,.86,dx,dy]);
+    // Trim unsupported endpoints instead of extending a crease beyond visible evidence.
+    let left=0,right=0;
+    while(path.length&&path[0].strength<2&&left<2){path.shift();left++;}
+    while(path.length&&path.at(-1).strength<2&&right<2){path.pop();right++;}
+    if(path.length<nodes.length*.75)return [];
+    const hits=path.filter(p=>p.strength>=5).length;
+    const avg=path.reduce((s,p)=>s+clamp(p.strength,0,24),0)/path.length;
+    const thirds=[0,1,2].map(k=>{const part=path.slice(Math.floor(k*path.length/3),Math.floor((k+1)*path.length/3));return part.reduce((a,p)=>a+clamp(p.strength,0,24),0)/part.length;});
+    if(hits<Math.ceil(path.length*.62)||avg<7||Math.min(...thirds)<3||path[0].strength<2||path.at(-1).strength<2)return [];
+    return path.filter((_,i)=>i%2===0||i===path.length-1).map(p=>[p.x/w,p.y/h]);
   }
-  for(const dx of [-.09,.09])options.push([1,1,dx,0]);
-  // A single frame owns all candidate lines. Do not assemble unrelated high-contrast
-  // edges from separate crops. Never lower the original evidence threshold.
-  const original=keys.map(k=>trace(k,hand,centered));
-  let best=original,bestScore=original.reduce((a,r)=>a+(r?40+r.score:0),0);
-  if(original.every(Boolean))return Object.fromEntries(keys.map((k,i)=>[k,original[i].points]));
-  for(const side of [hand,hand==='left'?'right':'left']){
-    for(const frame of options){
-      if(frame===centered&&side===hand)continue;
-      const r=keys.map(k=>trace(k,side,frame));
-      const count=r.filter(Boolean).length;
-      // A single shifted line is accepted only with stronger local evidence.
-      if(!count||(count===1&&(side!==hand||r.find(Boolean).score<25)))continue;
-      const score=r.reduce((a,x)=>a+(x?40+x.score:0),0)-35*Math.hypot(frame[2],frame[3])-(side===hand?0:8);
-      if(score>bestScore){best=r;bestScore=score;}
-    }
-  }
-  for(let i=0;i<keys.length;i++)if(best[i])out[keys[i]]=best[i].points;
-  return out;
+  return Object.fromEntries(Object.entries(guides).map(([key,guide])=>[key,trace(guide)]));
 }
-
-const api={guideFor,suggestPalmLines};
+const api={guides,palmFrame,suggestPalmLines};
 if(typeof module==='object'&&module.exports)module.exports=api;
 else globalThis.PalmAtlasLines=api;
 })();
