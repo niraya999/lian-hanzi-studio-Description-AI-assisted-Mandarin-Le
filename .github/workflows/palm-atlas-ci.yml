@@ -4,6 +4,9 @@ on:
     paths:
       - 'palm-atlas/**'
       - 'index.html'
+      - 'scripts/copy-palm-atlas.mjs'
+      - '.github/workflows/build-preview.yml'
+      - '.github/workflows/deploy-pages.yml'
       - '.github/workflows/palm-atlas-ci.yml'
 permissions:
   contents: read
